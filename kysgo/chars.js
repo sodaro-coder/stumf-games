@@ -244,37 +244,73 @@ function strands() {
     g.strokeStyle = `rgba(${v},${v},${v},0.55)`; g.lineWidth = 0.7; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 3, y + l); g.stroke(); }
   strandTex = new THREE.CanvasTexture(c); strandTex.wrapS = strandTex.wrapT = THREE.RepeatWrapping; strandTex.colorSpace = THREE.SRGBColorSpace; return strandTex;
 }
+// where each face part grows, from the eyes in head-width centimetres: [up from, up to, side from, side to, min facing, fwd from, fwd to]
+// (zones checked on close-ups: kysgo s14/faces)
+export const FACE_ZONES = {
+  hair: [[6.5, 99, 0, 99, -2, -99, 99], [3.4, 99, 0, 99, -2, -99, -1], [-3, 99, 0, 99, -2, -99, -7], [-0.5, 99, 6.4, 99, -2, -99, -1.5]],   // crown; above the forehead but back from the brow; the back; above the ears
+  brow: [[0.9, 2.9, 0.8, 5.4, 0.3, -99, 99]],
+  mustache: [[-6.7, -4.5, 0, 3.1, 0.2, -99, 99]],
+  goatee: [[-12, -7.4, 0, 3, 0.1, -99, 99]],
+  full: [[-12.5, -3.6, 0, 7.2, -0.45, -6, 99]],
+};
+export const faceInfo = new Map();   // triangles picked per face part (tests read it)
 function faceParts(F) {
   const key = 'face|' + JSON.stringify(F); if (D.tex.has(key)) return D.tex.get(key);
   const m = D.meshes.find((q) => q.name === 'human_skin'), eye = D.meshes.find((q) => q.name === 'human_eye'); if (!m || !eye) return null;
   const hi = D.c.bones.findIndex((b) => /Head$/.test(b.n)); if (hi < 0) return null;
   const P = m.g.attributes.position, N = m.g.attributes.normal, SI = m.g.attributes.skinIndex, SW = m.g.attributes.skinWeight, ix = m.g.index.array, n = P.count;
   const v = new THREE.Vector3(), headW = new Float32Array(n);
-  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) if (m.joints[SI.getComponent(i, k)] === hi) headW[i] += SW.getComponent(i, k);
+  const inHead = new Set([hi]); for (let pass = 0; pass < 6; pass++) D.c.bones.forEach((b, j) => { if (inHead.has(b.p)) inHead.add(j); });   // the head and what hangs off it (jaw, eyes, lids)
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) if (inHead.has(m.joints[SI.getComponent(i, k)])) headW[i] += SW.getComponent(i, k);
   // the head's frame in the mesh's own space: centre of the head-weighted vertices, up = the body's long axis, forward
   // = from the head's centre toward the eyes
   const c = new THREE.Vector3(); let cn = 0; for (let i = 0; i < n; i++) if (headW[i] > 0.9) { c.add(v.fromBufferAttribute(P, i)); cn++; } if (!cn) return null; c.divideScalar(cn);
-  const bb = new THREE.Box3().setFromBufferAttribute(P), ext = bb.getSize(new THREE.Vector3()), up = new THREE.Vector3(); up.setComponent([ext.x, ext.y, ext.z].indexOf(Math.max(ext.x, ext.y, ext.z)), 1);
-  if (bb.max.dot(up) - c.dot(up) > c.dot(up) - bb.min.dot(up)) up.negate();   // the head is the top end
+  // up: the axis the head sits along from the body's middle (the longest extent was the arm span in the T pose, which
+  // put "up" sideways: brows and moustache came out empty)
+  const mid = new THREE.Vector3(); for (let i = 0; i < n; i++) mid.add(v.fromBufferAttribute(P, i)); mid.divideScalar(n); const toHead = c.clone().sub(mid), up = new THREE.Vector3();
+  { const a = [Math.abs(toHead.x), Math.abs(toHead.y), Math.abs(toHead.z)], k = a.indexOf(Math.max(...a)); up.setComponent(k, Math.sign(toHead.getComponent(k)) || 1); }
   const ec = new THREE.Box3().setFromBufferAttribute(eye.g.attributes.position).getCenter(new THREE.Vector3());
-  const fw = ec.clone().sub(c); fw.addScaledVector(up, -fw.dot(up)); const eyeUp = ec.clone().sub(c).dot(up), unit = fw.length() * 10; fw.normalize();   // unit ~ head size in mesh units
+  // forward: across the line of the two eyes (the eye mesh is widest from eye to eye), towards the side of the head the
+  // eyes sit near (the head centre was biased to the face, so "head centre to eyes" pointed sideways on this body)
+  const eb = new THREE.Box3().setFromBufferAttribute(eye.g.attributes.position), es = eb.getSize(new THREE.Vector3()), fw = new THREE.Vector3();
+  { const hz = [0, 1, 2].filter((k) => !up.getComponent(k)), lat = es.getComponent(hz[0]) > es.getComponent(hz[1]) ? hz[0] : hz[1], fk = hz[0] === lat ? hz[1] : hz[0];
+    const HM = D.meshes.find((q) => q.name === 'human_bala') || m, HP = HM.g.attributes.position, HS = HM.g.attributes.skinIndex, HW = HM.g.attributes.skinWeight;   // the whole head (the hood mesh), not the band of skin round the eyes
+    let lo = Infinity, hi = -Infinity; for (let i = 0; i < HP.count; i++) { let w = 0; for (let k = 0; k < 4; k++) if (inHead.has(HM.joints[HS.getComponent(i, k)])) w += HW.getComponent(i, k); if (w > 0.5) { const x = v.fromBufferAttribute(HP, i).getComponent(fk); lo = Math.min(lo, x); hi = Math.max(hi, x); } }
+    fw.setComponent(fk, hi - ec.getComponent(fk) < ec.getComponent(fk) - lo ? 1 : -1); }
+  const eyeUp = ec.clone().sub(c).dot(up), unit = 8.4;   // unit ~ the old head unit, kept for the lift and the strand tiling
   const side = new THREE.Vector3().crossVectors(up, fw);
-  const pick = (i, kind) => { if (headW[i] < 0.5) return false; v.fromBufferAttribute(P, i).sub(c); const u = v.dot(up) / unit, f = v.dot(fw) / unit, s = Math.abs(v.dot(side)) / unit, e = eyeUp / unit;
-    if (kind === 'hair') return u > e + 0.035 + Math.max(0, f) * 0.25 || (f < -0.02 && u > e - 0.08) || (s > 0.055 && u > e - 0.01 && f < 0.03);
-    if (kind === 'brow') return u > e + 0.006 && u < e + 0.036 && f > 0.04 && s > 0.006 && s < 0.056;
-    const jaw = u < e - 0.055 && f > -0.01 && s < 0.06;
-    if (kind === 'mustache') return u < e - 0.045 && u > e - 0.082 && f > 0.05 && s < 0.036;
-    if (kind === 'goatee') return u < e - 0.08 && f > 0.06 && s < 0.025;
-    return jaw && !(u < e - 0.06 && u > e - 0.085 && f > 0.075 && s < 0.02);   // full / stubble: the jaw and chin, the lips left bare
-  };
-  const out = [];
+  // measured from the eyes in centimetres (the head's width read as 14 cm), the face's own front by the normals: brows
+  // 1-3 cm over the eyes, the moustache 4.6-6.8 cm under them, the chin to 12 cm, the scalp above the forehead
+  const hbx = new THREE.Box3(); for (let i = 0; i < n; i++) if (headW[i] > 0.9) hbx.expandByPoint(v.fromBufferAttribute(P, i)); const cm = Math.abs(hbx.getSize(new THREE.Vector3()).dot(side)) / 14, nv = new THREE.Vector3();   // (the head read as 14 cm ear to ear)
+  // picked on the bare head's two meshes: the skin (the band round the eyes) and the hood mesh under it (worn bare, as
+  // skin: forehead, scalp, cheeks, lips, chin), each triangle by where its middle sits. Landmarks from the hood mesh
+  // itself: the nose tip (the head's furthest point forward on the centre line) and the chin (the lowest forward-facing
+  // point on it); every part is placed in nose-to-chin lengths (NC) from the nose tip, the way a face is proportioned
+  const A = [0, 0, 0, 0], Bv = [0, 0, 0, 0], Cv = [0, 0, 0, 0], out = [], cnt = {};
+  const bala = D.meshes.find((q) => q.name === 'human_bala'), meshes = [m, bala].filter(Boolean);
+  const LM = { nose: ec, NC: cm };
   const build = (kind, lift, col, alpha, tile) => {
-    const tri = []; for (let t = 0; t < ix.length; t += 3) if (pick(ix[t], kind) && pick(ix[t + 1], kind) && pick(ix[t + 2], kind)) tri.push(ix[t], ix[t + 1], ix[t + 2]);
-    if (!tri.length) return;
-    const map = new Map(), pos = [], nrm = [], uv = [], si = [], sw = [], idx = [];
-    for (const i of tri) { if (!map.has(i)) { map.set(i, pos.length / 3); v.fromBufferAttribute(N, i).normalize(); const p0 = new THREE.Vector3().fromBufferAttribute(P, i).addScaledVector(v, lift * unit);
-      pos.push(p0.x, p0.y, p0.z); nrm.push(v.x, v.y, v.z); const q = p0.clone().sub(c); uv.push(q.dot(side) / unit * tile, q.dot(up) / unit * tile);
-      for (let k = 0; k < 4; k++) { si.push(m.joints[SI.getComponent(i, k)]); sw.push(SW.getComponent(i, k)); } } idx.push(map.get(i)); }
+    if (window.__faceCol) col = window.__faceCol[kind] || col;   // (test films: each part in its own colour)
+    const pos = [], nrm = [], uv = [], si = [], sw = [], idx = [];
+    for (const M of meshes) {
+      const P = M.g.attributes.position, N = M.g.attributes.normal, SI = M.g.attributes.skinIndex, SW = M.g.attributes.skinWeight, ix = M.g.index.array, hw = new Float32Array(P.count);
+      for (let i = 0; i < P.count; i++) for (let k = 0; k < 4; k++) if (inHead.has(M.joints[SI.getComponent(i, k)])) hw[i] += SW.getComponent(i, k);
+      const rel = (i, o) => { v.fromBufferAttribute(P, i).sub(LM.nose); nv.fromBufferAttribute(N, i); o[0] = v.dot(up) / LM.NC; o[1] = v.dot(fw) / LM.NC; o[2] = v.dot(side) / LM.NC; o[3] = nv.normalize().dot(fw); };
+      const pickTri = (i0, i1, i2) => { if (kind === 'hair' && (hw[i0] < 0.5 || hw[i1] < 0.5 || hw[i2] < 0.5)) return false;
+        rel(i0, A); rel(i1, Bv); rel(i2, Cv);
+        const u = (A[0] + Bv[0] + Cv[0]) / 3, f = (A[1] + Bv[1] + Cv[1]) / 3, s = Math.abs((A[2] + Bv[2] + Cv[2]) / 3), nf = (A[3] + Bv[3] + Cv[3]) / 3;
+        const T = (window.__faceTune || FACE_ZONES)[kind === 'stubble' ? 'full' : kind];
+        if (!T) return false;
+        return T.some((z) => u > z[0] && u < z[1] && s >= z[2] && s < z[3] && nf > z[4] && f > z[5] && f < z[6]) && !(kind === 'full' && u < -5.4 && u > -7.6 && s < 2.6 && nf > 0.5);   // (full: the lips left bare)
+      };
+      const map = new Map();
+      for (let t = 0; t < ix.length; t += 3) { if (!pickTri(ix[t], ix[t + 1], ix[t + 2])) continue; cnt[kind] = (cnt[kind] || 0) + 1;
+        for (let q = 0; q < 3; q++) { const i = ix[t + q]; if (!map.has(i)) { map.set(i, pos.length / 3); v.fromBufferAttribute(N, i).normalize(); const p0 = new THREE.Vector3().fromBufferAttribute(P, i).addScaledVector(v, lift * unit);
+          pos.push(p0.x, p0.y, p0.z); nrm.push(v.x, v.y, v.z); const qq = p0.clone().sub(c); uv.push(qq.dot(side) / unit * tile, qq.dot(up) / unit * tile);
+          for (let k = 0; k < 4; k++) { si.push(M.joints[SI.getComponent(i, k)]); sw.push(SW.getComponent(i, k)); } } idx.push(map.get(i)); } }
+    }
+    faceInfo.set(kind + '|' + JSON.stringify(F), cnt[kind] || 0);
+    if (!idx.length) return;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setIndex(idx);
     const mat = litPatch(new THREE.MeshStandardMaterial({ color: col, map: strands(), roughness: 0.72, transparent: alpha < 1, opacity: alpha, depthWrite: alpha >= 1, polygonOffset: true, polygonOffsetFactor: -2 }), 'dyn');
@@ -282,12 +318,12 @@ function faceParts(F) {
   };
   if (F.hair && F.hair !== 'none') build('hair', F.hair === 'buzz' ? 0.004 : 0.009, F.hairColor || '#2a1d14', F.hair === 'buzz' ? 0.85 : 1, 6);
   if (F.beard && F.beard !== 'none') build(F.beard === 'stubble' ? 'full' : F.beard, F.beard === 'stubble' ? 0.0015 : 0.006, F.beardColor || F.hairColor || '#2a1d14', F.beard === 'stubble' ? 0.55 : 1, 9);
-  build('brow', 0.002, F.browColor || F.beardColor || F.hairColor || '#2a1d14', 0.95, 12);
+  build('brow', F.brow === 'thick' ? 0.004 : 0.002, F.browColor || F.beardColor || F.hairColor || '#2a1d14', 0.95, 12);
   D.tex.set(key, out); return out;
 }
 function humanGeo(shemagh, visor, bare) {
   const key = 'hgeo|' + (shemagh ? 1 : 0) + (visor ? 1 : 0) + (bare ? 1 : 0); if (D.tex.has(key)) return D.tex.get(key);
-  const list = D.meshes.filter((m) => HPARTS.includes(m.name) && (m.name !== 'human_shemagh' || shemagh) && (m.name !== 'human_visor' || visor) && !(bare && (m.name === 'human_bala' || m.name === 'human_vest')));
+  const list = D.meshes.filter((m) => HPARTS.includes(m.name) && (m.name !== 'human_shemagh' || shemagh) && (m.name !== 'human_visor' || visor) && !(bare && m.name === 'human_vest'));
   let nv = 0, ni = 0; for (const m of list) { nv += m.g.attributes.position.count; ni += m.g.index.count * (m.name === 'human_boot' ? 2 : 1); }
   const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), ao = new Uint8Array(nv).fill(255), part = new Float32Array(nv);
   const si = new Uint8Array(nv * 4), sw = new Uint8Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
@@ -298,7 +334,7 @@ function humanGeo(shemagh, visor, bare) {
     for (let k = 0; k < n; k++) { nrm[(v0 + k) * 3] = na.getX(k); nrm[(v0 + k) * 3 + 1] = na.getY(k); nrm[(v0 + k) * 3 + 2] = na.getZ(k); }
     if (g.attributes.uv) uv.set(g.attributes.uv.array, v0 * 2);
     if (g.attributes.ao) ao.set(g.attributes.ao.array, v0);
-    part.fill(pi, v0, v0 + n);
+    part.fill(bare && m.name === 'human_bala' ? HPARTS.indexOf('human_skin') : pi, v0, v0 + n);   // bare: the hood mesh is the head itself, in skin
     const sk = g.attributes.skinIndex.array; for (let k = 0; k < n * 4; k++) si[v0 * 4 + k] = m.joints[sk[k]];   // the part's joint list -> the whole rig's bone numbers
     sw.set(g.attributes.skinWeight.array, v0 * 4);
     const ix = g.index.array, c = g.index.count;
@@ -548,7 +584,7 @@ function base(r, name, scale = 1) {
   const prev = r.act[r.base];
   a.reset().setEffectiveWeight(1).play();
   if (prev && LOCO.has(r.base) && LOCO.has(name)) a.time = (prev.time / prev.getClip().duration) % 1 * a.getClip().duration;   // same foot forward: no pop between gaits
-  if (prev) prev.crossFadeTo(a, LOCO.has(r.base) && LOCO.has(name) ? 0.3 : 0.22, false);
+  if (prev) prev.crossFadeTo(a, LOCO.has(r.base) && LOCO.has(name) ? 0.25 : 0.2, false);   // 0.2-0.25 s blends: no pops between states
   r.base = name;
 }
 export function soldierEvent(r, kind) {   // one-shot upper-body moves: 'fire' | 'reload' | 'throw' | 'hit'
@@ -653,6 +689,8 @@ function reachPalm(r, side, palmAt, fWant, nWant, pole) {
     const out = outOfBody(r, B[side + 'ForeArm'].getWorldPosition(pa)); if (!out) break;   // the elbow went into the ribs: swing it out and solve again
     pole = pole.clone().addScaledVector(out, 0.6);
   }
+  h.getWorldPosition(pa); if (m) pa.lerp(m.getWorldPosition(pb), 0.55); (r.holdErr || (r.holdErr = {}))[side] = pa.distanceTo(palmAt);   // how far the palm ended from where it should close (tests read it)
+  return pa.sub(palmAt);   // and which way
 }
 // the torso as a capsule (hips to neck, vest thickness): a point inside it gets the outward direction to push it along
 const TORSO_R = 0.17;
@@ -667,8 +705,8 @@ function outOfBody(r, p) {
 // (a limbo, not a soldier). Every frame, whatever clip is playing, the torso is set to a real stance's forward lean,
 // the arms are turned back by the same amount so the gun stays exactly where the clip aimed it, the head is levelled,
 // and when standing still the feet come in under the hips.
-const STANCE = { idle: 0.12, turnLeft: 0.12, turnRight: 0.12, walk: 0.24, walkBack: 0.14, walkLeft: 0.2, walkRight: 0.2, run: 0.38, runBack: 0.12,
-  runLeft: 0.3, runRight: 0.3, crouch: 0.42, crouchWalk: 0.46, jump: 0.22, fire: 0.12, reload: 0.14, hit: 0.14 };
+const STANCE = { idle: 0.12, turnLeft: 0.12, turnRight: 0.12, walk: 0.16, walkBack: 0.14, walkLeft: 0.2, walkRight: 0.2, run: 0.2, runBack: 0.12,
+  runLeft: 0.18, runRight: 0.18, crouch: 0.42, crouchWalk: 0.46, jump: 0.22, fire: 0.12, reload: 0.14, hit: 0.14 };
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pf = new THREE.Vector3(), _pu = new THREE.Vector3();
 function leanOf(a, b, fw) { a.getWorldPosition(_pa); b.getWorldPosition(_pb); _pb.sub(_pa); return Math.atan2(_pb.dot(fw), _pb.y); }
 function leanTo(r, rt, want) {
@@ -737,7 +775,8 @@ function legs(r, rt, rest, crouched, moving) {
   }
   // on the move the clips carry no height of their own (the hips start each frame at the bind pose): the body comes
   // down until the lower foot is on the floor, both feet with it, so a walking or strafing soldier never floats
-  if (!still && !r.wasAir && L.Left && L.Right) { const ank = 0.085, gap = Math.min(L.Left.tgt.y, L.Right.tgt.y) - (gy0 + ank); if (gap > 0.005) { L.Left.tgt.y -= gap; L.Right.tgt.y -= gap; r._gap = Math.min(0.5, gap); } else r._gap = 0; } else r._gap = 0;
+  // (and a still crouch: the held squat frame left the feet in the air)
+  if ((!still || (crouched && !(r.kneel > 0.5))) && !r.wasAir && L.Left && L.Right) { const ank = 0.085, gap = Math.min(L.Left.tgt.y, L.Right.tgt.y) - (gy0 + ank); if (gap > 0.005) { L.Left.tgt.y -= gap; L.Right.tgt.y -= gap; r._gap = Math.min(0.5, gap); } else r._gap = 0; } else r._gap = 0;
   // hips down until each leg reaches with a soft knee (standing ~165 degrees, never locked straight)
   // hips height: both knees softly bent (~166 degrees on average), neither leg forced past straight, the feet staying put
   let soft = 0, hard = -0.04, n = 0;
@@ -770,11 +809,12 @@ function ragActive() { let n = 0; for (const r of RAG.live) { if (!r.rd) RAG.liv
 export function ragdollStats() { let n = 0, s = 0; for (const r of RAG.live) if (r.rd) (r.rd.asleep ? s++ : n++); return { active: n, asleep: s, cap: RAG.cap }; }
 export { ragdollLose };
 // per frame: pick the base animation from how the player moves, then aim, gun and props
-const _VP = Array.from({ length: 96 }, () => new THREE.Vector3()), _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion(); let _vi = 0;
-const V = () => _VP[_vi++ % 96];
+const _q3 = new THREE.Quaternion(), _m4 = new THREE.Matrix4();
+const _VP = Array.from({ length: 192 }, () => new THREE.Vector3()), _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion(); let _vi = 0;
+const V = () => _VP[_vi++ % 192];
 // how fast each kind of death goes down: a headshot drops on the spot, a blade slumps slowly, a heavy hit throws
 const DIE_SPEED = { head: 1.55, knife: 0.7, heavy: 1.2, body: 1 };
-export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, crouch = 0, pitch = 0, dead = 0, emote = null, lean = 0, prone = 0, rest = 0, plant = 0, defuse = 0, near = false }) {
+export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, crouch = 0, pitch = 0, dead = 0, emote = null, lean = 0, prone = 0, rest = 0, plant = 0, defuse = 0, near = false, aim = 0 }) {
   r.t += dt; _vi = 0; let secWant = null, secW = 0;
   r.feetIK = near && !!r.model;
   // kneeling to plant or defuse the bomb (from the snapshot's plant progress / the bomb's defuse progress: no new network data)
@@ -889,7 +929,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   // the gun: shouldered for rifles, held out in both hands for pistols, pointing where the player aims. The animation
   // drives legs, hips and spine; the arms are then solved onto the gun (right hand on the grip, left on the foregrip),
   // so every soldier really holds their weapon whatever the clip underneath is doing.
-  const hand = B.RightHand, tg = r.tpGun, gm = tg.children[0];
+  const hand = B.RightHand, tg = r.tpGun, gm = tg.children[0]; r.cheek = 0;
   if (hand && gm) {
     tg.visible = !emote && !r.dead;
     const cat = (tg.userData || {}).cat || 'rifle', armed = !emote && !r.dead && B.RightArm && B.LeftArm;
@@ -928,30 +968,57 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
       // the stock in the right shoulder pocket, the sights just under the eyes, pointing where the player aims (lower at
       // the ready, level the moment they fire). Right palm round the grip, left palm under the handguard, elbows bending
       // out and down like a person's. The clip only drives the legs, hips and back, whatever it does with its arms.
-      const pistol = cat === 'pistol', gq = _gq.copy(r.g.getWorldQuaternion(_q2.identity())), rt = V().set(1, 0, 0).applyQuaternion(gq), up = V().set(0, 1, 0);
-      const fwv = V().set(0, 0, -1).applyQuaternion(gq);
+      // Three holds, blended by state with ~0.2 s crossfades (r.hA aim, r.hR run): AIM - the butt in the right shoulder
+      // pocket, the cheek down on the stock, the sights on the eye line; READY (idle, walk, crouch) - the butt stays in the
+      // shoulder, the muzzle dips ~25 deg so the eyes see over it; RUN (low ready) - the butt drops to the armpit and the
+      // muzzle points down and across the body. Pistols: AIM arms out in a two-hand grip; READY / RUN compressed at the
+      // chest, muzzle down. The gun hangs off its own sockets (models.js sockets(): grip_R, support_L, butt, sight).
+      const pistol = cat === 'pistol' || cat === 'zeus', gq = _gq.copy(r.g.getWorldQuaternion(_q2.identity())), rt = V().set(1, 0, 0).applyQuaternion(gq), up = V().set(0, 1, 0);
+      const fwv = V().set(0, 0, -1).applyQuaternion(gq); fwv.y = 0; fwv.normalize();   // level forward (lying prone the body's own forward points into the ground: the gun stood straight up)
       if (!prone) leanTo(r, rt, STANCE[r.base] ?? 0.2);
-      const dir = V().copy(fwv).multiplyScalar(Math.cos(ap)).addScaledVector(up, Math.sin(ap)).normalize();
+      const aimWant = !(r.reloadT > 0) && (aim > 0 || (r.aimK || 0) > 0.01 || prone > 0.5) ? 1 : 0, runWant = !aimWant && /^run/.test(r.base) && !(crouch > 0.5) ? 1 : 0;
+      const kS = 1 - Math.exp(-dt / 0.065); r.hA = (r.hA ?? aimWant) + (aimWant - (r.hA ?? aimWant)) * kS; r.hR = (r.hR ?? runWant) + (runWant - (r.hR ?? runWant)) * kS;
+      const hA = r.hA, hR = r.hR, pa = Math.max(-1.2, Math.min(1.2, pitch));
+      const S = gm.userData.sock || {}, s = gm.scale.x, R0 = S.R ? S.R.position : (gm.userData.grip || V().set(0, 0, 0));
+      const dirOf = (a, side, o) => o.copy(fwv).multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a)).addScaledVector(rt, side).normalize();
+      const dirA = dirOf(pa, 0, V()), dirRd = dirOf(Math.min(pa, 0.5) - (pistol ? 0.55 : 0.33), pistol ? 0 : -0.06, V()), dirRn = dirOf(pistol ? -0.95 : -0.6, pistol ? -0.05 : -0.3, V());
+      const dir = V().copy(dirRd).lerp(dirA, hA).lerp(dirRn, hR * (1 - hA)).normalize();
       const zA = V().copy(dir).negate(), yA = V().copy(up).addScaledVector(zA, -zA.y).normalize(), xA = V().crossVectors(yA, zA);
-      const eye = B.Head.getWorldPosition(V()).addScaledVector(up, 0.075).addScaledVector(fwv, 0.08);
-      const grip = pistol
-        ? V().copy(eye).addScaledVector(dir, 0.46).addScaledVector(yA, -0.06 - (1 - (r.aimK || 0)) * 0.1).addScaledVector(xA, 0.015)   // arms out, a little lower between shots
-        : V().copy(eye).addScaledVector(dir, 0.11).addScaledVector(yA, -0.095).addScaledVector(xA, 0.045);   // the pistol grip a hand's width in front of the cheek
-      if (pistol) {   // the pistol no further out than the arms reach (a shorter-armed model left its hand short of the grip)
-        const sh = B.RightArm.getWorldPosition(V()), reach = 0.93 * (sh.distanceTo(B.RightForeArm.getWorldPosition(_t1)) + B.RightForeArm.getWorldPosition(_t1).distanceTo(B.RightHand.getWorldPosition(_t2)));
-        for (let k = 0; k < 16 && grip.distanceTo(sh) > reach; k++) grip.addScaledVector(dir, -0.02);
-      }
       _m.makeBasis(xA, yA, zA); _q.setFromRotationMatrix(_m);
+      const eye = B.Head.getWorldPosition(V()).addScaledVector(up, 0.075).addScaledVector(fwv, 0.08);
+      const off = (P, o) => o.copy(P).sub(R0).multiplyScalar(s).applyQuaternion(_q);   // a socket's offset from grip_R in the world, at this orientation
+      let grip;
+      if (pistol) {
+        const gA = V().copy(eye).addScaledVector(dirA, 0.6).addScaledVector(V().copy(up).addScaledVector(dirA, -dirA.dot(up)).normalize(), -0.07).addScaledVector(rt, 0.015);   // arms out, the sights just under the eye
+        const sh = B.RightArm.getWorldPosition(V()), reach = 0.985 * (sh.distanceTo(B.RightForeArm.getWorldPosition(_t1)) + B.RightForeArm.getWorldPosition(_t1).distanceTo(B.RightHand.getWorldPosition(_t2)));
+        for (let k = 0; k < 16 && gA.distanceTo(sh) > reach; k++) gA.addScaledVector(dirA, -0.02);   // no further out than the arms reach
+        const chest = (B.Spine2 || B.Spine1).getWorldPosition(V()), gR = V().copy(chest).addScaledVector(fwv, 0.27).addScaledVector(up, 0.0).addScaledVector(rt, 0.03);   // compressed ready: the gun in close at the sternum
+        const gRn = V().copy(chest).addScaledVector(fwv, 0.22).addScaledVector(up, -0.08).addScaledVector(rt, 0.06);
+        grip = gR.lerp(gA, hA).lerp(gRn, hR * (1 - hA));
+      } else {
+        const Bk = S.B ? S.B.position : V().copy(R0).setZ(R0.z + 0.25), Ek = S.E && S.E.visible !== false ? S.E.position : V().copy(R0).setY(R0.y + 0.09), stock = (Bk.z - R0.z) * s > 0.12;
+        const pocket = B.RightArm.getWorldPosition(V()).addScaledVector(rt, -0.075).addScaledVector(fwv, 0.05).addScaledVector(up, -0.035);   // the shoulder pocket: inboard of the joint, on the chest
+        // aimed: the sight on the eye line (a cheek's width low), the butt at the pocket's depth along the bore
+        const qAim = _q3.setFromRotationMatrix(_m4.makeBasis(V().crossVectors(V().copy(up).addScaledVector(dirA, -dirA.dot(up)).normalize(), V().copy(dirA).negate()), V().copy(up).addScaledVector(dirA, -dirA.dot(up)).normalize(), V().copy(dirA).negate()));
+        const eB = V().copy(Bk).sub(Ek).multiplyScalar(s).applyQuaternion(qAim), e2 = V().copy(eye).addScaledVector(up, -0.012).addScaledVector(rt, 0.012);
+        const kE = stock ? V().copy(pocket).sub(e2).sub(eB).dot(dirA) : 0.34;
+        const butA = V().copy(e2).addScaledVector(dirA, kE).add(eB);
+        const butRd = V().copy(butA).addScaledVector(up, -0.03), butRn = V().copy(pocket).addScaledVector(up, -0.09).addScaledVector(rt, -0.03).addScaledVector(fwv, stock ? 0.02 : 0.12);
+        const but = butRd.lerp(butA, hA).lerp(butRn, hR * (1 - hA));
+        grip = V().copy(but).sub(off(Bk, V()));
+      }
       tg.quaternion.copy(_gq2.copy(gq).invert().multiply(_q));
       tg.position.copy(grip); r.g.worldToLocal(tg.position);
-      if (gm.userData.grip) gm.position.copy(gm.userData.grip).multiply(gm.scale).negate();
+      gm.position.copy(R0).multiplyScalar(s).negate();
       tg.updateMatrixWorld(true);
+      r.cheek = pistol ? 0 : hA;
       const shR = B.RightArm.getWorldPosition(V()), shL = B.LeftArm.getWorldPosition(V());
       r.wrapR = { p: V().copy(grip), d: V().copy(yA).multiplyScalar(-0.988).addScaledVector(dir, -0.156).normalize(), rad: pistol ? 0.019 : 0.022 };
-      reachPalm(r, 'Right', V().copy(grip).addScaledVector(xA, 0.03).addScaledVector(yA, -0.012), V().copy(dir).addScaledVector(yA, 0.16).addScaledVector(xA, -0.25), V().copy(xA).negate(),
+      r.lastMiss = reachPalm(r, 'Right', V().copy(grip).addScaledVector(xA, 0.03).addScaledVector(yA, -0.012), V().copy(dir).addScaledVector(yA, 0.16).addScaledVector(xA, -0.25), V().copy(xA).negate(),
         V().copy(shR).addScaledVector(up, -0.5).addScaledVector(xA, 0.6).addScaledVector(dir, -0.1));   // elbow out and down
+      { const miss = r.lastMiss; if (miss && miss.lengthSq() > 1e-4) { grip.add(miss); if (r.wrapR) r.wrapR.p.add(miss); tg.position.copy(grip); r.g.worldToLocal(tg.position); tg.updateMatrixWorld(true); r.holdErr.Right = 0; } }   // the arm came up short: the gun goes to the hand (never a gap)
       r.restGrip = true;
-      let fore = gm.userData.fore ? gm.localToWorld(V().copy(gm.userData.fore)) : V().copy(grip).addScaledVector(dir, 0.3);
+      let fore = S.L && S.L.visible !== false ? gm.localToWorld(V().copy(S.L.position)) : gm.userData.fore ? gm.localToWorld(V().copy(gm.userData.fore)) : V().copy(grip).addScaledVector(dir, 0.3);
       if (pistol) fore = V().copy(grip).addScaledVector(xA, -0.045).addScaledVector(yA, -0.03).addScaledVector(dir, 0.01);   // the support hand wraps the grip
       else {
         fore.addScaledVector(yA, -0.04);
@@ -982,9 +1049,18 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   if (r.reloadT > 0) r.reloadT -= dt;
   if (!r.dead && !emote && B.Head) {   // last word on the head: level, following the aim (the gun passes above move the spine)
     const rtv = _t5.set(1, 0, 0).applyQuaternion(r.g.getWorldQuaternion(_q2.identity())), fwv = _t6.set(0, 1, 0).cross(rtv).normalize();
-    _t4.set(0, 1, 0).applyQuaternion(B.Head.getWorldQuaternion(_q)); const tilt = Math.atan2(_t4.dot(fwv), _t4.y);
+    // the head as it sits in the model's bind pose (level, eyes ahead), turned about the body's right by how far up or
+    // down it should look, then the clip's head eased onto that: no chin-up, no cocked-over head whatever the clip does
+    if (r.hb === undefined) { r.hb = null; const sk = r.body && r.body.skeleton, i = sk ? sk.bones.indexOf(B.Head) : -1; if (i >= 0) { const m = new THREE.Matrix4().copy(sk.boneInverses[i]).invert().premultiply(r.body.bindMatrixInverse), pp = new THREE.Vector3(), sc = new THREE.Vector3(); r.hb = new THREE.Quaternion(); m.decompose(pp, r.hb, sc); r.hbBody = true; }
+      else if (B.Head.userData.q0) { const q = new THREE.Quaternion(); let ok = true; for (let b = B.Head; b && b !== r.root; b = b.parent) { if (!b.userData.q0) { ok = false; break; } q.premultiply(b.userData.q0); } if (ok) r.hb = q; } }   // (the built bodies: the rest pose down the chain)
     const want = rest ? 0.28 : 0.06 - Math.max(-1.2, Math.min(1.2, pitch)) * 0.55;
-    turnWorld(B.Head, rtv, -Math.max(-0.6, Math.min(0.6, want - tilt)) * 0.85);
+    if (r.hb && B.Head.parent) {
+      const qt = (r.hbBody ? r.body : r.root || r.g).getWorldQuaternion(_q3).multiply(r.hb); qt.premultiply(_q.setFromAxisAngle(rtv, -want));
+      if (prone > 0.05) { r.g.getWorldQuaternion(_q2).invert(); qt.premultiply(_q2).premultiply(_q.setFromAxisAngle(_t4.set(0, 1, 0), r.g.rotation.y)); }   // lying prone: the head looks ahead, not into the ground
+      const qc = B.Head.getWorldQuaternion(_q2), ang = qc.angleTo(qt); qc.slerp(qt, ang > 1.2 ? 0.6 : 0.9);
+      B.Head.quaternion.copy(B.Head.parent.getWorldQuaternion(_q).invert().multiply(qc)); B.Head.updateMatrixWorld(true);
+    } else { _t4.set(0, 1, 0).applyQuaternion(B.Head.getWorldQuaternion(_q)); const tilt = Math.atan2(_t4.dot(fwv), _t4.y); turnWorld(B.Head, rtv, -Math.max(-0.6, Math.min(0.6, want - tilt)) * 0.85); }
+    if (r.cheek > 0.02) { turnWorld(B.Head, fwv, -0.2 * r.cheek); turnWorld(B.Head, rtv, -0.1 * r.cheek); }   // cheek weld: the head rolls onto the stock and the chin comes down to the sights
     limitJoints(r, { Head: ROM.Head });
   }
   // head props follow the head bone

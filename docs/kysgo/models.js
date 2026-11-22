@@ -205,13 +205,13 @@ function headParts(L, ct) {
 }
 // the gun in a player's hands: the real model (same as first person, without arms), or simple boxes on Low
 const TP_GRIP = { pistol: [-0.05, -0.02, -0.4], smg: [0.0, -0.06, -0.24], heavy: [0.0, -0.06, -0.24], rifle: [0.0, -0.06, -0.24], sniper: [0.0, -0.06, -0.24], knife: [0.03, -0.18, -0.28], zeus: [-0.05, -0.02, -0.4], c4: [-0.02, -0.12, -0.3], grenade: [0.03, -0.05, -0.3] };
-export function setTpGun(r, wid, att = null) {
-  const key = wid + '|' + (att ? (att.optic || '') + (att.muzzle || '') : '');
+export function setTpGun(r, wid, att = null, tex = null, tkey = '') {   // tex: the gun's skin (the same real model, painted)
+  const key = wid + '|' + (att ? (att.optic || '') + (att.muzzle || '') : '') + '|' + (tex ? tkey : '');
   if (r.tpKey === key) return; r.tpKey = key;
   for (const c of [...r.tpGun.children]) r.tpGun.remove(c);
   const w = W_BY_ID[wid], cat = w ? w.cat : wid === 'c4' ? 'c4' : wid === 'knife' || !wid ? 'knife' : 'grenade';
   if (wid === 'fists') { r.tpGun.userData = { grip: new THREE.Vector3(...TP_GRIP.knife), fore: null, cat: 'knife' }; return; }   // bare hands: nothing to hold
-  const m = wid === 'knife:dildo' ? makeKnife('k_dildo', null, undefined, undefined, false) : cat === 'c4' ? makeBomb() : cat === 'knife' ? makeKnife(null, null, undefined, undefined, false) : cat === 'grenade' ? makeGrenade(wid, undefined, undefined, false) : makeGun(wid, null, undefined, undefined, false, att);
+  const m = wid === 'knife:dildo' ? makeKnife('k_dildo', null, undefined, undefined, false) : cat === 'c4' ? makeBomb() : cat === 'knife' ? makeKnife(null, null, undefined, undefined, false) : cat === 'grenade' ? makeGrenade(wid, undefined, undefined, false) : makeGun(wid, tex, undefined, undefined, false, att);
   if (cat === 'c4') m.scale.setScalar(0.8);
   if (cat === 'knife' || cat === 'grenade') m.scale.multiplyScalar(1.15);   // a hair over life size so a hand item still reads at fighting distance
   const grip = m.userData.grip || new THREE.Vector3(), t = TP_GRIP[cat] || TP_GRIP.rifle;
@@ -1076,7 +1076,9 @@ export function makeGun(id, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = 
   const ch = cg.hold.charge;
   const realId = hands || HQ ? REAL_GUN[id] : null;   // the real model always (skins and attachments ride on it); an attachment optic keeps its own parts on top
   g.userData = { magGroup: magGroup.children.length ? magGroup : null, pump: pumpGroup.children.length ? pumpGroup : null, slide: slideGroup.children.length ? slideGroup : null, magPos, leftArm, leftHand, charge: ch ? new THREE.Vector3(ch[2], ch[1], -ch[0]) : null, flash: g.children[g.children.length - 1], len: cg.len, grip, fore, sight: cg.hold.sight ? new THREE.Vector3(0, cg.hold.sight[1], -cg.hold.sight[0]) : null, optic: opt, iron: !opt && cg.hold.iron ? new THREE.Vector3(0, cg.hold.iron[1], -cg.hold.iron[0]) : null };
-  if (realId) realGun(g, realId, id, cg, hands, tex);
+  { const bb = new THREE.Box3().setFromObject(g); g.userData.butt = new THREE.Vector3(0, Math.min(bb.max.y - 0.015, grip.y + 0.05), bb.max.z); }   // built gun: the back of the stock
+  g.userData.wid = id; sockets(g);
+  if (realId) { g.userData.realWant = realId; realGun(g, realId, id, cg, hands, tex); }
   return g;
 }
 // ---- real gun models (models/, assetbuild.py): the code-built gun stays as the measuring stick (its grip, support hand,
@@ -1103,6 +1105,14 @@ export function realGunFile(mid, tier) {
   const k = mid + texTierKey(tier);
   if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier), { lit: false }).then((m) => ({ m, auto: man[mid].auto })) : null)).catch(() => null));
   return realCache.get(k);
+}
+// a still picture of a gun (inventory, case contents) waits for the real model, so the thumbnail is the same gun as in
+// the hand with only the paint changed (it used to be drawn from the stand-in built gun before the file arrived)
+const realLoaded = new Set();
+export function realReady(id) {
+  const mid = HQ ? REAL_GUN[id] : null; if (!mid) return true;
+  if (realLoaded.has(mid)) return true;
+  realGunFile(mid, 'lo').then(() => realLoaded.add(mid)); return false;
 }
 function realGun(g, mid, id, cg, hands, tex, cbox = null) {
   realGunFile(mid, hands && HQ ? 'hi' : 'lo').then((R) => {
@@ -1131,7 +1141,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
     for (const [re, f] of Object.entries(tw.parts || {})) src.traverse((o) => { if (o.isMesh && new RegExp(re).test(o.name) && f.rear) o.material.vertexColors = true; if (o.isMesh && new RegExp(re).test(o.name) && !f.rear) { const m = o.material.clone(); m.color.multiplyScalar(f.k ?? 1); if (f.metal !== undefined) { m.metalness = f.metal; m.metalnessMap = null; } if (f.rough !== undefined) { m.roughness = f.rough; m.roughnessMap = null; } m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } });
     g.add(F); g.updateMatrixWorld(true);
     if (cg) realAnchors(g, F, mid, cg);
-    if (cg && hands) realSights(g, F, mid);   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
+    if (cg) { realSights(g, F, mid); sockets(g); }   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
     if (hands) {
       const P = gunParts(src);
       if (P.mag && ud.magGroup) ud.magGroup.attach(P.mag);
@@ -1189,6 +1199,7 @@ function realAnchors(g, F, mid, cg) {
         A = { grip: k > 3 ? new THREE.Vector3(sx / k, yA, sz / k) : new THREE.Vector3(0, yA, zb0 - 0.02) };
       }
       anchorInfo.set(key, { n, yR, gz, z0, z1, pts: pts.length / 3, mins: mins.map((b) => [+(z0 + (b + 0.5) * 0.01).toFixed(3), +lo[b].toFixed(3)]), grip: A && A.grip ? A.grip.toArray().map((x) => +x.toFixed(3)) : null });
+      if (A) { let sy = 0, k = 0; for (let i = 0; i < pts.length; i += 3) if (pts[i + 2] > z1 - 0.02 && Math.abs(pts[i]) < 0.04) { sy += pts[i + 1]; k++; } if (k > 3) A.butt = new THREE.Vector3(0, sy / k, z1 - 0.005); }   // the butt plate: the middle of the rearmost 2 cm
       if (A && ud.fore) { const b = Math.floor((ud.fore.z - z0) / 0.01); let m = Infinity; for (let d = -3; d <= 3; d++) if (b + d >= 0 && b + d < n) m = Math.min(m, lo[b + d]); if (isFinite(m) && m > yR - 0.06) A.fore = new THREE.Vector3(ud.fore.x, m, ud.fore.z); }
     } catch (e) { A = null; anchorInfo.set(key, { err: String(e) }); }
     anchorCache.set(key, A);
@@ -1196,7 +1207,21 @@ function realAnchors(g, F, mid, cg) {
   if (!A) return;
   ud.grip0 = ud.grip0 || ud.grip.clone(); ud.grip.copy(A.grip);
   if (A.fore && ud.fore && ud.leftHand) { const d = A.fore.clone().sub(ud.fore); ud.fore.copy(A.fore); ud.leftHand.add(d); }
-  ud.anchored = mid;
+  if (A.butt) ud.butt = A.butt.clone();
+  ud.anchored = mid; sockets(g);
+}
+// Hand sockets on every gun (third person): grip_R (the middle of the pistol grip, where the right palm closes), support_L
+// (the underside of the handguard / foregrip, where the left palm sits) and butt (the middle of the butt plate, which goes
+// in the shoulder pocket). Measured from the model (realAnchors) or the built gun, then nudged per gun where the
+// measurement lands off the part (HOLD_FIX, gun space, metres; checked on close-ups: kysgo s14/hold). Named child nodes,
+// so anything can find them; the first-person grip (ud.grip) is left as it is.
+const HOLD_FIX = {};   // e.g. mac10: { s: [0, -0.01, 0] } - none needed on the guns checked (palm-to-socket gap under 1.5 cm)
+export function sockets(g) {
+  const ud = g.userData, f = HOLD_FIX[ud.wid] || {}, S = ud.sock || (ud.sock = {});
+  const put = (k, name, v, off) => { if (!v) { if (S[k]) S[k].visible = false; return; } let n = S[k]; if (!n) { n = S[k] = new THREE.Object3D(); n.name = name; g.add(n); }
+    n.position.copy(v); if (off) n.position.add(new THREE.Vector3(...off)); };
+  put('R', 'grip_R', ud.grip, f.g); put('L', 'support_L', ud.fore, f.s); put('B', 'butt', ud.butt, f.b);
+  put('E', 'sight', ud.iron || ud.sight, f.e);
 }
 // The real model's own sight line, measured once per model from its vertices (gun space): the top of the gun along its
 // centre line in 5 mm slices. Iron sights: the rear notch is the highest point of the rear 60% and the front post the

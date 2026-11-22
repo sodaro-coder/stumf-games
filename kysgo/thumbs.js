@@ -6,7 +6,7 @@
 //  viewer(canvas, item)   the inspect window when you click an item: live 3D, drag to turn, wheel / pinch to zoom
 //  stage(canvas, look)    the main-menu courtyard with your equipped outfit
 import * as THREE from '../sdk/three.module.min.js';
-import { makeGun, makeKnife, makeFingerGun, makePlayer, posePlayer, skinTexture, setTpGun, animateGlow } from './models.js';
+import { makeGun, makeKnife, makeFingerGun, makePlayer, posePlayer, skinTexture, setTpGun, animateGlow, realReady } from './models.js';
 import { itemInfo, AGENT_BY_ID, ITEM_BY_ID, EMOTE_BY_ID } from './skins.js';
 import { loadChars, charsReady, makeSoldier, poseSoldier } from './chars.js';
 import { LIGHT, loadTx } from './world.js';
@@ -68,6 +68,7 @@ function figureFor(item, opt = {}) {
     r.g.rotation.y = Math.PI;   // soldiers face -z (down their aim): turn them round to the camera
     return { o: g, kind: 'figure', rig: r, emote: em ? { anim: em.anim, t: 0, dur: 1e9 } : null };
   }
+  if (info.kind !== 'knife' && !opt.live && !realReady(info.weapon)) return null;   // (a still waits for the real model; the live viewer swaps it in)
   const tex = info.paint && !(info.kind === 'knife' && /:Vanilla$/.test(item.def)) ? skinTexture(item, info) : null;
   const g = /:Finger Gun$/.test(item.def) ? makeFingerGun('#3c4e66') : info.kind === 'knife' ? makeKnife(info.weapon, tex, undefined, undefined, false) : makeGun(info.weapon, tex, undefined, undefined, false);
   const holder = new THREE.Group(); holder.add(g);
@@ -125,9 +126,12 @@ export function releaseThumbs() {
   R = null; S = null; failed = false;
 }
 // rendered at 640 x 320 (twice the card's canvas) so the downscale smooths every edge
+const pendingFig = new Map();   // a figure built and waiting for its textures / real model: kept, not rebuilt each try
 function render(item) {
-  const f = figureFor(item); if (f === null) return null; if (!f) return undefined;
-  if (!texReady(f.o)) return null;   // try again in a moment
+  const pk = keyOf(item), f = pendingFig.get(pk) || figureFor(item); if (f === null) return null; if (!f) return undefined;
+  if (!texReady(f.o)) { pendingFig.set(pk, f); return null; }   // try again in a moment
+  if (f.kind === 'gun') { const ud = (f.o.children[0] || {}).userData || {}; if (ud.realWant && !ud.real && (f.tries = (f.tries || 0) + 1) < 120) { pendingFig.set(pk, f); return null; } }   // the real model not on it yet
+  pendingFig.delete(pk);
   R.toneMappingExposure = f.kind === 'figure' ? 1.25 : 1.05;
   const holder = new THREE.Group(); holder.add(f.o); S.sc.add(holder);
   if (f.kind === 'gun') { f.o.rotation.set(0.1, 0.32, 0.04); }
@@ -235,7 +239,7 @@ export function viewer(canvas, item, opt = {}) {
   r3.setPixelRatio(Math.min(2, devicePixelRatio || 1));
   const { sc, env } = studio(r3), vc = new THREE.PerspectiveCamera(24, 2, 0.01, 50);
   let f = null, stopped = false, raf = 0, t = 0, last = performance.now(), yaw = 0, pitch = 0, vyaw = 0.35, zoom = 1, drag = null, idle = 0;
-  const build = () => { f = figureFor(item, opt); if (f) { r3.toneMappingExposure = f.kind === 'figure' ? 1.25 : 1.05; sc.add(f.o); if (f.kind === 'figure') yaw = f.emote ? -0.35 : -0.22; else { yaw = 0.3; pitch = 0.08; } } return f; };
+  const build = () => { f = figureFor(item, { ...opt, live: true }); if (f) { r3.toneMappingExposure = f.kind === 'figure' ? 1.25 : 1.05; sc.add(f.o); if (f.kind === 'figure') yaw = f.emote ? -0.35 : -0.22; else { yaw = 0.3; pitch = 0.08; } } return f; };
   if (build() === null) loadChars().then(() => { if (!stopped) build(); });
   // drag to turn (and tilt guns), wheel / pinch to zoom; it keeps drifting the way you threw it, then settles back
   const pts = new Map();

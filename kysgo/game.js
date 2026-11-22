@@ -210,6 +210,7 @@ function makeAudio(getVol) {
     crunch: (v, p) => { for (let k = 0; k < 4; k++) burst(0.03, 2500 + k * 300, v * 0.45, p, 2, 'bandpass', k * 0.03); },
     flop: (v, p) => { burst(0.12, 800, v * 0.8, p, 1.4, 'bandpass'); tone('sine', 130, 60, 0.12, v * 0.5, p); burst(0.08, 500, v * 0.4, p, 1, 'lowpass', 0.07); },
     whoosh: (v, p) => burst(0.2, 1800, v * 0.35, p, 1.5, 'bandpass'),
+    whizz: (v, p) => { burst(0.16, 2600, v * 0.3, p, 3, 'bandpass'); tone('sawtooth', 1900, 700, 0.16, v * 0.05, p); },   // a ricochet going past: a falling buzz
     ricochet: (v, p) => { tone('sine', 3400 + Math.random() * 800, 1400, 0.28, v * 0.16, p, 0, 0, 18); burst(0.04, 5000, v * 0.2, p, 2, 'highpass'); },
     shimmer: (v, p) => { [880, 1320, 1760, 2640, 1980].forEach((f, k) => tone('sine', f, f * 1.01, 0.9 - k * 0.1, v * 0.16, p, k * 0.07)); tone('sine', 110, 55, 1.2, v * 0.35, p); burst(0.6, 6000, v * 0.12, p, 1, 'highpass', 0.05); },
   };
@@ -372,6 +373,9 @@ export default function start({ cfg, E, N, smoke }) {
     const loadout = { T: profile.loadoutFor('T'), CT: profile.loadoutFor('CT') };
     const myAtt = (wid) => ((loadout[me.team] || {}).att || {})[wid] || null;
     const rosterAtt = (id, wid) => { const r = st.roster.get(id); return (r && r.att && r.att[wid]) || null; };
+    // a player's skin on a gun, as the third-person model's paint (same real model; the texture is shared per skin)
+    const tpSkins = new Map(), rosterSkin = (id, wid) => { const r = st.roster.get(id), sk = r && r.skins && r.skins[wid]; if (!sk || !sk.def) return [null, ''];
+      const k = sk.def + '|' + (sk.float ?? '') + '|' + (sk.seed ?? ''); if (!tpSkins.has(k)) { const si = itemInfo(sk); tpSkins.set(k, si && si.paint ? skinTexture(sk, si) : null); if (tpSkins.size > 40) tpSkins.delete(tpSkins.keys().next().value); } return [tpSkins.get(k), k]; };
     const supSound = (w) => (w.cat === 'pistol' ? 'usp' : 'm4a1s');
     // gun XP earned this match (damage, kills, round wins with each gun), saved at the end
     const gunXP = {}; let gunXPSaved = false;
@@ -1180,7 +1184,9 @@ export default function start({ cfg, E, N, smoke }) {
     const IMPACT = { metal: { colors: ['#fff3c0', '#ffd27a', '#ffffff'], n: 8, speed: 3.2, up: 0.3, size: 0.012, life: 0.22 }, cred: 'metal', cblue: 'metal', cgreen: 'metal', corange: 'metal', bus: 'metal', potty: 'metal',
       wood: { colors: ['#8a5a2a', '#c89a5a', '#5a3a1a'], n: 6, speed: 1.8, up: 0.6, size: 0.018, life: 0.6 }, crate: 'wood', darkwood: 'wood', fence: 'wood',
       sand: { colors: ['#d8c49a', '#c8b07a', '#e8d8b0'], n: 5, speed: 1.0, up: 0.9, size: 0.016, life: 0.7 }, dirt: 'sand', grass: 'sand',
-      concrete: { colors: ['#9a9a96', '#c8c8c0', '#6a6a66'], n: 6, speed: 1.6, up: 0.7, size: 0.018, life: 0.6 } };
+      concrete: { colors: ['#9a9a96', '#c8c8c0', '#6a6a66'], n: 6, speed: 1.6, up: 0.7, size: 0.018, life: 0.6 },
+      water: { colors: ['#e8f4ff', '#b8d8f0', '#ffffff'], n: 12, speed: 1.4, up: 2.4, size: 0.02, life: 0.7 }, lava: 'sand' };
+    const RICO = new Set(['metal', 'cred', 'cblue', 'cgreen', 'corange', 'bus', 'potty', 'concrete', 'asphalt', 'rock', 'brick', 'dustwall', 'sandwall', 'trim', 'tile', 'sill']);   // what a grazing round skips off
     const impactFx = (m) => { let e = IMPACT[m] || IMPACT.concrete; if (typeof e === 'string') e = IMPACT[e]; return e; };
     const decalGeo = new THREE.PlaneGeometry(0.12, 0.12), decalMat = new THREE.MeshBasicMaterial({ color: 0x1a1612, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
     const decals = [];
@@ -1218,9 +1224,11 @@ export default function start({ cfg, E, N, smoke }) {
     function syncDrops() {
       const keep = new Set();
       for (const d of st.drops) { keep.add(d.id); if (dropObjs.has(d.id)) continue; const sk = d.skin, si = sk ? itemInfo(sk) : null; const m = makeGun(d.wid, sk && si ? skinTexture(sk, si) : null, undefined, undefined, false); const yaw = Math.random() * 6.28; m.rotation.set(0, yaw, Math.PI / 2); m.position.set(d.x, d.y + 0.04, d.z); fx.add(m); dropObjs.set(d.id, m);
-        if (dropsSeen && flyDrops.length < 12 && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) < 60) {
-          const a = Math.random() * 6.28, T = 0.55 + Math.random() * 0.2, sx = d.x + Math.cos(a) * 0.5, sz = d.z + Math.sin(a) * 0.5, sy = d.y + 1.15;
+        if (dropsSeen && flyDrops.length < ({ ultra: 12, high: 8, medium: 6 }[gfx.tier] || 3) && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) < 60) {
+          const a = Math.random() * 6.28, T = 0.55 + Math.random() * 0.2; let sx = d.x + Math.cos(a) * 0.5, sz = d.z + Math.sin(a) * 0.5, sy = d.y + 1.15;
           m.position.set(sx, sy, sz); m.rotation.set(Math.random() * 3, yaw, Math.random() * 3);
+          for (const r of rigs.values()) { const gm = r.tpGun && r.tpGun.children[0]; if (r.dieT != null && r.dieT < 1.5 && gm && Math.hypot(r.x - d.x, r.z - d.z) < 3) {   // a body's gun falls out of its hand, from where the hand held it
+            gm.getWorldPosition(m.position); gm.getWorldQuaternion(m.quaternion); sx = m.position.x; sy = m.position.y; sz = m.position.z; break; } }
           flyDrops.push({ m, d, t: 0, v: new THREE.Vector3((d.x - sx) / T, (d.y + 0.04 - sy + 4.9 * T * T) / T, (d.z - sz) / T), w: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 14), b: 0, yaw });
         } }
       dropsSeen = true;
@@ -1865,13 +1873,29 @@ export default function start({ cfg, E, N, smoke }) {
         const tr = traceShot(W, players, myId, eye, d, w);   // pooled result: keep copies of what outlives this pellet
         for (const h of tr.hits) hits.push({ id: h.id, group: h.group, dist: h.dist, pen: h.pen });
         if (!end && tr.end) end = { x: tr.end.x, y: tr.end.y, z: tr.end.z };
-        for (const h of tr.hits) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, d, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { rg.flinch = { x: d.x, z: d.z, t: h.group === 'legs' ? 0.3 : 0.22, d: h.group === 'legs' ? 0.3 : 0.22, k: h.group === 'head' ? 1.3 : 1, zone: h.group }; if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, d, w.id, h.dist); } } }
-        if (cfx && tr.wallHits.length > 1) for (let wi = 0; wi < tr.wallHits.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
-          const wh = tr.wallHits[wi], o2 = { x: wh.x - d.x * 0.02, y: wh.y - d.y * 0.02, z: wh.z - d.z * 0.02 }, th = W.thickness(o2, d, 0, 1.2);
-          if (th < 1.2) { const ex = { x: wh.x + d.x * th, y: wh.y + d.y * th, z: wh.z + d.z * th, side: true }; cfx.impact(ex, { x: -d.x, y: -d.y, z: -d.z }, W.matName(wh.m)); if (parts) parts.emit(ex.x + d.x * 0.05, ex.y, ex.z + d.z * 0.05, { ...impactFx(W.matName(wh.m)), n: 7, dir: d, spread: 0.4 }); }
-        }
-        if (tr.wallHits[0]) { if (cfx) cfx.impact(tr.wallHits[0], d, W.matName(tr.wallHits[0].m)); else decal(tr.wallHits[0], d); const hp = tr.wallHits[0], mn = W.matName(hp.m), e = impactFx(mn); if (parts) { parts.emit(hp.x - d.x * 0.05, hp.y - d.y * 0.05, hp.z - d.z * 0.05, e); if (e !== IMPACT.metal) parts.smoke(hp.x - d.x * 0.1, hp.y - d.y * 0.1, hp.z - d.z * 0.1, { n: 2, color: e.colors[0], size: e === IMPACT.sand ? 0.22 : 0.14, life: 1.1, rise: 0.15, alpha: 0.55 }); } if (e === IMPACT.metal && Math.random() < 0.35) audio.at('ricochet', hp.x, hp.y, hp.z, cam, 30); }
-        for (const h of tr.hits) { const p = st.players.get(h.id); if (p && parts) parts.emit(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, { n: 6, colors: ['#8a0a0a', '#c01a1a'], speed: 1.5, up: 0.4, size: 0.04, life: 0.5 }); }
+        // what the round does where it lands happens when it gets there (the tracer's speed: distance / muzzle velocity)
+        const TH = tr.hits.map((h) => ({ ...h })), TW = tr.wallHits.map((h) => ({ ...h })), D = { x: d.x, y: d.y, z: d.z }, calF = calOf(w.id);
+        const flyT = calF && w.cat !== 'zeus' ? ((TH[0] ? TH[0].dist : TW[0] ? Math.hypot(TW[0].x - eye.x, TW[0].y - eye.y, TW[0].z - eye.z) : 0) / calF.v) : 0;
+        const landFx = () => { if (!W) return;
+          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, D, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { rg.flinch = { x: D.x, z: D.z, t: h.group === 'legs' ? 0.3 : 0.22, d: h.group === 'legs' ? 0.3 : 0.22, k: (h.group === 'head' ? 1.3 : 1) * (calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1), zone: h.group }; if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
+          if (cfx && TW.length > 1) for (let wi = 0; wi < TW.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
+            const wh = TW[wi], o2 = { x: wh.x - D.x * 0.02, y: wh.y - D.y * 0.02, z: wh.z - D.z * 0.02 }, th = W.thickness(o2, D, 0, 1.2);
+            if (th < 1.2) { const ex = { x: wh.x + D.x * th, y: wh.y + D.y * th, z: wh.z + D.z * th, side: true }; cfx.impact(ex, { x: -D.x, y: -D.y, z: -D.z }, W.matName(wh.m)); if (parts) parts.emit(ex.x + D.x * 0.05, ex.y, ex.z + D.z * 0.05, { ...impactFx(W.matName(wh.m)), n: 7, dir: D, spread: 0.4 }); }
+          }
+          if (TW[0]) { if (cfx) cfx.impact(TW[0], D, W.matName(TW[0].m)); else decal(TW[0], D); const hp = TW[0], mn = W.matName(hp.m), e = impactFx(mn); if (parts) { parts.emit(hp.x - D.x * 0.05, hp.y - D.y * 0.05, hp.z - D.z * 0.05, e); if (e !== IMPACT.metal) parts.smoke(hp.x - D.x * 0.1, hp.y - D.y * 0.1, hp.z - D.z * 0.1, { n: 2, color: e.colors[0], size: e === IMPACT.sand ? 0.22 : 0.14, life: 1.1, rise: 0.15, alpha: 0.55 }); } if (e === IMPACT.metal && Math.random() < 0.35) audio.at('ricochet', hp.x, hp.y, hp.z, cam, 30);
+            // a shallow hit on metal or concrete: the round skips off (mirrored about the face), a spray of sparks along its
+            // new line, a whine and a short streak; the face's normal from which grid cell side the ray crossed
+            const N = { x: 0, y: 0, z: 0 }; { const ax = ['x', 'y', 'z'].map((k) => Math.floor(hp[k] - D[k] * 0.03) !== Math.floor(hp[k] + D[k] * 0.03) ? Math.abs(D[k]) : 0), i = ax.indexOf(Math.max(...ax)); N['xyz'[i]] = D['xyz'[i]] > 0 ? -1 : 1; }
+            const cosI = Math.abs(D.x * N.x + D.y * N.y + D.z * N.z);
+            if (k === 0 && RICO.has(mn) && cosI < 0.3 && (N.x || N.y || N.z)) {   // (hard faces only, one per shot)
+              const dn = D.x * N.x + D.y * N.y + D.z * N.z, R = { x: D.x - 2 * dn * N.x, y: D.y - 2 * dn * N.y + 0.05, z: D.z - 2 * dn * N.z };
+              if (parts) parts.emit(hp.x + N.x * 0.03, hp.y + N.y * 0.03, hp.z + N.z * 0.03, { ...IMPACT.metal, n: 10, dir: R, spread: 0.25, speed: 6 });
+              audio.at('ricochet', hp.x, hp.y, hp.z, cam, 34); audio.at('whizz', hp.x + R.x * 3, hp.y + R.y * 3, hp.z + R.z * 3, cam, 20);
+              tracer([hp.x, hp.y, hp.z], [hp.x + R.x * 6, hp.y + R.y * 6, hp.z + R.z * 6], w.id);
+            } }
+          for (const h of TH) { const p = st.players.get(h.id); if (p && parts) parts.emit(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, { n: 6, colors: ['#8a0a0a', '#c01a1a'], speed: 1.5, up: 0.4, size: 0.04, life: 0.5 }); }
+        };
+        if (flyT > 0.008) setTimeout(landFx, flyT * 1000); else landFx();
       }
       { // the crosshair follows recoil, always: each shot climbs your actual view along the gun's pattern (pull down to
         // control it). Hip fire kicks a little harder than aimed in.
@@ -1963,7 +1987,7 @@ export default function start({ cfg, E, N, smoke }) {
           Object.assign(q, { x: p.x, y: p.y, z: p.z, tx: p.x, ty: p.y, tz: p.z, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch, hp: p.hp, alive: p.alive, wid: (p.cur === 4 ? p.holdNade || p.nades[p.nadeSel || 0] : (p.inv[p.cur] || {}).wid) || 'knife', c4: !!p.inv[5], planting: p.planting ? p.planting / BOMB.plant : 0, team: p.team, money: p.money, scale: p.scale || 1, armor: p.armor, helmet: !!p.helmet });
         }
         for (const id of [...st.players.keys()]) if (!match.players.has(id)) st.players.delete(id);
-        if (st.roster.size !== match.players.size || (match.rosterVer || 0) !== hostRosterVer || [...match.players.values()].some((p) => (st.roster.get(p.id) || {}).team !== p.team)) { hostRosterVer = match.rosterVer || 0; setRoster([...match.players.values()].map((p) => ({ id: p.id, name: p.name, team: p.team, bot: p.bot, agent: p.agent, knife: p.knife, att: ((p.loadout || {})[p.team] || {}).att || null, char: p.squad ? p.char : null, boss: p.boss ? p.bossKey || 'ballin' : null, look: p.lookAs || null, scale: p.scale || 1 }))); }
+        if (st.roster.size !== match.players.size || (match.rosterVer || 0) !== hostRosterVer || [...match.players.values()].some((p) => (st.roster.get(p.id) || {}).team !== p.team)) { hostRosterVer = match.rosterVer || 0; setRoster([...match.players.values()].map((p) => ({ id: p.id, name: p.name, team: p.team, bot: p.bot, agent: p.agent, knife: p.knife, att: ((p.loadout || {})[p.team] || {}).att || null, skins: ((p.loadout || {})[p.team] || {}).skins || null, char: p.squad ? p.char : null, boss: p.boss ? p.bossKey || 'ballin' : null, look: p.lookAs || null, scale: p.scale || 1 }))); }
         netT += dt;
         if (session && netT >= 0.05) { netT = 0; session.send('snap', match.snap()); }
     }
@@ -2208,7 +2232,7 @@ export default function start({ cfg, E, N, smoke }) {
         r.x = p.x; r.z = p.z; r.y = p.y;
         { const pr = p.prone || 0; r.g.position.set(p.x + Math.sin(p.yaw) * 0.85 * pr, p.y + pr * 0.14, p.z + Math.cos(p.yaw) * 0.85 * pr); }   // feet behind the hitbox centre when lying
         r.g.rotation.order = 'YXZ'; r.g.rotation.y = p.yaw; r.g.rotation.x = r.dieT ? 0 : -(p.prone || 0) * Math.PI / 2 * 0.94;   // facing where they look (this sat inside the comment above: every soldier faced north); prone: lie forward
-        setTpGun(r, SC && SC.melee && (p.wid || 'knife') === 'knife' ? (p.team === 'T' ? 'fists' : 'knife:dildo') : p.wid || 'knife', rosterAtt(p.id, p.wid));   // the club: sabers versus slaps
+        setTpGun(r, SC && SC.melee && (p.wid || 'knife') === 'knife' ? (p.team === 'T' ? 'fists' : 'knife:dildo') : p.wid || 'knife', rosterAtt(p.id, p.wid), ...rosterSkin(p.id, p.wid));   // the club: sabers versus slaps
         if (r.tag) { const dT = Math.hypot(p.x - cam.position.x, p.z - cam.position.z); r.tag.visible = p.alive && p.team === me.team && !(spectating && p.id === spectating.id) && !(SC && SC.cutscene) && dT > 3.5; if (r.tag.visible) { const k = Math.min(1.6, Math.max(0.55, dT / 12)); r.tag.scale.set(1.3 * k, 0.25 * k, 1); } }   // tags stay readable far off and out of your face up close   // no name tags in a cutscene's shots
         r.t += dt;
         if (p.alive && sp > 3.6 && !(spectating && p.id === spectating.id)) { r.stepT = (r.stepT || 0) - dt * sp / 3.3; if (r.stepT <= 0) { r.stepT = 1; audio.at('step', p.x, p.y, p.z, cam, 28, W.matName(W.mat[W.idx(Math.floor(p.x), Math.floor(p.z))])); } }
@@ -2294,6 +2318,11 @@ export default function start({ cfg, E, N, smoke }) {
         // the same vertical angle there showed the arms and gun small and thin next to the PC picture
         { const f0 = S.vmFov || 60, a = vmCam.aspect, vf = a > 1.78 ? 2 * Math.atan(Math.tan(f0 * Math.PI / 360) * 1.778 / a) * 180 / Math.PI : f0;
           if (Math.abs(vmCam.fov - vf) > 0.01) { vmCam.fov = vf; vmCam.updateProjectionMatrix(); } }
+        // phones: the gun is drawn higher and further in from the right edge, so all of it shows above the bottom edge and left
+        // of the fire / aim cluster (lefty: the cluster is on the left, so only higher). A shift of the gun camera's picture
+        // (its lens moved off centre), eased out as you aim in so the sights stay on the crosshair. PC and pads unchanged.
+        { const k = mob ? 1 - Math.min(1, me.ads) : 0, e = vmCam.projectionMatrix.elements, sx = mob && !S.tLefty ? -0.24 * k : 0, sy = 0.22 * k;
+          if (e[8] !== -sx || e[9] !== -sy) { e[8] = -sx; e[9] = -sy; vmCam.projectionMatrixInverse.copy(vmCam.projectionMatrix).invert(); } }
         const breath = Math.sin(now * 1.7) * 0.0018 * (1 - 0.7 * me.ads) * (me.crouch > 0.5 ? 0.6 : 1); vm.position.y += breath; vm.position.x += Math.sin(now * 0.85) * 0.0012 * (1 - 0.7 * me.ads);   // breathing: the gun rises and settles
         const funny = me.inspect > 0 && me.inspectStyle;
         vm.rotation.set(breath * 3 + rel * 2 + camKick * 2, (vm.userData.ry || 0) + (funny ? Math.sin((2.2 - me.inspect) / 2.2 * Math.PI) * 1.2 : 0), funny ? Math.sin((2.2 - me.inspect) / 2.2 * Math.PI) * 0.5 : 0);

@@ -1,5 +1,6 @@
 // The rules. Movement and shot tracing are shared by everyone (players predict locally, bots run on the host); the
 // Match runs only on the host (or alone in solo play): rounds, economy, the bomb, damage, grenades, drops, buying.
+import { calOf } from './ballistics.js';
 import { PHYS, ECON, BOMB, MODES, ARMS, W_BY_ID, G_BY_ID, GEAR_BY_ID, MAX_GRENADES, slotOf, forTeam, itemPrice, damageFor, U, LEAN } from './data.js';
 
 // ---- movement (classic ground accel/friction, air strafing, jumping, crouching, stepping up ledges) ---------------
@@ -73,7 +74,7 @@ export class Match {
       }
     }
   }
-  broadcastRoster() { this.rosterVer = (this.rosterVer || 0) + 1; this.send('roster', [...this.players.values()].map((p) => ({ id: p.id, name: p.name, team: p.team, bot: p.bot, agent: p.agent, knife: p.knife, att: ((p.loadout || {})[p.team] || {}).att || null, look: p.lookAs || null }))); }
+  broadcastRoster() { this.rosterVer = (this.rosterVer || 0) + 1; this.send('roster', [...this.players.values()].map((p) => ({ id: p.id, name: p.name, team: p.team, bot: p.bot, agent: p.agent, knife: p.knife, att: ((p.loadout || {})[p.team] || {}).att || null, skins: ((p.loadout || {})[p.team] || {}).skins || null, look: p.lookAs || null }))); }
 
   // ---- inventory ----
   defaultPistol(team, p) { return team === 'T' ? 'glock' : (p && p.loadout && p.loadout.CT && p.loadout.CT.ctPistol === 'p2000' ? 'p2000' : 'usp'); }
@@ -287,6 +288,7 @@ export class Match {
   }
   tick(dt) {
     this.timer -= dt;
+    if (this.inflight && this.inflight.length) for (let i = this.inflight.length - 1; i >= 0; i--) { const f = this.inflight[i]; f.t -= dt; if (f.round !== this.round) this.inflight.splice(i, 1); else if (f.t <= 0) { this.inflight.splice(i, 1); f.land(); } }   // rounds in flight
     if (this.phase === 'freeze' && this.timer <= 0) {
       this.phase = this.kind === 'retake' && this.bomb ? 'planted' : 'live'; this.timer = this.M.round; this.event('round', { n: this.round, phase: 'live', score: this.score });
     }
@@ -409,8 +411,13 @@ export class Match {
       let r;
       if (w.cat === 'knife') { const back = this.isBackstab(p, v); const base = h.heavy ? (back ? w.backstab[1] : w.heavy) : (back ? w.backstab[0] : w.dmg); r = damageFor({ ...w, dmg: base, rm: 1, headMult: 1 }, 0, 'chest', v.armor, v.helmet); }
       else r = damageFor(w, dist, h.group, v.armor, v.helmet, Math.max(0.1, Math.min(1, h.pen || 1)));
-      v.armor = Math.max(0, v.armor - r.armor);
-      this.damage(v, p, r.hp, wid, h.group, (h.pen || 1) < 1);
+      // the round lands after its real flight time (distance / the cartridge's muzzle velocity, the same speed the tracer
+      // flies at): the hit was decided where the shooter saw the target when he fired (his own screen: the lag is his
+      // favour), the damage arrives when the bullet does. A target who dies first takes nothing more; a new round drops
+      // what is still in the air. Knives and the taser are instant.
+      const cal = w.cat === 'knife' || w.cat === 'zeus' ? null : calOf(wid), fl = cal ? Math.hypot(v.x - origin.x, v.y + 1.2 - origin.y, v.z - origin.z) / cal.v : 0;
+      const land = () => { if (!v.alive) return; v.armor = Math.max(0, v.armor - r.armor); this.damage(v, p, r.hp, wid, h.group, (h.pen || 1) < 1); };
+      if (fl > 0.008) (this.inflight || (this.inflight = [])).push({ t: fl, round: this.round, land }); else land();
     }
   }
   isBackstab(a, v) { const ang = Math.atan2(a.x - v.x, a.z - v.z), face = v.yaw; let d = Math.abs(((ang - face + Math.PI * 3) % (Math.PI * 2)) - Math.PI); return d < 1.0; }
