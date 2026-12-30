@@ -17,8 +17,8 @@ export const PEOPLE = [
   { name: 'man_suit', shape: shape('male'), skin: 'middleage_caucasian_male', wear: [...face('blue', 'eyebrow002'), hair('short02'), { item: 'male_elegantsuit01', as: 'suit' }, { item: 'shoes02', as: 'shoes' }] },
   { name: 'man_trunks', shape: shape('male'), skin: 'young_caucasian_male', wear: [...face('brownlight'), hair('short02'), { make: 'briefs', as: 'legs' }] },
   { name: 'man_trunks_big', shape: shape('male', 'caucasian', 'young', 'average', 'max'), skin: 'middleage_caucasian_male', wear: [...face('brown'), hair('short04'), { make: 'briefs', as: 'legs', leg: 12 }] },
-  { name: 'man_shorts', shape: shape('male', 'caucasian', 'young', 'max'), skin: 'young_caucasian_male2', wear: [...face('green', 'eyebrow004'), hair('long01'), legs('cortu_jeans_shorts'), shoes()] },
-  { name: 'woman_tee', shape: shape('female'), skin: 'young_caucasian_female', wear: [...face('green', 'eyebrow009', 'eyelashes02'), hair('ponytail01'), top('toigo_basic_tucked_t-shirt', 0.3), CARGO, shoes('toigo_ankle_boots_female')] },
+  { name: 'man_shorts', shape: shape('male', 'caucasian', 'young', 'max'), skin: 'young_caucasian_male2', wear: [...face('green', 'eyebrow004'), hair('long01'), TEE, legs('cortu_jeans_shorts'), shoes()] },
+  { name: 'woman_tee', shape: shape('female'), skin: 'young_caucasian_female', wear: [...face('green', 'eyebrow009', 'eyelashes02'), hair('ponytail01'), { ...top('toigo_basic_tucked_t-shirt', 0.3), tucked: true }, CARGO, shoes('toigo_ankle_boots_female')] },
   { name: 'woman_office', shape: shape('female', 'caucasian', 'young', 'average', 'max'), skin: 'middleage_caucasian_female', wear: [...face('blue', 'eyebrow010', 'eyelashes02'), hair('bob01'), top('namuhekam_male_polo_shirt'), legs('toigo_wool_pants'), shoes('toigo_ankle_boots_female')] },
   { name: 'woman_old_dress', shape: shape('female', 'caucasian', 'old'), skin: 'old_caucasian_female', wear: [...face('grey', 'eyebrow011', 'eyelashes02'), hair('bob02'), { item: 'toigo_dress_with_tiered_skirt', as: 'dress' }, shoes('toigo_ankle_boots_female')] },
 ];

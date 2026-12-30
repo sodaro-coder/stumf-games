@@ -80,7 +80,10 @@ function part(obj, pos, skin, keep, puff = 0) {
   const n = outV.length, P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), SI = new Uint8Array(n * 4), SW = new Uint8Array(n * 4);
   outV.forEach(([vi, ti], j) => { P[j * 3] = pos[vi * 3]; P[j * 3 + 1] = pos[vi * 3 + 1]; P[j * 3 + 2] = pos[vi * 3 + 2]; const l = Math.hypot(nrm[vi * 3], nrm[vi * 3 + 1], nrm[vi * 3 + 2]) || 1; N[j * 3] = nrm[vi * 3] / l; N[j * 3 + 1] = nrm[vi * 3 + 1] / l; N[j * 3 + 2] = nrm[vi * 3 + 2] / l;
     if (ti >= 0) { U[j * 2] = obj.vt[ti * 2]; U[j * 2 + 1] = obj.vt[ti * 2 + 1]; }
-    const t = top4(skin(vi)); let acc = 0; t.forEach(([b, w], k) => { SI[j * 4 + k] = b; const q = k === 3 ? 255 - acc : Math.round(w * 255); SW[j * 4 + k] = Math.max(0, q); acc += Math.max(0, Math.round(w * 255)); }); if (acc > 255) { SW[j * 4] -= Math.min(SW[j * 4], acc - 255); } });
+    const t = top4(skin(vi)); let acc = 0; t.forEach(([b, w], k) => { SI[j * 4 + k] = b; SW[j * 4 + k] = Math.floor(w * 255); acc += SW[j * 4 + k]; });
+    // the four bytes must add up to exactly 255: three.js does not renormalise, so a missing 1/255 pulls the point that
+    // fraction of the way to the map's origin (23 cm of spike at 58 m). The remainder goes to the largest fractions.
+    { const fr = t.map(([, w], k) => [w * 255 - Math.floor(w * 255), k]).sort((x, y) => y[0] - x[0]); for (let q = 0; acc < 255; q = (q + 1) % 4) { SW[j * 4 + fr[q][1]]++; acc++; } } });
   return { n, P, N, U, SI, SW, I: n > 65535 ? Uint32Array.from(tris) : Uint16Array.from(tris) };
 }
 
@@ -136,12 +139,16 @@ async function build(spec) {
     if (process.env.DEBUG_SPIKE === name) { let n = 0; for (let j = 0; j < g.n && n < 12; j++) { const v0 = [g.P[j * 3], g.P[j * 3 + 1], g.P[j * 3 + 2]], ps = []; for (let k = 0; k < 4; k++) if (g.SW[j * 4 + k]) ps.push([BONES[g.SI[j * 4 + k]], g.SW[j * 4 + k], M.pt(Mb[g.SI[j * 4 + k]], v0)]);
       let spread = 0; for (const a2 of ps) for (const b2 of ps) spread = Math.max(spread, V.len(V.sub(a2[2], b2[2]))); if (spread > 6) { n++; console.log('spike', j, v0.map((x) => x.toFixed(1)).join(','), ps.map((q) => q[0] + ':' + q[1] + '@' + q[2].map((x) => x.toFixed(0)).join(',')).join('  ')); } } }
     const [tex, cut] = mat.diffuse && existsSync(mat.diffuse) ? await texture(mat.diffuse, o.texKey || basename(mat.diffuse).replace(/\.\w+$/, ''), o.size || 1024, !!o.neutral) : [null, false], alpha = o.kind === 'skin' || o.kind === 'eye' ? false : cut || !!o.alpha;
-    parts.push({ name, tex, alpha, two: !!o.two || alpha, color: tex ? null : (mat.color || [0.6, 0.6, 0.6]), kind: o.kind || 'cloth', n: g.n, tris: g.I.length / 3, i32: g.I.BYTES_PER_ELEMENT === 4, pos: put(g.P), nrm: put(g.N), uv: put(g.U), si: put(g.SI), sw: put(g.SW), idx: put(g.I) }); };
+    parts.push({ name, tex, alpha, two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
+       color: tex ? null : (mat.color || [0.6, 0.6, 0.6]), kind: o.kind || 'cloth', n: g.n, tris: g.I.length / 3, i32: g.I.BYTES_PER_ELEMENT === 4, pos: put(g.P), nrm: put(g.N), uv: put(g.U), si: put(g.SI), sw: put(g.SW), idx: put(g.I) }); };
   await add('body', base, gv, (vi) => SKIN[vi], bodyFaces, skinMat, { size: spec.skinSize || 2048, kind: 'skin' });
   for (const it of spec.wear) if (it.make === 'briefs') {   // trunks: the body's own surface from the hips to the top of the thighs, lifted 4 mm off the skin (no pack has men's swimwear)
     const zh = J.LeftUpLeg.head[2], lo = zh - (it.leg ?? 9), hi = zh + (it.rise ?? 12), ok = (c) => { const z = gv[c[0] * 3 + 2]; return z > lo && z < hi && Math.abs(gv[c[0] * 3]) < 30; };
-    await add(it.as || 'legs', base, gv, (vi) => SKIN[vi], (f) => f.g === 'body' && f.c.every(ok), { color: [1, 1, 1] }, { puff: 0.4, kind: 'cloth' }); }
-  for (const w of worn) await add(w.it.as || w.clo.name || basename(w.clo.obj, '.obj'), w.obj, w.gp, w.skin, null, w.mat, { alpha: !!w.it.alpha, two: !!w.it.two || !!w.it.alpha, kind: w.it.kind || 'cloth', size: w.it.size, neutral: !!w.it.neutral, puff: w.it.puff ?? (w.it.kind ? 0 : 0.5) });   // cloth sits 5 mm off the fitted surface
+    // every face that reaches into the band is taken, and the points outside it are brought onto its two edges: straight hems
+    const gh = new Float64Array(gv); for (let i = 0; i < gh.length / 3; i++) gh[i * 3 + 2] = Math.min(hi, Math.max(lo, gh[i * 3 + 2]));
+    await add(it.as || 'legs', base, gh, (vi) => SKIN[vi], (f) => f.g === 'body' && f.c.some(ok) && f.c.every((c) => Math.abs(gv[c[0] * 3]) < 30), { color: [1, 1, 1] }, { puff: 0.4, kind: 'cloth' }); }
+  const overTop = worn.find((w) => w.it.as === 'top' && !w.it.tucked); let hem = Infinity; if (overTop) { for (let i = 2; i < overTop.gp.length; i += 3) hem = Math.min(hem, overTop.gp[i]); }
+  for (const w of worn) await add(w.it.as || w.clo.name || basename(w.clo.obj, '.obj'), w.obj, w.gp, w.skin, w.it.as === 'legs' && overTop ? (f) => !f.c.every((c) => w.gp[c[0] * 3 + 2] > hem + 2.5) : null, w.mat, { alpha: !!w.it.alpha, two: !!w.it.two || !!w.it.alpha, kind: w.it.kind || 'cloth', size: w.it.size, neutral: !!w.it.neutral, puff: w.it.puff ?? (w.it.kind ? 0 : 0.5) });   // cloth sits 5 mm off the fitted surface
   writeFileSync(join(OUT, spec.name + '.bin'), Buffer.concat(chunks));
   const meta = { v: 1, name: spec.name, bones: BONES, inv: invOff, scale: +scale.toFixed(4), parts, credit: 'Body, skin, hair and clothes: MakeHuman community assets, CC0 (see models/CREDITS.txt)' };
   writeFileSync(join(OUT, spec.name + '.json'), JSON.stringify(meta));
