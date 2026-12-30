@@ -11,7 +11,56 @@ export function loadPerson(name) {
     .then(([meta, bin]) => { WAIT.delete(name); if (!meta || !bin) return null; const P = { meta, bin, geo: new Map() }; LOADED.set(name, P); return P; }).catch(() => { WAIT.delete(name); return null; });
   WAIT.set(name, p); return p;
 }
-function tex(name) { let t = TEX.get(name); if (!t) { t = new THREE.TextureLoader().load(DIR + name); t.colorSpace = THREE.SRGBColorSpace; t.flipY = true; t.anisotropy = 4; TEX.set(name, t); } return t; }
+// ---- what each graphics tier gets (game.js: setPeopleTier(gfx.tier)). shade 2: skin that lets light through, pores, two
+// highlights, strand-lit hair, woven cloth with a sheen (a few arithmetic lines in the one lit pass and one or two extra
+// texture reads a surface; no extra passes). shade 1: the soft terminator on skin and nothing else added (Medium, Xbox
+// Optimized). shade 0: plain Lambert (Performance tiers). skin / cloth: the largest texture side loaded for each.
+const TIERS = { ultra: { shade: 2, skin: 2048, cloth: 1024 }, high: { shade: 2, skin: 1024, cloth: 1024 }, xbox: { shade: 1, skin: 1024, cloth: 512 }, medium: { shade: 1, skin: 512, cloth: 512 }, low: { shade: 0, skin: 512, cloth: 512 }, potato: { shade: 0, skin: 512, cloth: 512 }, battery: { shade: 0, skin: 512, cloth: 512 } };
+let TIER = TIERS.ultra;
+export const peopleTier = () => TIER;
+export function setPeopleTier(name) { const t = TIERS[name] || TIERS.ultra; if (t === TIER) return; TIER = t; for (const x of TEX.values()) x.dispose(); for (const m of MATS.values()) m.dispose(); TEX.clear(); MATS.clear(); }   // the next person made takes the new sizes; memory of the old ones is given back
+// a texture at the size the tier allows: the build writes name.webp at its full size (base px) and name.sN.webp for each
+// smaller power of two down to 512, so a lower tier never downloads the big file
+export const texFile = (name, base, want) => { const sz = Math.max(512, Math.min(base || 0, want)); return base && sz < base ? name.replace(/\.webp$/, '.s' + sz + '.webp') : name; };
+function tex(name, base = 0, want = 1e9) { const f = texFile(name, base, want); let t = TEX.get(f); if (!t) { t = new THREE.TextureLoader().load(DIR + f); t.colorSpace = THREE.SRGBColorSpace; t.flipY = true; t.anisotropy = 4; TEX.set(f, t); } return t; }
+function dataTex(key, n, fill, srgb = false) { let t = TEX.get(key); if (!t) { const d = new Uint8Array(n * n * 4); fill(d, n); t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; TEX.set(key, t); } return t; }
+// a height field h(x, y) that tiles -> a tangent-space normal map
+const bumps = (d, n, h, k) => { const H = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) H[y * n + x] = h(x, y, n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const dx = (H[y * n + (x + 1) % n] - H[y * n + (x + n - 1) % n]) * k, dy = (H[((y + 1) % n) * n + x] - H[((y + n - 1) % n) * n + x]) * k, l = Math.hypot(dx, dy, 1), o = (y * n + x) * 4; d[o] = 128 - 127 * dx / l; d[o + 1] = 128 - 127 * dy / l; d[o + 2] = 128 + 127 / l; d[o + 3] = Math.round(255 * Math.min(1, Math.max(0, H[y * n + x]))); } };
+const rnd = (s) => () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) ^ Math.imul(s ^ (s >>> 13), 3266489909), (s ^= s >>> 16) >>> 0) / 4294967296);
+// skin close up: the fine cells between pores (irregular, 1-2 mm across on the face), with the pores at their corners
+const pores = () => dataTex('#pores', 256, (d, n) => { const C = 26, R = rnd(7), pt = []; for (let i = 0; i < C * C; i++) pt.push((i % C + 0.15 + 0.7 * R()) / C, (Math.floor(i / C) + 0.15 + 0.7 * R()) / C);
+  bumps(d, n, (x, y) => { const u = x / n, v = y / n, cx = Math.floor(u * C), cy = Math.floor(v * C); let d1 = 9, d2 = 9; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const k = ((cy + j + C) % C) * C + (cx + i + C) % C; let dx = Math.abs(pt[k * 2] - u), dy = Math.abs(pt[k * 2 + 1] - v); if (dx > 0.5) dx = 1 - dx; if (dy > 0.5) dy = 1 - dy; const q = Math.hypot(dx, dy) * C; if (q < d1) { d2 = d1; d1 = q; } else if (q < d2) d2 = q; } return Math.min(1, (d2 - d1) * 1.6) * 0.75 + 0.25 * Math.min(1, d1 * 1.4); }, 2.2); });
+const KIND = { skin: { roughness: 0.56 }, eye: { roughness: 0.1 }, teeth: { roughness: 0.32 }, hair: { roughness: 0.6 }, cloth: { roughness: 0.9 } };
+// ---- the people's own shading, added to the lit material (world.js litPatch 'dyn') at the points three's shader offers.
+// Everything runs inside the one lit pass; the sun's term sits in three's directional-light loop, after litPatch has put
+// the baked shade and the players' shadow map into the light's colour, so nothing here lights a body in the shade.
+const HOOK = 'directLight.color *= litSun;';
+const SKIN_LIGHT = (lv) => `
+void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
+	float nl = dot(N, L.direction);
+	// light scattered under the skin comes back out past the terminator: red travels furthest, blue hardly at all
+	vec3 w = vec3(0.4, 0.17, 0.1)${lv > 1 ? ' * (1.0 + 0.8 * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(1.0, 0.82, 0.74);
+	${lv > 1 ? `// thin parts (ears, nostril wings) glow when the light is behind them
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.35 + 0.65 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.35 - nl, 0.0, 1.0) * 1.2);
+	// the oil on the surface: a second, tighter highlight over the broad one
+	PhysicalMaterial m2 = mat; m2.roughness = max(0.2, mat.roughness * 0.55);
+	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.18 + 0.45 * pz.r);` : ''}
+}`;
+function shade(m, kind, lv, o = {}) {
+  litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
+  if (!lv || !m.isMeshStandardMaterial) return m;
+  const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', vert = '';
+  if (kind === 'skin') { if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r, 0.3, 1.0), 0.3, pz.b);'; }
+    pars += SKIN_LIGHT(lv); light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);'; }
+  if (!pars && !out) return m;
+  m.onBeforeCompile = (sh, r) => { lit(sh, r); Object.assign(sh.uniforms, U); let f = sh.fragmentShader;
+    f = f.replace('void main() {', pars + '\nvoid main() {'); if (map) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\t' + map); if (rough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t' + rough);
+    if (light) f = f.replace(HOOK, HOOK + '\n\t\t' + light); if (out) f = f.replace('#include <opaque_fragment>', out + '\n\t#include <opaque_fragment>');
+    sh.fragmentShader = f; if (vert) sh.vertexShader = vert(sh.vertexShader); };
+  m.customProgramCacheKey = () => key + '|p' + kind + lv + (o.key || '');
+  return m;
+}
 function geometry(P, part) {
   let g = P.geo.get(part.name); if (g) return g;
   const b = P.bin; g = new THREE.BufferGeometry();
@@ -23,17 +72,16 @@ function geometry(P, part) {
   g.setIndex(new THREE.BufferAttribute(part.i32 ? new Uint32Array(b, part.idx, part.tris * 3) : new Uint16Array(b, part.idx, part.tris * 3), 1));
   P.geo.set(part.name, g); return g;
 }
-// what each kind of surface is made of (skin has a soft sheen, eyes are wet, cloth and hair are matte)
-const KIND = { skin: { roughness: 0.62 }, eye: { roughness: 0.12 }, teeth: { roughness: 0.3 }, hair: { roughness: 0.75 }, cloth: { roughness: 0.9 } };
 // look: { skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour } }
 function material(P, part, hq, look) {
-  const dye = look && look.tint && look.tint[part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null;
-  const key = P.meta.name + '|' + part.name + '|' + (hq ? 1 : 0) + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || ''); let m = MATS.get(key); if (m) return m;
-  const o = { map: skin ? tex(skin + '.webp') : part.tex ? tex(part.tex) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
+  const dye = look && look.tint && look.tint[part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : TIER.cloth;
+  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || ''); let m = MATS.get(key); if (m) return m;
+  const o = { map: skin ? tex(skin + '.webp', part.tw, want) : part.tex ? tex(part.tex, part.tw, want) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
   if (part.alpha) { o.alphaTest = part.kind === 'hair' ? 0.3 : 0.5; o.transparent = false; } if (part.two) o.side = THREE.DoubleSide;
   m = hq ? new THREE.MeshStandardMaterial({ ...o, metalness: 0, ...(KIND[part.kind] || KIND.cloth) }) : new THREE.MeshLambertMaterial(o);
   if (dye) m.color.multiply(new THREE.Color(dye)); if (st) m.color.multiply(new THREE.Color(st));
-  litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
+  if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(44, 44); m.normalMap = n; m.normalScale = new THREE.Vector2(0.2, 0.2); }
+  shade(m, part.kind, lv);
   MATS.set(key, m); return m;
 }
 // the meshes of a loaded person, bound to a soldier's bones (bones: the rig's bone objects in chars.json order)
