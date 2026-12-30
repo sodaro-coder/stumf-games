@@ -2333,7 +2333,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (r.soldier) setGear(r, p.armor || 0, p.helmet);
         if (r.soldier) { const bb = st.bomb, dfz = bb && bb.s === 'planted' && bb.d > 0 && p.team === 'CT' && p.alive && Math.hypot(bb.x - p.x, bb.z - p.z) < 1.8 ? bb.d : 0, dCam = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);
           r.plantK = p.planting || 0; r.defuseK = dfz;
-          const po = { dt, vx: Math.abs(r.vx) < 12 ? r.vx : 0, vz: Math.abs(r.vz) < 12 ? r.vz : 0, vy: r.vy, yaw: p.yaw, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT ? 1 : 0, emote: r.emote, lean: p.lean || 0, prone: p.prone || 0, plant: p.planting || 0, defuse: dfz, near: dCam < 14 };
+          const po = { dt, vx: Math.abs(r.vx) < 12 ? r.vx : 0, vz: Math.abs(r.vz) < 12 ? r.vz : 0, vy: r.vy, yaw: p.yaw, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT ? 1 : 0, emote: r.emote, lean: p.lean || 0, prone: p.prone || 0, plant: p.planting || 0, defuse: dfz, near: dCam < 14, air: p.alive ? p.y > W.groundAt(p.x, p.z, p.y) + 0.15 : false };
           if (window.__rigPin && window.__rigPin[p.id]) Object.assign(po, window.__rigPin[p.id]);   // (test films: a move held on one soldier)
           poseSoldier(r, po); }
         if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh

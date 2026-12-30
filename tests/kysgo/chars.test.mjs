@@ -130,3 +130,31 @@ export async function stagger() {
     for (let k = 0; k < 120; k++) pose(); const h2 = at('Hips');
     check('and two seconds later he stands where he stood', Math.abs(h2.x - h0.x) < 0.005 && Math.abs(h2.z - h0.z) < 0.005, ((h2.x - h0.x) * 100).toFixed(2) + ' cm'); }
 }
+
+// Walking and running: the planted foot stays where it is on the ground, whatever the speed or direction.
+export async function gait() {
+  console.log('walking and running: the feet go the right way round and do not slide');
+  const C = await import(new URL('chars.js', K));
+  const [wt, wk] = C.gaitOf('walk', 1.0), [rt1, rk1] = C.gaitOf('run', 3.0), [rt2, rk2] = C.gaitOf('run', 7.1), [rt3] = C.gaitOf('run', 30);
+  check('a clip at its own speed plays as it is; faster, both the cadence and the stride grow', wt === 1 && wk === 1 && rt1 === 1 && rk1 === 1 && rt2 > 1.5 && rk2 > 1.25 && Math.abs(rt2 * rk2 * 3.0 - 7.1) < 0.2 && rt3 <= 1.85, `sprint 7.1 m/s: x${rt2.toFixed(2)} speed, x${rk2.toFixed(2)} stride`);
+  const real = globalThis.fetch; globalThis.fetch = async (u) => { try { if (!/^chars\.(json|bin)$/.test(String(u))) return { ok: false }; const b = readFileSync(new URL(String(u), K)); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
+  C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); globalThis.fetch = real;
+  if (!C.charsReady()) return;
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url)), S = await import(new URL('skins.js', K)), sc = new THREE.Scene(), dt = 1 / 60;
+  // the weight-bearing foot (the lower ankle) and how fast it moves over the ground along the way he is going: the middle value over two seconds
+  const drift = (speed, deg, o = {}) => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); const an = deg * Math.PI / 180, vx = -Math.sin(an) * speed, vz = -Math.cos(an) * speed, v = []; let prev = null;
+    for (let k = 0; k < 240; k++) { p.g.position.x += vx * dt; p.g.position.z += vz * dt; sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, vx, vz, vy: o.vy || 0, yaw: 0, crouch: o.crouch || 0, air: o.air ?? false }); sc.updateMatrixWorld(true);
+      const A = (n) => p.bones[n + 'Foot'].getWorldPosition(new THREE.Vector3()), cur = { L: A('Left'), R: A('Right') };
+      if (prev && k > 110 && Math.abs(cur.L.y - cur.R.y) > 0.015) { const f = cur.L.y < cur.R.y ? 'L' : 'R'; v.push(((cur[f].x - prev[f].x) * vx + (cur[f].z - prev[f].z) * vz) / speed / dt); } prev = cur; }
+    v.sort((a, b) => a - b); sc.remove(p.g); return { d: v[v.length >> 1] || 0, base: p.base, ts: p.act[p.base].timeScale }; };
+  const fwd = drift(4, 0), slow = drift(1.2, 0), spr = drift(7.1, 0), back = drift(4, 180), left = drift(4, 90), right = drift(4, -90), shift = drift(2.84, 0);
+  check('running forward the planted foot stays put on the ground (it travelled forward at 7.8 m/s: every stride was a moonwalk)', Math.abs(fwd.d) < 0.35 && fwd.base === 'run', `drift ${fwd.d.toFixed(2)} m/s at 4 m/s`);
+  check('and walking, and at a sprint', Math.abs(slow.d) < 0.2 && slow.base === 'walk' && Math.abs(spr.d) < 0.6, `walk ${slow.d.toFixed(2)} m/s at 1.2, sprint ${spr.d.toFixed(2)} m/s at 7.1`);
+  check('and backwards and to either side', Math.abs(back.d) < 0.45 && Math.abs(left.d) < 0.45 && Math.abs(right.d) < 0.45, `back ${back.d.toFixed(2)}, left ${left.d.toFixed(2)}, right ${right.d.toFixed(2)} m/s at 4 m/s`);
+  check('the quiet walk (2.8 m/s) is a slow run, not a walk played at double speed', shift.base === 'run' && shift.ts < 1.1 && Math.abs(shift.d) < 0.35, `${shift.base} x${shift.ts.toFixed(2)}, drift ${shift.d.toFixed(2)} m/s`);
+  const cr = drift(1.86, 0, { crouch: 1 });
+  check('crouched he takes steps (the squat used to glide with its feet still)', Math.abs(cr.d) < 0.15, `drift ${cr.d.toFixed(2)} m/s at 1.86 m/s`);
+  const ramp = drift(5, 0, { vy: -3 }), jump = drift(5, 0, { vy: 1, air: true });
+  check('running down a ramp he runs (it played the jump: a fall\'s speed, both feet on the ground); in the air he jumps', ramp.base === 'run' && jump.base === 'jump', `${ramp.base} / ${jump.base}`);
+  check('the game tells each body whether its feet are on the ground', /air: p\.alive \? p\.y > W\.groundAt\(p\.x, p\.z, p\.y\) \+ 0\.15 : false/.test(readFileSync(new URL('game.js', K), 'utf8')));
+}

@@ -509,7 +509,14 @@ vec3 hbBump(vec3 sp, vec3 sn, vec2 dH) { vec3 sx = normalize(dFdx(sp)), sy = nor
 }
 
 // clip speeds (metres per second at timeScale 1) for matching the feet to the ground speed
-const SPEED = { walk: 1.0, walkBack: 1.1, walkLeft: 1.4, walkRight: 0.75, run: 3.1, runBack: 2.7, runLeft: 2.8, runRight: 3.2, crouchWalk: 0.6 };
+// how fast to play a moving clip and how long to make its stride so that the planted foot covers the ground at the body's
+// real speed: both grow with the speed, as a person's cadence and step length do (cadence alone made a sprint a blur of
+// tiny steps; capped as it was, the feet slid at every speed but one)
+export function gaitOf(name, sp) {
+  const r0 = sp / SPEED[name], run = name.startsWith('run'), k = Math.max(0.8, Math.min(run ? 1.35 : 1.4, Math.sqrt(r0)));
+  return [Math.max(0.45, Math.min(name === 'crouchWalk' ? 2 : run ? 1.85 : 1.5, r0 / k)), k];
+}
+const SPEED = { walk: 1.0, walkBack: 2.3, walkLeft: 2.85, walkRight: 1.45, run: 3.0, runBack: 2.5, runLeft: 2.35, runRight: 2.75, crouchWalk: 0.6 };   // m/s the planted foot covers at the clip's own speed (measured: harness calib.mjs)
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _ax = new THREE.Vector3(), _fw = new THREE.Vector3(), _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 export function makeSoldier(look, team, hq = true) {
   // the default T / CT agents are the plain soldier in their team's uniform; every costume shows: its colours, its headgear
@@ -870,6 +877,8 @@ function limitJoints(r, names = ROM) {
 // width, one a half step ahead, and the hips drop a few cm so the knees keep a soft bend; crouched the feet sit ahead of
 // the hips (sitting back on the heels, knees over the toes) instead of under them.
 const STILL = new Set(['idle', 'turnLeft', 'turnRight', 'fire', 'reload', 'hit']);
+const FOOT_MID = {};   // per clip and foot: the middle of the foot's path from its hip (forward, sideways), over one cycle
+const TURNED = new Set(['walk', 'walkBack', 'walkLeft', 'walkRight', 'run', 'runBack', 'runLeft', 'runRight']);
 function legs(r, rt, rest, crouched, moving) {
   const B = r.bones; if (!B.Hips || !B.LeftUpLeg || !B.RightUpLeg) return;
   const up = _pu.set(0, 1, 0), fw = _pf.set(0, 1, 0).cross(rt).normalize().clone();
@@ -882,11 +891,29 @@ function legs(r, rt, rest, crouched, moving) {
   const SG = r.stag && r.stag.live > 0 && !r.dead ? r.stag : null, sgK = still ? 1 : 0.6;
   if (SG) { staggerTick(SG, r._dt || 1 / 60, still); hips.x += SG.ox * sgK; hips.z += SG.oz * sgK; const p = hips.clone(); B.Hips.parent.worldToLocal(p); B.Hips.position.copy(p); B.Hips.updateMatrixWorld(true); }   // shoved: the hips go, the feet stay (below)
   const gy0 = r.g.getWorldPosition(_pa).y;   // the floor the body stands on (the rig's origin)
+  r._floorY = gy0 + 0.085;
   const L = {};
   for (const [side, sx] of [['Left', -1], ['Right', 1]]) {
     const hp = B[side + 'UpLeg'], kn = B[side + 'Leg'], ft = B[side + 'Foot']; if (!hp || !kn || !ft) return;
     const foot = ft.getWorldPosition(new THREE.Vector3()), q = ft.getWorldQuaternion(new THREE.Quaternion());
     let tgt = foot.clone();
+    // The walking and running clips were made for a body facing the other way: played as they are, the planted foot
+    // travels forwards under the body and the lifted one swings back (a moonwalk, measured on all eight directions).
+    // Each foot's place is turned half round about its own hip, which is the stride as it was made.
+    // Each foot's path is turned half round about the middle of its own swing (learned per clip as it plays), which
+    // is the stride as it was made, and it is lengthened or shortened with the speed so the planted foot stays put.
+    let turned = false;
+    if (!still && TURNED.has(r.base)) { const hj = hp.getWorldPosition(_pa), ox = foot.x - hj.x, oz = foot.z - hj.z, of = ox * fw.x + oz * fw.z, os = ox * rt.x + oz * rt.z;
+      const ac = r.act[r.base], ph = ac ? Math.min(15, Math.floor((ac.time / ac.getClip().duration) % 1 * 16)) : 0, key = r.base + side, M = FOOT_MID[key] || (FOOT_MID[key] = { f: new Float32Array(16), s: new Float32Array(16), n: new Uint8Array(16), mf: 0, ms: 0, c: 0 });
+      if (!M.n[ph]) { M.n[ph] = 1; M.f[ph] = of; M.s[ph] = os; M.c++; M.mf = 0; M.ms = 0; for (let i = 0; i < 16; i++) if (M.n[i]) { M.mf += M.f[i] / M.c; M.ms += M.s[i] / M.c; } }
+      const k = r.stride || 1, nf = 0.03 + (M.mf - of) * k, ns = M.ms + (M.ms - os) * k;
+      tgt.x = hj.x + fw.x * nf + rt.x * ns; tgt.z = hj.z + fw.z * nf + rt.z * ns; turned = true; }
+    // crouched and moving: the clip's feet hardly move (he slid along in a squat). The steps are made here: each foot
+    // stands still on the ground while the body passes over it, then lifts and comes forward, at the body's own speed
+    else if (!still && r.base === 'crouchWalk' && r._mv && r._mv.sp > 0.25) { const mv = r._mv, hj = hp.getWorldPosition(_pa), Ls = Math.max(0.3, Math.min(0.6, 0.32 + mv.sp * 0.12)), ST = 0.56;
+      if (sx < 0) r.cwPh = ((r.cwPh || 0) + ST * mv.sp * (r._dt || 1 / 60) / Ls) % 1;
+      const ph = ((r.cwPh || 0) + (sx < 0 ? 0 : 0.5)) % 1, u = ph < ST ? ph / ST : (ph - ST) / (1 - ST), off = ph < ST ? Ls * (0.5 - u) : Ls * (-0.5 + u * u * (3 - 2 * u)), lift = ph < ST ? 0 : Math.sin(Math.PI * u) * 0.07;
+      tgt.x = hj.x + fw.x * 0.1 + rt.x * sx * 0.03 + mv.x * off; tgt.z = hj.z + fw.z * 0.1 + rt.z * sx * 0.03 + mv.z * off; tgt.y = gy0 + 0.085 + lift; turned = true; }
     if (still) {   // planted: placed from the hips, not from the clip
       const kn2 = r.kneel > 0.5, ahead = kn2 ? (sx < 0 ? 0.3 : -0.32) : crouched ? (sx < 0 ? 0.24 : 0.02) : (sx < 0 ? 0.06 : -0.05), wide = crouched ? 0.15 : 0.12;   // kneeling: the left foot flat ahead, the right knee down behind it
       tgt = hips.clone().addScaledVector(rt, sx * wide).addScaledVector(fw, ahead); tgt.y = crouched ? foot.y : Math.min(B.LeftFoot.getWorldPosition(_pa).y, B.RightFoot.getWorldPosition(_pb).y);   // both heels down
@@ -897,7 +924,7 @@ function legs(r, rt, rest, crouched, moving) {
     // put it on flat ground. Two height-grid reads a soldier, only near the camera (r.feetIK)
     if (RAG.W && r.feetIK && RAG.W.groundAt) { const gf = RAG.W.groundAt(tgt.x, tgt.z, gy0 + 0.45, 0.06); if (gf > gy0 - 0.6 && Math.abs(gf - gy0) > 0.015) tgt.y += Math.max(-0.45, Math.min(0.45, gf - gy0)); }
     const len = hp.getWorldPosition(_pa).distanceTo(kn.getWorldPosition(_pb)) + _pb.distanceTo(foot);
-    L[side] = { hp, kn, ft, tgt, q, sx, len };
+    L[side] = { hp, kn, ft, tgt, q, sx, len, turned, lift: foot.y };
   }
   // on the move the clips carry no height of their own (the hips start each frame at the bind pose): the body comes
   // down until the lower foot is on the floor, both feet with it, so a walking or strafing soldier never floats
@@ -917,13 +944,20 @@ function legs(r, rt, rest, crouched, moving) {
     ik2(l.hp, l.kn, l.ft, l.tgt, pole);
     l.ft.parent.getWorldQuaternion(_q).invert(); l.ft.quaternion.copy(_q.multiply(l.q)); l.ft.updateMatrixWorld(true);   // the foot keeps its angle to the ground
     const toeB = B[k + 'ToeBase'];
-    if (toeB && !still) {   // the clips also turn the trailing foot round (toes pointing back): same heel-to-toe pitch, toes forward
+    if (toeB && l.turned) {   // the foot's own angle, by where it is in the step: flat on the ground, heel up as it leaves behind the body, toes up as it comes down in front
+      const a = l.ft.getWorldPosition(new THREE.Vector3()), d = toeB.getWorldPosition(new THREE.Vector3()).sub(a), h = Math.hypot(d.x, d.z) || 0.15;
+      const hpw = l.hp.getWorldPosition(_pb), along = (a.x - hpw.x) * fw.x + (a.z - hpw.z) * fw.z, up2 = Math.max(0, a.y - (r._floorY ?? a.y)), w = Math.max(0, Math.min(1, (along + 0.1) / 0.25)), ws = w * w * (3 - 2 * w);
+      const ph = (r.footPhi0 ?? -0.42) + (1 - ws) * -Math.min(0.85, up2 * 4.2) + ws * Math.min(0.3, up2 * 2.2);
+      const want = fw.clone().addScaledVector(rt, l.sx * 0.06).normalize().multiplyScalar(Math.cos(ph)); want.y = Math.sin(ph); rotateWorld(l.ft, d.normalize(), want.normalize());
+    }
+    else if (toeB && !still) {   // the clips also turn the trailing foot round (toes pointing back): same heel-to-toe pitch, toes forward
       const a = l.ft.getWorldPosition(new THREE.Vector3()), d = toeB.getWorldPosition(new THREE.Vector3()).sub(a), back = d.dot(fw);
       if (back < 0) { const want = d.clone().addScaledVector(fw, -2 * back); rotateWorld(l.ft, d.normalize(), want.normalize()); }
     }
     if (still) {   // toes ahead (turned out a touch), heel-to-toe level as the clip had it
       const toe = B[k + 'ToeBase'];
       if (toe) { const a = l.ft.getWorldPosition(new THREE.Vector3()), d = toe.getWorldPosition(new THREE.Vector3()).sub(a), h = Math.hypot(d.x, d.z);
+        if (!crouched && !(r.kneel > 0.5) && r.footPhi0 == null && h > 0.05) r.footPhi0 = Math.max(-0.6, Math.min(-0.2, Math.atan2(d.y, h)));   // the flat foot's own heel-to-toe angle, for the walking feet
         const want = fw.clone().addScaledVector(rt, l.sx * 0.18).normalize().multiplyScalar(h); want.y = d.y; rotateWorld(l.ft, d.normalize(), want.normalize()); }
     }
   }
@@ -940,13 +974,15 @@ const _VP = Array.from({ length: 192 }, () => new THREE.Vector3()), _gq = new TH
 const V = () => _VP[_vi++ % 192];
 // how fast each kind of death goes down: a headshot drops on the spot, a blade slumps slowly, a heavy hit throws
 const DIE_SPEED = { head: 1.55, knife: 0.7, heavy: 1.2, body: 1 };
-export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, crouch = 0, pitch = 0, dead = 0, emote = null, lean = 0, prone = 0, rest = 0, plant = 0, defuse = 0, near = false, aim = 0 }) {
-  r.t += dt; _vi = 0; let secWant = null, secW = 0;
+export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, crouch = 0, pitch = 0, dead = 0, emote = null, lean = 0, prone = 0, rest = 0, plant = 0, defuse = 0, near = false, aim = 0, air: airIn = null }) {
+  r.t += dt; _vi = 0; let secWant = null, secW = 0, strideWant = 1;
   r.feetIK = near && !!r.model;
   // kneeling to plant or defuse the bomb (from the snapshot's plant progress / the bomb's defuse progress: no new network data)
   const kneelWant = !dead && !emote && (plant > 0 || defuse > 0) && Math.hypot(vx, vz) < 0.6 ? 1 : 0; r.kneel = (r.kneel || 0) + (kneelWant - (r.kneel || 0)) * Math.min(1, dt * 8);
   // landing: the knees take the weight (a dip that springs back), measured from the fall speed the body had
-  const air = Math.abs(vy) > 2.2; if (r.wasAir && !air && (r.fallV || 0) < -2.5) r.landT = 0.32; r.wasAir = air; r.fallV = air ? vy : 0;
+  // in the air: told by the game where it knows the floor (running down a ramp has a fall's speed but both feet on the ground:
+  // it played the jump); otherwise guessed from the vertical speed as before
+  const air = airIn != null ? !!airIn : Math.abs(vy) > 2.2; if (r.wasAir && !air && (r.fallV || 0) < -2.5) r.landT = 0.32; r.wasAir = air; r.fallV = air ? vy : 0;
   r.landT = Math.max(0, (r.landT || 0) - dt);
   const lk = r.landT > 0 ? Math.sin((1 - r.landT / 0.32) * Math.PI) : 0, legHit = r.flinch && r.flinch.t > 0 && r.flinch.zone === 'legs' ? Math.sin(Math.min(1, ((r.flinch.d || 0.22) - r.flinch.t) / (r.flinch.d || 0.22)) * Math.PI) : 0;
   r._dt = dt; const sg = r.stag && r.stag.live > 0 ? r.stag : null;
@@ -968,21 +1004,25 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
       base(r, BASE[a] || 'idle', a === 'chicken' ? 1.3 : a === 'griddy' ? 1.7 : a === 'zombie' ? 0.45 : 1);
       if (a === 'tbag') { const ac = r.act[r.base]; if (ac) ac.time = 0.5; }
     }
-    else if (Math.abs(vy) > 2.2) base(r, 'jump');
+    else if (air) base(r, 'jump');
     else if (r.kneel > 0.5) base(r, 'crouchWalk', 0);   // down on a knee over the bomb
-    else if (crouch > 0.5) { if (sp > 0.3) base(r, 'crouchWalk', Math.min(1.6, sp / SPEED.crouchWalk)); else base(r, 'crouchWalk', 0); }   // still: the squat held
+    else if (crouch > 0.5) { if (sp > 0.3) { const [ts, k] = gaitOf('crouchWalk', sp); base(r, 'crouchWalk', ts); strideWant = k; } else base(r, 'crouchWalk', 0); }   // still: the squat held
     else if (sp < 0.35) base(r, 'idle');
     else {
-      const run = sp > (String(r.base).startsWith('run') ? 3.0 : 3.7), ax = Math.abs(f) >= Math.abs(side) * 0.8;
+      // the walk clips stride at about 1 m/s and the run clips at about 3: a walk is used up to a brisk 2 m/s and the run
+      // from there (the walk was stretched to 3.7 m/s, which no walk covers: the feet skated)
+      const run = sp > (String(r.base).startsWith('run') ? 1.8 : 2.1), ax = Math.abs(f) >= Math.abs(side) * 0.8;
       const fw = f >= 0 ? (run ? 'run' : 'walk') : (run ? 'runBack' : 'walkBack'), sd = side > 0 ? (run ? 'runRight' : 'walkRight') : (run ? 'runLeft' : 'walkLeft');
       const name = ax ? fw : sd;
-      base(r, name, Math.max(0.6, Math.min(1.7, sp / SPEED[name])));
+      { const [ts, k] = gaitOf(name, sp); base(r, name, ts); strideWant = k; }
       // moving diagonally: the other direction's clip blends in by the angle (walking forward-right is half "walk"
       // and half "walk right", feet in step), instead of snapping to whichever axis is bigger
       const other = ax ? sd : fw, w2 = Math.min(Math.abs(f), Math.abs(side)) / (Math.abs(f) + Math.abs(side) + 1e-6);
       if (w2 > 0.08) secWant = other, secW = w2 * 1.6;
     }
   }
+  r.stride = (r.stride || 1) + (strideWant - (r.stride || 1)) * Math.min(1, dt * 8);
+  { const sp0 = Math.hypot(vx, vz); r._mv = sp0 > 0.05 ? { x: vx / sp0, z: vz / sp0, sp: sp0 } : null; }
   { // the blended second clip: in step with the main one, faded in and out
     if (r.sec && r.sec !== secWant) { const o = r.act[r.sec]; if (o) o.fadeOut(0.2); r.sec = null; }
     if (secWant) {
