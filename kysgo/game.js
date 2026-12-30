@@ -8,7 +8,7 @@ import { buildWorld, LIGHT, pruneTx } from './world.js';
 import { WEATHER, applyWeather, Precip } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
 import { KIT_BY_ID, playKit } from './musickits.js';
-import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate } from './graphics.js';
+import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate, FrameStats } from './graphics.js';
 import { PVSCuller, decodePVS, mapHash } from './pvs.js';
 import { PVS_DATA } from './pvs_data.js';
 import { BAKE } from './bake_data.js';
@@ -63,6 +63,10 @@ function dressScene(sc, B, shadows, clouds = true, skySize = 2048) {
 }
 const TOUCH_DEG = 0.15;   // phone look speed at sensitivity 1 (degrees per pixel of finger travel)
 const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, padDeadOut: 0.02, padSensX: 1, padSensY: 1, padCurve: 1.7, padTrigFire: 0.15, padTrigAim: 0.15, padVibe: 1, tvSafe: -1, tvText: -1, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
+// what the page has downloaded so far (the performance box shows it): added up as files arrive, where the browser
+// reports resource sizes. A file from another site without timing permission counts as a file of 0 bytes.
+const assetStat = { bytes: 0, files: 0 };
+try { if (typeof PerformanceObserver !== 'undefined') new PerformanceObserver((l) => { for (const e of l.getEntries()) { assetStat.files++; assetStat.bytes += e.encodedBodySize || e.transferSize || 0; } }).observe({ type: 'resource', buffered: true }); } catch (e) { /* not supported: the box says so */ assetStat.files = -1; }
 const loadSet = () => { try { return Object.assign({}, DEF_SET, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) { return { ...DEF_SET }; } };
 const saveSet = (s) => { try { localStorage.setItem(SET_KEY, JSON.stringify(s)); } catch (e) { /* private mode */ } };
 // which sound a shot makes: a joke skin's own sound, else the gun's (knives: hit or miss)
@@ -679,14 +683,29 @@ export default function start({ cfg, E, N, smoke }) {
         toast('Graphics: ' + gfx.name + ' to keep it smooth');
       } else if (gfx.headroom(avg, scale, gfx.pixelBand(devicePixelRatio || 1))) gfx.rememberHeadroom();   // headroom: next match one step up
     };
-    // Show FPS (settings): frames per second, the frame time, the render scale the governor picked, draw calls and
-    // triangles per frame, and the tier, for tuning on a real machine. Counted over every pass of the frame.
+    // Show FPS (settings). On: frames per second, frame time, the render scale the governor picked, draw calls,
+    // triangles and the profile. Detail: the performance dashboard, which adds the slowest 1% of frames, late frames,
+    // the picture's size, what the renderer holds in GPU memory (counts) with megabytes estimated from sizes, the JS
+    // heap where the browser reports one, how long the map took to build, and what the page has downloaded. Per frame
+    // it only adds numbers; the text is rebuilt once a second and the memory estimate every ten.
     const fpsM = S.fps ? (() => {
-      const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:6px;top:6px;font:12px/1.35 monospace;color:#bff;background:rgba(0,0,0,.45);padding:3px 6px;border-radius:4px;z-index:60;pointer-events:none;white-space:pre';
+      const box = document.createElement('div'); box.className = 'kc-perf'; box.style.cssText = 'position:fixed;left:6px;top:6px;font:12px/1.35 monospace;color:#bff;background:rgba(0,0,0,.45);padding:3px 6px;border-radius:4px;z-index:60;pointer-events:none;white-space:pre';
       document.body.appendChild(box); offs.push(() => box.remove()); renderer.info.autoReset = false;
-      let n = 0, t = 0, worst = 0, calls = 0, tris = 0;
-      return (dt) => { n++; t += dt; worst = Math.max(worst, dt); calls += renderer.info.render.calls; tris += renderer.info.render.triangles; renderer.info.reset();
-        if (t >= 1) { box.textContent = `${n} fps  ${(t / n * 1000).toFixed(1)} ms (worst ${(worst * 1000).toFixed(0)})\n${gfx.name}  scale ${scale.toFixed(2)}\n${Math.round(calls / n)} draws  ${Math.round(tris / n / 1000)}k tris`; n = 0; t = 0; worst = 0; calls = 0; tris = 0; } };
+      const fs = new FrameStats(600), detail = S.fps >= 2; let n = 0, t = 0, acc = 0, worst = 0, calls = 0, tris = 0, memAge = 99;
+      return (dt, drawn = true) => { t += dt; acc += dt; if (!drawn) return;   // a capped frame that drew nothing is part of the next drawn frame's time
+        n++; fs.push(acc * 1000); worst = Math.max(worst, acc); acc = 0; calls += renderer.info.render.calls; tris += renderer.info.render.triangles; renderer.info.reset();
+        if (t < 1) return;
+        let s = `${n} fps  ${(t / n * 1000).toFixed(1)} ms (worst ${(worst * 1000).toFixed(0)})\n${gfx.name}  scale ${scale.toFixed(2)}\n${Math.round(calls / n)} draws  ${Math.round(tris / n / 1000)}k tris`;
+        if (detail) {
+          const r = fs.read((P.targetMs || 16.7) * 1.4), v = renderer.getDrawingBufferSize(_dbs), im = renderer.info.memory, b = P.budget;
+          s += `\n1% worst ${r.low1.toFixed(1)} ms  late ${(r.late * 100).toFixed(1)}%  ${v.x | 0}x${v.y | 0}${P.fpsCap ? '  cap ' + P.fpsCap : ''}`;
+          s += `\nGPU: ${im.textures} textures  ${im.geometries} meshes  ${renderer.info.programs ? renderer.info.programs.length : 0} shaders`;
+          if ((memAge += t) >= 10) { memAge = 0; try { lastMem = memEstimate(scene, vmScene); } catch (e) { lastMem = null; } }
+          if (lastMem) s += `\nabout ${lastMem.texMB.toFixed(0)} MB textures${b ? ' of ' + b.texMB : ''}  ${lastMem.geoMB.toFixed(0)} MB meshes${lastMem.dup ? '  ' + lastMem.dup + ' loaded twice' : ''}`;
+          const pm = typeof performance !== 'undefined' && performance.memory; if (pm && pm.usedJSHeapSize) s += `\nJS heap ${(pm.usedJSHeapSize / 1048576).toFixed(0)} MB`;
+          s += `\nmap built in ${(loadMs / 1000).toFixed(2)} s  ` + (assetStat.files >= 0 ? `loaded ${(assetStat.bytes / 1048576).toFixed(1)} MB in ${assetStat.files} files` : 'download sizes not reported here');
+        }
+        box.textContent = s; n = 0; t = 0; worst = 0; calls = 0; tris = 0; };
     })() : () => {};
     const hud = new Hud(S);
 
@@ -2319,11 +2338,12 @@ export default function start({ cfg, E, N, smoke }) {
       if (st.bomb && st.bomb.s === 'planted' && st.bomb.t != null) { bombBeep -= dt; const rate = Math.max(0.12, Math.min(1, st.bomb.t / 30)); if (bombBeep <= 0) { bombBeep = rate; audio.at('beep', st.bomb.x, st.bomb.y, st.bomb.z, cam, 50); } }
     }, (alpha, dt) => {
       if (!W) return;
-      gov(dt); fpsM(dt); autoCheck(dt);
+      gov(dt); autoCheck(dt);
       // frame cap (Battery Saver): the game still steps and reads input on every screen frame, only the drawing is
       // skipped, so the last picture stays up and the GPU rests
       if (memT > 0 && (memT -= dt) <= 0) memCheck();
       let draw = true; if (P.fpsCap > 0) { capAcc += dt; if (capAcc + 0.002 < 1 / P.fpsCap) draw = false; else capAcc = Math.min(capAcc - 1 / P.fpsCap, 1 / P.fpsCap); }
+      fpsM(dt, draw);
       const kcNow = performance.now() / 1000; if (!rp && (!kc || kcNow < kc.start)) kcRecord(kcNow);
       if (!rp && mode !== 'story') mRecord(kcNow);
       const kcFr = rp ? null : kcApply(kcNow);

@@ -75,7 +75,7 @@ body.kc-tv .cs-nav button,body.kc-tv .cs-menu .cs-nav button span{font-size:calc
 body.kc-tv .cs-tile .w,body.kc-tv .cs-item .w{font-size:calc(13px*var(--kc-f,1))}body.kc-tv .cs-tile .n,body.kc-tv .cs-item .n{font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-tile .pr,body.kc-tv .cs-chip,body.kc-tv .cs-coinbox{font-size:calc(14px*var(--kc-f,1))}
 body.kc-tv .cs input,body.kc-tv .cs select{font-size:calc(16px*var(--kc-f,1));min-height:40px}
 body.kc-tv .cs-hud{font-size:calc(18px*var(--kc-f,1))}body.kc-tv .cs-hud .hint,body.kc-tv .cs-hud .loc,body.kc-tv .cs-hud .money,body.kc-tv .cs-hud .kf,body.kc-tv .cs-hud .kf .wpn,body.kc-tv .cs-hud .banner{font-size:calc(16px*var(--kc-f,1))}
-body.kc-tv .cs-buy .it,body.kc-tv .cs-buy .cat h4,body.kc-tv .cs-sb table,body.kc-tv .cs-radio,body.kc-tv .cs-chatin{font-size:calc(16px*var(--kc-f,1))}body.kc-tv .sc-talk,body.kc-tv .sc-bark,body.kc-tv .sc-skip{font-size:calc(18px*var(--kc-f,1))}`;
+body.kc-tv .cs-buy .it,body.kc-tv .cs-buy .cat h4,body.kc-tv .cs-sb table,body.kc-tv .cs-radio,body.kc-tv .cs-chatin{font-size:calc(16px*var(--kc-f,1))}body.kc-tv .sc-talk,body.kc-tv .sc-bark,body.kc-tv .sc-skip{font-size:calc(18px*var(--kc-f,1))}body.kc-tv .kc-perf{font-size:calc(17px*var(--kc-f,1))!important}`;
 let tvCss = null;
 export function applyTv(S) {
   try {

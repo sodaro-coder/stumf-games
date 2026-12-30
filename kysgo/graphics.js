@@ -387,6 +387,23 @@ export class DynamicShadows {
   dispose() { this.rts.forEach((r) => { r.depthTexture.dispose(); r.dispose(); }); this.depthMat.dispose(); LIGHT.dsInfo.value.x = 0; LIGHT.dsTex0.value = LIGHT.dsTex1.value = null; }
 }
 
+// ---- frame times: the last few hundred frames, for the performance box -------------------------------------------------
+// push() per drawn frame (one array write); read() once a second sorts a copy and gives the mean, the slowest 1% of
+// frames averaged ("1% worst": what the bad moments feel like, where the mean hides them), the single worst, and the
+// share of frames slower than lateMs. No allocation per frame.
+export class FrameStats {
+  constructor(n = 600) { this.buf = new Float32Array(n); this.tmp = new Float32Array(n); this.i = 0; this.n = 0; this.out = { frames: 0, fps: 0, avg: 0, low1: 0, worst: 0, late: 0 }; }
+  push(ms) { this.buf[this.i] = ms; this.i = (this.i + 1) % this.buf.length; if (this.n < this.buf.length) this.n++; }
+  reset() { this.i = 0; this.n = 0; }
+  read(lateMs = 25) {
+    const n = this.n, o = this.out; o.frames = n; if (!n) { o.fps = o.avg = o.low1 = o.worst = o.late = 0; return o; }
+    const t = this.tmp.subarray(0, n); t.set(this.buf.subarray(0, n)); t.sort();
+    let sum = 0, late = 0; for (let i = 0; i < n; i++) { sum += t[i]; if (t[i] > lateMs) late++; }
+    const k = Math.max(1, Math.round(n / 100)); let slow = 0; for (let i = n - k; i < n; i++) slow += t[i];
+    o.avg = sum / n; o.fps = o.avg > 0 ? 1000 / o.avg : 0; o.low1 = slow / k; o.worst = t[n - 1]; o.late = late / n; return o;
+  }
+}
+
 // ---- memory: an estimate from sizes, for the profile budgets and the performance box ----------------------------------
 // No browser says what a tab's textures and meshes take on the GPU, so this adds up what their sizes imply: every
 // distinct picture under the given roots (width x height x 4 bytes, a third more with mipmaps, more for float ones)

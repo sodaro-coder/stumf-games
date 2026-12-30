@@ -240,3 +240,26 @@ export async function memory() {
   check('no WebGPU is assumed anywhere', !/navigator\.gpu|WebGPURenderer/.test(g) && !/navigator\.gpu|WebGPURenderer/.test(readFileSync(new URL('../../kysgo/graphics.js', import.meta.url), 'utf8')));
   localStorage._d.clear();
 }
+
+export async function dashboard() {
+  const { readFileSync } = await import('node:fs');
+  console.log('performance dashboard: frame numbers that are right and cheap');
+  const fs = new G.FrameStats(600); let r = fs.read();
+  check('no frames yet reads as zeros', r.frames === 0 && r.fps === 0 && r.low1 === 0 && r.late === 0);
+  for (let i = 0; i < 297; i++) fs.push(16.7); for (let i = 0; i < 3; i++) fs.push(50); r = fs.read(23.4);
+  check('300 frames, 3 of them slow: the mean barely moves, the 1% worst shows them', r.frames === 300 && near(r.avg, (297 * 16.7 + 150) / 300, 0.01) && near(r.low1, 50, 0.01) && near(r.worst, 50, 0.01) && near(r.late, 0.01, 1e-6) && near(r.fps, 1000 / r.avg, 0.01), JSON.stringify(r));
+  for (let i = 0; i < 2000; i++) fs.push(8.3); r = fs.read(23.4);
+  check('only the last 600 frames are kept', r.frames === 600 && near(r.avg, 8.3, 0.01) && near(r.low1, 8.3, 0.01) && r.late === 0);
+  fs.reset(); fs.push(33); check('one frame is its own worst', fs.read(25).low1 === 33 && fs.read(25).late === 1 && fs.read(25).frames === 1);
+  const big = new G.FrameStats(600); for (let i = 0; i < 600; i++) big.push(10 + (i * 7919 % 97) / 10);
+  const t0 = performance.now(); for (let i = 0; i < 100000; i++) big.push(16.7); const tPush = (performance.now() - t0) / 100000 * 1e6;
+  const t1 = performance.now(); for (let i = 0; i < 200; i++) big.read(25); const tRead = (performance.now() - t1) / 200;
+  check('cost measured here in node: a push is nanoseconds, the once-a-second read well under a millisecond', tPush < 2000 && tRead < 1, `${tPush.toFixed(0)} ns a push, ${(tRead * 1000).toFixed(0)} us a read`);
+  const g = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8'), ui = readFileSync(new URL('../../kysgo/ui.js', import.meta.url), 'utf8');
+  const box = g.slice(g.indexOf('const fpsM = S.fps ?'), g.indexOf('const hud = new Hud(S);'));
+  check('the box shows fps, frame time, the 1% worst, render scale, draw calls, triangles, GPU memory counts, load time, downloaded bytes and the profile', ['fps', '1% worst', 'scale ${scale.toFixed(2)}', 'draws', 'k tris', 'im.textures', 'im.geometries', 'map built in', 'assetStat.bytes', 'gfx.name', 'lastMem.texMB'].every((k) => box.includes(k)));
+  check('the JS heap line appears only where the browser reports one', /performance\.memory; if \(pm && pm\.usedJSHeapSize\)/.test(box));
+  check('per frame it only adds numbers: the text is built once a second, the memory walk every ten', /if \(t < 1\) return;/.test(box) && /\(memAge \+= t\) >= 10/.test(box) && box.indexOf('if (t < 1) return;') < box.indexOf('box.textContent') && (box.match(/memEstimate\(/g) || []).length === 1);
+  check('with a frame cap it counts the frames actually drawn', /fpsM\(dt, draw\);/.test(g) && /if \(!drawn\) return;/.test(box));
+  check('download sizes come from a guarded observer; Settings offers Off, On and Detail', /typeof PerformanceObserver !== 'undefined'/.test(g) && /<option value="2">Detail/.test(ui));
+}
