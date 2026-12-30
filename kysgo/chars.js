@@ -8,7 +8,7 @@ import * as THREE from '../sdk/three.module.min.js';
 import { litPatch } from './world.js';
 import { glowMask, glowify, gunSurface } from './models.js';
 import { loadGLB, modelManifest, modelFile, texTierKey } from './glb.js';
-import { personReady, personMeshes } from './people.js';
+import { personReady, personMeshes, personClips } from './people.js';
 import { tpRecoilStep } from './vmanim.js';
 
 let D = null, P = null;
@@ -558,7 +558,7 @@ export function makeSoldier(look, team, hq = true) {
   const byName = Object.fromEntries(bones.map((b) => [b.name.replace('mixamorig', ''), b]));
   if (L.model === 'log') { g.updateMatrixWorld(true); logBody(byName, hq); }
   const mixer = new THREE.AnimationMixer(root), act = {};
-  for (const [k, clip] of Object.entries(D.clips)) { const a = mixer.clipAction(clip); a.setLoop(clip.loop ? THREE.LoopRepeat : THREE.LoopOnce); if (!clip.loop) a.clampWhenFinished = true; act[k] = a; }
+  for (const [k, clip] of Object.entries(person ? personClips(pn, D.clips) : D.clips)) { const a = mixer.clipAction(clip); a.setLoop(clip.loop ? THREE.LoopRepeat : THREE.LoopOnce); if (!clip.loop) a.clampWhenFinished = true; act[k] = a; }
   act.idle.play();
   const tpGun = new THREE.Group(); g.add(tpGun);
   const head = new THREE.Group(); g.add(head);

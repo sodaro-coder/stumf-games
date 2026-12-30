@@ -36,9 +36,37 @@ function material(P, part, hq, look) {
   litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
   MATS.set(key, m); return m;
 }
-// the meshes of a loaded person, bound to a soldier's bones (bones: the rig's bone objects in chars.json order)
+// ---- a person's own skeleton ----------------------------------------------------------------------------------------
+// The soldier's bones keep their names and rest turns (every clip, IK pass, hit reaction and ragdoll works on them as it
+// is) but move to THIS body's joints: a person's proportions, not the rig's. Helper bones are added for the skin only:
+// a 'half' bone sits on a limb's joint and turns half-way between the pose the body was sculpted in and where the limb
+// is now (shoulders, hips, elbows, knees keep their thickness instead of folding flat); a twist bone takes a share of
+// the hand's turn about the forearm (no candy-wrapper wrists). Each works itself out in its own updateMatrix, so
+// whatever moved the limb (a clip, the arm IK, a ragdoll), the helper has followed by the time anything reads it.
+const _hq = new THREE.Quaternion(), OM = THREE.Object3D.prototype.updateMatrix;
+function halfUpdate() { const u = this.userData; this.position.copy(u.of.position); this.scale.copy(u.of.scale); this.quaternion.copy(u.q).slerp(u.of.quaternion, u.k); OM.call(this); }
+function twistUpdate() { const u = this.userData, a = u.a; _hq.copy(u.of.quaternion).multiply(u.qi); let ang = 2 * Math.atan2(_hq.x * a.x + _hq.y * a.y + _hq.z * a.z, _hq.w); if (ang > Math.PI) ang -= 2 * Math.PI; else if (ang < -Math.PI) ang += 2 * Math.PI; this.quaternion.setFromAxisAngle(a, ang * u.k); OM.call(this); }
+function personRig(P, bones) {
+  const m = P.meta, r0 = bones[0].userData; if (r0.personRig) return r0.personRig; if (!m.rest) return bones;
+  if (!P.hipsOff) P.hipsOff = new THREE.Vector3().fromArray(m.rest, 0).sub(bones[0].position);   // how far this body's hips rest from the rig's: the clips' hip path is moved by it (personClips)
+  for (let i = 0; i < m.bones.length; i++) bones[i].position.fromArray(m.rest, i * 3);
+  const all = bones.slice();
+  for (const h of m.helpers || []) { const b = new THREE.Bone(), u = b.userData; b.name = h.n; u.of = bones[h.of]; u.q = new THREE.Quaternion().fromArray(h.q);
+    if (h.tw) { u.k = h.tw; u.a = new THREE.Vector3().fromArray(h.a); u.qi = u.q.clone().invert(); b.updateMatrix = twistUpdate; } else { u.k = h.k; b.updateMatrix = halfUpdate; }
+    bones[h.p].add(b); all.push(b); }
+  return (r0.personRig = all);
+}
+// the game's clips for this body: the same turns; the hips' path keeps its shape and starts from this body's own hip height
+export function personClips(name, clips) {
+  const P = LOADED.get(name); if (!P || !P.hipsOff) return clips; if (P.clipsOf === clips) return P.clips;
+  const o = P.hipsOff, out = {}; for (const [k, c] of Object.entries(clips)) { let moved = false; const tr = c.tracks.map((t) => { if (!/Hips\.position$/.test(t.name)) return t; moved = true; const n = t.clone(), a = n.values; for (let i = 0; i < a.length; i += 3) { a[i] += o.x; a[i + 1] += o.y; a[i + 2] += o.z; } return n; });
+    out[k] = moved ? new THREE.AnimationClip(c.name, c.duration, tr) : c; out[k].loop = c.loop; }
+  P.clipsOf = clips; return (P.clips = out);
+}
+// the meshes of a loaded person, bound to a soldier's bones (bones: the rig's bone objects in chars.json order; they are moved to this body's joints)
 export function personMeshes(name, bones, { hq = true, skip = null, look = null } = {}) {
   const P = LOADED.get(name); if (!P) return null;
+  bones = personRig(P, bones);
   const inv = new Float32Array(P.bin, P.meta.inv, bones.length * 16), inverses = bones.map((_, i) => new THREE.Matrix4().fromArray(inv, i * 16)), skel = new THREE.Skeleton(bones, inverses), out = [];
   for (const part of P.meta.parts) { if (skip && skip(part)) continue; const sm = new THREE.SkinnedMesh(geometry(P, part), material(P, part, hq, look)); sm.name = 'person_' + part.name; sm.frustumCulled = false; sm.userData.part = part; sm.bind(skel, new THREE.Matrix4()); out.push(sm); }
   return out;
