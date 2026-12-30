@@ -72,5 +72,8 @@ export async function indoors() {
   check('under a 3.6 m ceiling the palm and the tree stand in a pot and end below it', tall({ type: 'palm', fit: 3.6 }) < 3.3 && tall({ type: 'tree', fit: 3.6 }) < 3.3 && tall({ type: 'palm', fit: 3.6 }) > 2.4, tall({ type: 'palm', fit: 3.6 }).toFixed(2) + ' ' + tall({ type: 'tree', fit: 3.6 }).toFixed(2));
   check('a high hall leaves them alone', tall({ type: 'tree', fit: 9 }) > 4.4);
   const src = (await import('node:fs')).readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8');
+  { const { world } = await import('./sim.test.mjs'); const W = world('hospital'); let roofs = 0, tiled = 0;
+    W.group.traverse((o) => { const g = o.geometry; if (!o.isMesh || !g || g.type !== 'BoxGeometry' || Math.abs(g.parameters.height - 0.3) > 1e-6 || g.parameters.width < 8) return; roofs++; let mx = 0; for (let i = 0; i < g.attributes.uv.count; i++) mx = Math.max(mx, g.attributes.uv.getX(i)); if (mx >= g.parameters.width / 4) tiled++; });
+    check('a ceiling repeats its texture at real size instead of stretching one copy over the whole roof', roofs > 0 && tiled === roofs, `${tiled} of ${roofs} roofs`); }
   check('both places that put props in a map pass the room above them', (src.match(/fit: roomAbove\(/g) || []).length === 2);
 }

@@ -579,7 +579,9 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // roofs over buildings (look only: walls are too tall to climb)
   const roofM = worldMat('roof');
   for (const [x0, z0, x1, z1, rh, rm] of B.roofs || []) {
-    const ov = rm ? 0 : 0.6, r = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + ov, 0.3, z1 - z0 + ov), rm ? own[own.push(worldMat(rm)) - 1] : roofM);
+    const ov = rm ? 0 : 0.6, rw = x1 - x0 + ov, rd = z1 - z0 + ov, rg = new THREE.BoxGeometry(rw, 0.3, rd), r = new THREE.Mesh(rg, rm ? own[own.push(worldMat(rm)) - 1] : roofM);
+    // the texture repeats at its real size (it was one copy stretched over the whole roof: a 60 m ceiling showed one giant blurred crack)
+    { const uv = rg.attributes.uv, k = 1 / tileOf2(rm || 'roof'), su = [rd, rd, rw, rw, rw, rw], sv = [0.3, 0.3, rd, rd, 0.3, 0.3]; for (let i = 0; i < uv.count; i++) { const f = i >> 2; uv.setXY(i, uv.getX(i) * su[f] * k, uv.getY(i) * sv[f] * k); } }
     r.position.set((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2); group.add(r);
   }
 
