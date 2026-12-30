@@ -150,3 +150,15 @@ export async function cast() {
   const E = mission('m26'); E.skip(); E.match.complete(); const F = mission('m2'); F.skip(); F.match.complete();
   check('The Walk ends without a MISSION COMPLETE banner; an ordinary level still shows it', !E.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE') && F.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE'));
 }
+
+export async function walk() {
+  clock.on();
+  console.log('story: The Walk lets the father-and-son exchange finish (the carry took 12 s, the lines need 21 s and were wiped)');
+  const { lineTime } = await import(new URL('story_time.js', K));
+  const T = mission('m26'); T.skip(); const t0 = T.match.clock;
+  const need = T.evs.filter((e) => e.type === 'talk').reduce((s, e) => s + e.data.lines.reduce((q, l) => q + lineTime(l) + 0.3, 0), 0);
+  // put the carrier on the goal at once: the fastest any player could do it
+  let guard = 0; while (T.match.obj === 0 && guard++ < 800) { const c = [...T.match.players.values()].find((p) => p.carrying) || T.me, mk = T.match.markers[0], pt = T.match.state && T.match.state.pt; if (pt) { c.x = pt[0]; c.z = pt[1]; } else if (mk) { c.x = mk.x; c.z = mk.z; } T.me.hp = 100; T.step(0.25); }
+  const took = T.match.clock - t0;
+  check('the next scene waits for the lines spoken on the way', T.match.obj === 1 && need > 5 && took >= need - 1, `objective changed after ${took.toFixed(1)} s, lines need ${need.toFixed(1)} s`);
+}

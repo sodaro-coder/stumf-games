@@ -487,7 +487,7 @@ export const CHAPTERS = [
         out: [['cancer', 'I\'ll take it.'], ['wiener', 'Dale—'], ['cancer', 'I\'m the only one here who\'s already dying. I\'ve got nothing to lose.'], ['ricky', 'You had me.'], ['cancer', '...what?'], ['ricky', 'You had ME. You always had me. Dad.'], ['cancer', '...how long?'], ['ricky', 'Since the first expresso.'], ['cancer', '(laughing and crying) You little— you knew. The whole time, you knew.'], ['ricky', 'It was the only way you\'d talk to me.'], ['wiener', 'Dale. Ten minutes in that gas. That\'s all you\'d have.'], ['cancer', 'Then cover me for ten minutes, Frank. That\'s the plan. The plan always hurts.']] } },
     { id: 'm26', somber: true, name: 'The Walk', map: 'stadium', tier: 6, intro: 'Ten minutes.',
       objectives: [
-        { kind: 'carry', who: 'cancer', zone: 'Blast Tank', hint: 'Get Cancer and the pot to the blast tank',
+        { kind: 'carry', hear: true, who: 'cancer', zone: 'Blast Tank', hint: 'Get Cancer and the pot to the blast tank',
           say: [['cancer', 'Talk to me, kid. Keep me company.'], ['ricky', 'Remember Dog Cop Three? "A cop is just a dog with a badge, and a dog is just a cop with—"'], ['cancer', '"—better manners." You used to say it with a mouthful of cereal.'], ['ricky', 'You remember that?'], ['cancer', 'I remember all of it. I just wasn\'t there for any of it.']] },
         { kind: 'defend', zone: 'Blast Tank', time: 60, hint: 'Hold the line while he arms the tank',
           scene: [['cancer', 'I\'m in. Door\'s sealing. Gas is... yeah. It\'s gas.'], ['ricky', 'Dad, I can still get you out—'], ['cancer', 'No. Listen. I\'ve got a minute. Hold the door for me, son.'], ['wiener', 'Squad! You heard him! HOLD THE LINE!']] },
