@@ -58,7 +58,7 @@ export class Match {
     const teamCount = (t) => [...this.players.values()].filter((p) => p.team === t).length;
     const team = (this.kind === 'zombies' || this.kind === 'kz') && !info.bot ? 'CT' : info.team || (teamCount('T') <= teamCount('CT') ? 'T' : 'CT');
     const p = { id, name: info.name || 'Player', bot: !!info.bot, team, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, onGround: true,
-      hp: 100, armor: 0, helmet: false, defuser: false, alive: false, money: this.M.start || ECON.start, inv: {}, cur: 2, nades: [], kit: typeof info.kit === 'string' ? info.kit.slice(0, 20) : null,
+      hp: 100, armor: 0, helmet: false, defuser: false, alive: false, money: this.M.start ?? ECON.start, inv: {}, cur: 2, nades: [], kit: typeof info.kit === 'string' ? info.kit.slice(0, 20) : null,
       k: 0, a: 0, d: 0, mvp: 0, score: 0, hs: 0, dmgDealt: new Map(), loadout: info.loadout || {}, agent: info.agent || {}, knife: info.knife || null, lastShot: 0, ping: 0 };
     this.players.set(id, p);
     if (this.phase !== 'warmup' && this.phase !== 'freeze') { p.alive = false; if (this.respawns && this.phase === 'live') p.respawnAt = performance.now() / 1000 + 1; }   // joining a running deathmatch or arms race: in after a moment (it used to leave the newcomer dead for the whole match)
@@ -197,16 +197,17 @@ export class Match {
     this.round++;
     const halfNow = !this.swapped && this.round === this.M.half + 1;
     if (halfNow) {  // halftime: swap sides, reset money and kit
-      this.swapped = true; for (const p of this.players.values()) { p.team = p.team === 'T' ? 'CT' : 'T'; p.inv = {}; p.nades = []; p.armor = 0; p.helmet = false; p.defuser = false; p.money = this.M.start || ECON.start; p.alive = false; }
+      this.swapped = true; for (const p of this.players.values()) { p.team = p.team === 'T' ? 'CT' : 'T'; p.inv = {}; p.nades = []; p.armor = 0; p.helmet = false; p.defuser = false; p.money = this.M.start ?? ECON.start; p.alive = false; }
       [this.score.T, this.score.CT] = [this.score.CT, this.score.T]; this.lossStreak = { T: 1, CT: 1 };
       this.broadcastRoster(); this.event('banner', { text: 'HALFTIME: switching sides', sub: '' });
     }
-    if (first) for (const p of this.players.values()) { p.money = this.M.start || ECON.start; p.inv = {}; p.nades = []; p.armor = 0; p.helmet = false; p.alive = false; }
+    if (first) for (const p of this.players.values()) { p.money = this.M.start ?? ECON.start; p.inv = {}; p.nades = []; p.armor = 0; p.helmet = false; p.alive = false; }
     this.bomb = null; this.nades = []; this.effects = []; this.drops = []; this.roundKills = new Map();
     this.send('drops', []); this.onLocal('drops', []);
     for (const p of this.players.values()) {
       if (!p.alive) { p.inv = { 3: { wid: 'knife' } }; p.inv[2] = { wid: this.defaultPistol(p.team, p), ammo: 0, reserve: 0 }; const w = W_BY_ID[p.inv[2].wid]; p.inv[2].ammo = w.mag; p.inv[2].reserve = w.reserve; p.inv[2].skin = this.skinFor(p, p.inv[2].wid); p.inv[2].fresh = true; p.nades = []; p.armor = 0; p.helmet = false; p.defuser = false; }
       p.inv[3] = { wid: 'knife' }; delete p.inv[5]; p.cur = p.inv[1] ? 1 : 2;
+      for (const s of [1, 2]) { const it = p.inv[s], w = it && W_BY_ID[it.wid]; if (w && w.mag) { it.ammo = it.sw ? Math.max(it.ammo || 0, w.mag) : w.mag; it.reserve = Math.max(it.reserve || 0, w.reserve); } }   // a new round starts with full guns (survivors used to carry over a near-empty magazine)
       p.dmgDealt = new Map(); this.spawn(p);
     }
     if (this.kind === 'retake') this.retakeSetup();
@@ -245,7 +246,7 @@ export class Match {
     const loser = winner === 'T' ? 'CT' : 'T';
     // money
     for (const p of this.players.values()) {
-      if (!winner) { p.money += ECON.lossBonus[0]; continue; }
+      if (!winner) { p.money = Math.min(ECON.max, p.money + ECON.lossBonus[0]); continue; }   // a drawn round pays within the cap like any other
       if (p.team === winner) p.money += reason === 'bomb' ? ECON.winBomb : reason === 'defuse' ? ECON.winDefuse : reason === 'time' ? ECON.winTime : ECON.winElim;
       else { let b = ECON.lossBonus[Math.min(this.lossStreak[loser] - 1, 4)]; if (loser === 'T' && this.bomb && this.bomb.state !== 'carried' && this.bomb.state !== 'dropped' && reason === 'defuse') b += ECON.plantedLossBonus; if (loser === 'T' && reason === 'time' && p.alive && this.M.bomb) b = 0; p.money += b; }
       p.money = Math.min(ECON.max, p.money);

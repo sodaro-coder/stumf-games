@@ -63,3 +63,20 @@ export async function rules() {
     const r0 = m.round; run(m, b, 60);
     check('two bots out of ammo switch to knives and finish the round (was: both reload for ever)', (a.cur === 3 || c.cur === 3 || m.round > r0) && (knife > 0 || m.round > r0), `slots ${a.cur}/${c.cur}, ${knife} knife swings, round ${r0} -> ${m.round}`); }
 }
+
+export async function money() {
+  clock.on();
+  const { Bots } = await import(new URL('bots.js', K)); const { ECON, W_BY_ID, MODES } = await import(new URL('data.js', K));
+  const W = world('barracks');
+  const mk = (mode) => { const m = new Match({ W, mode, mapId: 'barracks', botLevel: 'normal', send: () => {}, onLocal: () => {} }); return [m, new Bots(m)]; };
+  console.log('sim: round rules (ammo, the money cap, start money of 0)');
+  { const [m, b] = mk('1v1'); m.fillBots(botNames(0)); m.start(); run(m, b, 1);
+    const ps = [...m.players.values()]; for (const p of ps) { p.money = ECON.max - 200; if (p.inv[2]) { p.inv[2].ammo = 1; p.inv[2].reserve = 0; } }
+    m.endRound(null, 'time'); m.newRound();   // a draw, then the next round's set-up
+    check('a drawn round pays within the cap (was 16,900)', ps.every((p) => p.money <= ECON.max), ps.map((p) => p.money).join(' '));
+    const full = ps.every((p) => { const it = p.inv[2], w = it && W_BY_ID[it.wid]; return it && it.ammo >= w.mag && it.reserve >= w.reserve; });
+    check('everyone starts the next round with a full gun (a survivor carried over 1 round)', full, ps.map((p) => `${p.inv[2].ammo}/${p.inv[2].reserve}`).join(' ')); }
+  { const [m] = mk('arms'); const p = m.add('x', { name: 'X' });
+    check('a mode with start money 0 shows 0 (was 800)', MODES.arms.start === 0 && p.money === 0, String(p.money)); }
+  { const [m] = mk('1v1'); const p = m.add('x', { name: 'X' }); check('ordinary modes still start on their own amount', p.money === (MODES['1v1'].start ?? ECON.start), String(p.money)); }
+}
