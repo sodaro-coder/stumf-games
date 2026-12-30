@@ -62,7 +62,7 @@ function dressScene(sc, B, shadows, clouds = true, skySize = 2048) {
   return { sun, sky, dir: d };
 }
 const TOUCH_DEG = 0.15;   // phone look speed at sensitivity 1 (degrees per pixel of finger travel)
-const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
+const DEF_SET = { gore: 2, fxDensity: 1, decalLife: 30,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
 const loadSet = () => { try { return Object.assign({}, DEF_SET, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) { return { ...DEF_SET }; } };
 const saveSet = (s) => { try { localStorage.setItem(SET_KEY, JSON.stringify(s)); } catch (e) { /* private mode */ } };
 // which sound a shot makes: a joke skin's own sound, else the gun's (knives: hit or miss)
@@ -171,6 +171,15 @@ function makeAudio(getVol) {
   };
   const SND = {
     // story sounds
+    // a round landing, by what it landed on (fx2.js SURFACE.snd): stone cracks, metal rings, wood knocks, soil thumps, cloth and water barely speak
+    impact: (v, p, k) => { const r = 0.9 + Math.random() * 0.2;
+      if (k === 'metal') { tone('triangle', 2100 * r, 1500 * r, 0.09, v * 0.2, p); burst(0.03, 4200, v * 0.4, p, 4, 'bandpass'); }
+      else if (k === 'wood') { burst(0.05, 900 * r, v * 0.55, p, 2.2, 'bandpass'); tone('sine', 260 * r, 140, 0.06, v * 0.3, p); }
+      else if (k === 'glass' || k === 'tile') { burst(0.05, 5600 * r, v * 0.4, p, 3, 'highpass'); tone('triangle', 3200 * r, 2600, 0.05, v * 0.1, p, 0.01); }
+      else if (k === 'dirt') { burst(0.07, 420 * r, v * 0.55, p, 1); }
+      else if (k === 'soft') { burst(0.05, 700 * r, v * 0.3, p, 1); }
+      else if (k === 'water') { burst(0.12, 1800 * r, v * 0.4, p, 1.2, 'bandpass'); tone('sine', 520 * r, 240, 0.1, v * 0.15, p); }
+      else { burst(0.045, 2400 * r, v * 0.5, p, 1.6, 'bandpass'); burst(0.08, 700, v * 0.25, p, 1, 'lowpass', 0.01); } },
     glass: (v, p) => { burst(0.25, 5200, v * 0.5, p, 2, 'highpass'); for (let k = 0; k < 5; k++) tone('triangle', 2400 + k * 700, 1800 + k * 600, 0.12, v * 0.08, p, k * 0.03); },
     punch: (v, p) => { burst(0.12, 300, v * 0.9, p, 0.8); tone('sine', 110, 50, 0.16, v * 0.6, p); },
     heartbeat: (v) => { tone('sine', 70, 40, 0.18, v * 0.7, 0); tone('sine', 66, 38, 0.16, v * 0.5, 0, 0.26); },
@@ -356,7 +365,7 @@ export default function start({ cfg, E, N, smoke }) {
   const cmapOf = (id) => (MAPS[id] && MAPS[id].custom ? MAPS[id].def : undefined);
   try { registerLocal(); } catch (e) { /* no saved maps */ }
   let menu = null;
-  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); const fx = window.__cs && window.__cs.cfx; if (fx) fx.setGore(S.gore ?? 2); }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
+  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); const fx = window.__cs && window.__cs.cfx; if (fx) { fx.setGore(S.gore ?? 2); fx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); } }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
   if (smoke) { let m = 'dust', md = '5v5'; try { const u = new URLSearchParams(location.search), q = u.get('map'), qm = u.get('mode'); if (MAPS[q]) m = q; if (MODES[qm] && !MODES[qm].hidden) md = qm; var wq = u.get('weather'), sm = u.get('story'), so = +u.get('obj') || 0; } catch (e) { /* no page */ }
     // ?smoke&story=<mission>: a story mission straight away (the scripted chapter checks use it)
     if (sm != null && sm !== '') runMatch({ story: { mission: +sm, obj: so, diff: 'normal', host: 'ricky' }, mode: md, map: m, bot: 'normal', host: true, solo: true, smoke: true });
@@ -917,6 +926,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (!parts) parts = new Particles(scene, (x, z, y) => (W ? W.groundAt(x, z, (y ?? 60) - 0.3, 0.05) : 0));   // the floor under the particle itself (it used to be the highest thing within 40 cm: dust from a wall hit jumped onto the wall's top)
       if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !['potato', 'low'].includes(gfx.tier), ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
+      cfx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); parts.light = cfx.lightAt;   // how much is thrown and how long marks stay (settings); debris takes the light of where it is
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
       hud.radarBase(W);
       if (SC) SC.setWorld(W);
@@ -1225,6 +1235,7 @@ export default function start({ cfg, E, N, smoke }) {
       sand: { colors: ['#d8c49a', '#c8b07a', '#e8d8b0'], n: 5, speed: 1.0, up: 0.9, size: 0.016, life: 0.7 }, dirt: 'sand', grass: 'sand',
       concrete: { colors: ['#9a9a96', '#c8c8c0', '#6a6a66'], n: 6, speed: 1.6, up: 0.7, size: 0.018, life: 0.6 },
       water: { colors: ['#e8f4ff', '#b8d8f0', '#ffffff'], n: 12, speed: 1.4, up: 2.4, size: 0.02, life: 0.7 }, lava: 'sand' };
+    const EXIT_HOLE = { exit: true };
     const RICO = new Set(['metal', 'cred', 'cblue', 'cgreen', 'corange', 'bus', 'potty', 'concrete', 'asphalt', 'rock', 'brick', 'dustwall', 'sandwall', 'trim', 'tile', 'sill']);   // what a grazing round skips off
     const impactFx = (m) => { let e = IMPACT[m] || IMPACT.concrete; if (typeof e === 'string') e = IMPACT[e]; return e; };
     const decalGeo = new THREE.PlaneGeometry(0.12, 0.12), decalMat = new THREE.MeshBasicMaterial({ color: 0x1a1612, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -1570,7 +1581,7 @@ export default function start({ cfg, E, N, smoke }) {
       audio.at(snd, m.o[0], m.o[1], m.o[2], cam, w.silenced || m.sup ? 25 : w.cat === 'knife' ? 12 : 110);
       if (cfx && w.cat !== 'knife' && w.cat !== 'zeus') { const L = m.e ? Math.hypot(m.e[0] - m.o[0], m.e[1] - m.o[1], m.e[2] - m.o[2]) || 1 : 1, dx = m.e ? (m.e[0] - m.o[0]) / L : 0, dz = m.e ? (m.e[2] - m.o[2]) / L : 0; cfx.muzzle(m.o[0] + dx * 0.8, m.o[1] - 0.1, m.o[2] + dz * 0.8, w.silenced || m.sup ? 0.25 : 0.8); if (m.e) cfx.tracer({ x: m.o[0], y: m.o[1], z: m.o[2] }, { x: m.e[0], y: m.e[1], z: m.e[2] }); }
       if (w.cat && w.cat !== 'knife' && w.cat !== 'zeus' && m.e && Math.hypot(m.o[0] - cam.position.x, m.o[2] - cam.position.z) < 15) { const L = Math.hypot(m.e[0] - m.o[0], m.e[2] - m.o[2]) || 1, ax = (m.e[0] - m.o[0]) / L, az = (m.e[2] - m.o[2]) / L; ejectCasing({ x: m.o[0], y: m.o[1], z: m.o[2] }, -az, ax, ax, az, calOf(m.wid)); }   // other players' brass, near you
-      if (m.e && w.cat !== 'knife') { tracer(m.o, m.e, m.wid); if (parts) parts.emit(m.e[0], m.e[1], m.e[2], { n: 3, colors: ['#8a8070', '#ffd27a'], speed: 1.2, up: 0.5, size: 0.03, life: 0.35 }); }
+      if (m.e && w.cat !== 'knife') { tracer(m.o, m.e, m.wid); if (cfx && w.cat !== 'zeus') cfx.impactAlong(m.o, m.e); else if (parts) parts.emit(m.e[0], m.e[1], m.e[2], { n: 3, colors: ['#8a8070', '#ffd27a'], speed: 1.2, up: 0.5, size: 0.03, life: 0.35 }); }   // their round's hole and debris, by what it landed on
       if (m.id === specId && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { specKick = Math.min(specKick + (W_BY_ID[m.wid].kick || 0.02) * 0.9, 0.09); specFlashT = 0.045; }
       const r = rigs.get(m.id); if (r) { r.flashT = 0.05; if (r.soldier && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') soldierEvent(r, 'fire'); }
     }
@@ -1969,9 +1980,9 @@ export default function start({ cfg, E, N, smoke }) {
             if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
           if (cfx && TW.length > 1) for (let wi = 0; wi < TW.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
             const wh = TW[wi], o2 = { x: wh.x - D.x * 0.02, y: wh.y - D.y * 0.02, z: wh.z - D.z * 0.02 }, th = W.thickness(o2, D, 0, 1.2);
-            if (th < 1.2) { const ex = { x: wh.x + D.x * th, y: wh.y + D.y * th, z: wh.z + D.z * th, side: true }; cfx.impact(ex, { x: -D.x, y: -D.y, z: -D.z }, W.matName(wh.m)); if (parts) parts.emit(ex.x + D.x * 0.05, ex.y, ex.z + D.z * 0.05, { ...impactFx(W.matName(wh.m)), n: 7, dir: D, spread: 0.4 }); }
+            if (th < 1.2) { const ex = { x: wh.x + D.x * th, y: wh.y + D.y * th, z: wh.z + D.z * th, side: true }; cfx.impact(ex, { x: -D.x, y: -D.y, z: -D.z }, W.matName(wh.m), EXIT_HOLE); }   // (the hole, the pieces blown out along the round and the dust are all fx2's, by material)
           }
-          if (TW[0]) { if (cfx) cfx.impact(TW[0], D, W.matName(TW[0].m)); else decal(TW[0], D); const hp = TW[0], mn = W.matName(hp.m), e = impactFx(mn); if (parts) { parts.emit(hp.x - D.x * 0.05, hp.y - D.y * 0.05, hp.z - D.z * 0.05, e); if (e !== IMPACT.metal) parts.smoke(hp.x - D.x * 0.1, hp.y - D.y * 0.1, hp.z - D.z * 0.1, { n: 2, color: e.colors[0], size: e === IMPACT.sand ? 0.22 : 0.14, life: 1.1, rise: 0.15, alpha: 0.55 }); } if (e === IMPACT.metal && Math.random() < 0.35) audio.at('ricochet', hp.x, hp.y, hp.z, cam, 30);
+          if (TW[0]) { if (cfx) cfx.impact(TW[0], D, W.matName(TW[0].m)); else decal(TW[0], D); const hp = TW[0], mn = W.matName(hp.m), e = impactFx(mn); if (parts && !cfx) { parts.emit(hp.x - D.x * 0.05, hp.y - D.y * 0.05, hp.z - D.z * 0.05, e); if (e !== IMPACT.metal) parts.smoke(hp.x - D.x * 0.1, hp.y - D.y * 0.1, hp.z - D.z * 0.1, { n: 2, color: e.colors[0], size: e === IMPACT.sand ? 0.22 : 0.14, life: 1.1, rise: 0.15, alpha: 0.55 }); } if (e === IMPACT.metal && Math.random() < 0.35) audio.at('ricochet', hp.x, hp.y, hp.z, cam, 30);
             // a shallow hit on metal or concrete: the round skips off (mirrored about the face), a spray of sparks along its
             // new line, a whine and a short streak; the face's normal from which grid cell side the ray crossed
             const N = { x: 0, y: 0, z: 0 }; { const ax = ['x', 'y', 'z'].map((k) => Math.floor(hp[k] - D[k] * 0.03) !== Math.floor(hp[k] + D[k] * 0.03) ? Math.abs(D[k]) : 0), i = ax.indexOf(Math.max(...ax)); N['xyz'[i]] = D['xyz'[i]] > 0 ? -1 : 1; }

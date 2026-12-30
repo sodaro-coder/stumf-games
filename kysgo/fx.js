@@ -11,18 +11,22 @@ export class Particles {
   constructor(scene, groundAt, n = 220) {
     this.scene = scene; this.geo = new THREE.BoxGeometry(1, 1, 1); this.groundAt = groundAt; this.cols = new Map(); this.live = 0; this.i = 0;
     this.im = new THREE.InstancedMesh(this.geo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), n); this.im.frustumCulled = false; this.im.visible = false;
-    this.im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this._o = new THREE.Object3D(); this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
-    this.p = [];
-    for (let i = 0; i < n; i++) { this.im.setMatrixAt(i, this._zero); this.im.setColorAt(i, this.col('#ffffff')); this.p.push({ i, t: 0, x: 0, y: 0, z: 0, rx: 0, ry: 0, s: 0, vx: 0, vy: 0, vz: 0, g: 1, spin: 0 }); }
+    this.im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this._o = new THREE.Object3D(); this._zero = new THREE.Matrix4().makeScale(0, 0, 0); this._c = new THREE.Color();
+    this.p = []; this.light = null; this.density = 1;   // light(x, y, z): how bright the scene is there (fx2.js sceneLight): debris in a dark room is dark, not glowing
+    for (let i = 0; i < n; i++) { this.im.setMatrixAt(i, this._zero); this.im.setColorAt(i, this.col('#ffffff')); this.p.push({ i, t: 0, x: 0, y: 0, z: 0, rx: 0, ry: 0, s: 0, k: 1, vx: 0, vy: 0, vz: 0, g: 1, spin: 0 }); }
     this.im.instanceColor.setUsage(THREE.DynamicDrawUsage); scene.add(this.im);
   }
   col(c) { if (!this.cols.has(c)) this.cols.set(c, new THREE.Color(c)); return this.cols.get(c); }
-  place(q) { const o = this._o; o.position.set(q.x, q.y, q.z); o.rotation.set(q.rx, q.ry, 0); o.scale.setScalar(q.s); o.updateMatrix(); this.im.setMatrixAt(q.i, o.matrix); }
-  emit(x, y, z, { n = 8, colors = ['#ffffff'], speed = 2, up = 1, size = 0.05, life = 0.6, g = 1, spread = 1, dir = null } = {}) {
+  place(q) { const o = this._o; o.position.set(q.x, q.y, q.z); o.rotation.set(q.rx, q.ry, 0); o.scale.set(q.s, q.s * q.k, q.s); o.updateMatrix(); this.im.setMatrixAt(q.i, o.matrix); }
+  // stretch: how long a piece is for its width (a wood splinter 5, a flake of plaster 0.3); glow: it gives its own light
+  // (sparks), so the scene's light does not dim it. The count follows the effects-density setting (never under 1).
+  emit(x, y, z, { n = 8, colors = ['#ffffff'], speed = 2, up = 1, size = 0.05, life = 0.6, g = 1, spread = 1, dir = null, stretch = 1, glow = false } = {}) {
+    if (n > 1 && this.density !== 1) n = Math.max(1, Math.round(n * this.density));
+    const lit = glow || !this.light ? 1 : this.light(x, y, z);
     for (let k = 0; k < n; k++) {
       const q = this.p[this.i = (this.i + 1) % this.p.length], a = Math.random() * Math.PI * 2, s = speed * (0.4 + Math.random() * 0.8);
       if (q.t <= 0) this.live++;
-      this.im.setColorAt(q.i, this.col(colors[k % colors.length])); q.x = x; q.y = y; q.z = z; q.rx = 0; q.ry = 0; q.s = size * (0.6 + Math.random() * 0.8);
+      this.im.setColorAt(q.i, lit === 1 ? this.col(colors[k % colors.length]) : this._c.copy(this.col(colors[k % colors.length])).multiplyScalar(lit)); q.x = x; q.y = y; q.z = z; q.rx = 0; q.ry = 0; q.s = size * (0.6 + Math.random() * 0.8); q.k = stretch;
       q.vx = Math.cos(a) * s * spread + (dir ? dir.x * speed : 0); q.vz = Math.sin(a) * s * spread + (dir ? dir.z * speed : 0); q.vy = up * (0.5 + Math.random()) * speed + (dir ? dir.y * speed : 0);
       q.t = life * (0.6 + Math.random() * 0.8); q.g = g; q.spin = (Math.random() - 0.5) * 20; this.place(q);
     }
@@ -36,9 +40,10 @@ export class Particles {
       const tex = new THREE.CanvasTexture(c); this.sp = []; this.si = 0;
       for (let i = 0; i < 48; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 })); m.visible = false; this.scene.add(m); this.sp.push({ m, t: 0 }); }
     }
+    const lit = this.light ? this.light(x, y, z) : 1;
     for (let k = 0; k < n; k++) {
       const q = this.sp[this.si = (this.si + 1) % this.sp.length];
-      q.m.visible = true; q.m.position.set(x + (Math.random() - 0.5) * size, y, z + (Math.random() - 0.5) * size); q.m.material.color.set(color);
+      q.m.visible = true; q.m.position.set(x + (Math.random() - 0.5) * size, y, z + (Math.random() - 0.5) * size); q.m.material.color.set(color); if (lit !== 1) q.m.material.color.multiplyScalar(lit);
       q.t = q.life = life * (0.7 + Math.random() * 0.6); q.s0 = size; q.grow = grow; q.a = alpha; q.vy = rise; q.vx = (Math.random() - 0.5) * drift; q.vz = (Math.random() - 0.5) * drift;
     }
   }
