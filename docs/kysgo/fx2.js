@@ -158,6 +158,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     const im = new THREE.InstancedMesh(geo, mat, n); im.count = 0; im.renderOrder = 2; im.frustumCulled = false; im.visible = false; root.add(im);
     im.setColorAt(0, base); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
     const _c = new THREE.Color();
+    let dirty = false, dryAcc = 0;   // the instance buffers are only rebuilt and sent to the GPU on frames where a decal changed (they were rebuilt every frame, and once per added decal)
     function flush() {
       im.count = list.length; im.visible = list.length > 0; if (!list.length) return;
       for (let i = 0; i < list.length; i++) { const d = list[i]; d.m.updateMatrix(); im.setMatrixAt(i, d.m.matrix); im.setColorAt(i, d.own ? d.col : base); iOR.setXY(i, d.alpha, d.rough); }
@@ -176,22 +177,23 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
         if (d.drip) { d.top = d.top || new THREE.Vector3(); d.top.set(p.x + nrm.x * 0.013, p.y, p.z + nrm.z * 0.013); d.floor = opts.floor ?? -1e9; m.scale.set(size, d.len, 1); }
         d.alpha = d.op; d.rough = d.own && std ? d.r0 : baseR;
         if (d.own) d.col.copy(std ? d.c0 : LOWF);
-        list.push(d); flush(); return d;
+        d.dried = false; list.push(d); dirty = true; return d;
       },
       tick(dt) {
-        if (!list.length) return;
+        if (!list.length) { if (dirty) { dirty = false; flush(); } return; }
+        dryAcc += dt; const dryStep = dryAcc >= 0.2; if (dryStep) dryAcc = 0;   // blood dries over a minute or more: its colour is stepped five times a second
         for (let i = list.length - 1; i >= 0; i--) {
           const d = list[i]; d.t += dt;
-          if (d.grow && d.size < d.max) { d.size = Math.min(d.max, d.size + d.grow * dt * (1 - d.size / d.max * 0.8)); d.m.scale.set(d.size * d.stretch, d.size, 1); }   // creeps out, slower as it thins
+          if (d.grow && d.size < d.max) { d.size = Math.min(d.max, d.size + d.grow * dt * (1 - d.size / d.max * 0.8)); d.m.scale.set(d.size * d.stretch, d.size, 1); dirty = true; }   // creeps out, slower as it thins
           if (d.drip && d.len < d.drip) {   // a run down a wall: grows downward from where it landed, stops at the floor
-            d.len = Math.min(d.drip, d.len + dt * 0.35 * (1 - d.len / d.drip * 0.85), Math.max(0.02, d.top.y - d.floor)); d.m.scale.y = d.len; d.m.position.set(d.top.x, d.top.y - d.len / 2, d.top.z);
+            const l0 = d.len; d.len = Math.min(d.drip, d.len + dt * 0.35 * (1 - d.len / d.drip * 0.85), Math.max(0.02, d.top.y - d.floor)); if (d.len !== l0) { d.m.scale.y = d.len; d.m.position.set(d.top.x, d.top.y - d.len / 2, d.top.z); dirty = true; }
           }
-          if (d.dry && d.own) { const k = Math.min(1, d.t / d.dry); if (std) { d.col.copy(d.c0).lerp(DRY, k); d.rough = d.r0 + (d.r1 - d.r0) * k * k; } else d.col.copy(LOWF).lerp(LOWD, k); }
-          if (d.t > d.life) { const f = Math.max(0, 1 - (d.t - d.life) / 3); d.alpha = d.op * f; if (f <= 0) list.splice(i, 1); }
+          if (dryStep && d.dry && d.own && !d.dried) { const k = Math.min(1, d.t / d.dry); if (std) { d.col.copy(d.c0).lerp(DRY, k); d.rough = d.r0 + (d.r1 - d.r0) * k * k; } else d.col.copy(LOWF).lerp(LOWD, k); if (k >= 1) d.dried = true; dirty = true; }
+          if (d.t > d.life) { const f = Math.max(0, 1 - (d.t - d.life) / 3); d.alpha = d.op * f; if (f <= 0) list.splice(i, 1); dirty = true; }
         }
-        flush();
+        if (dirty) { dirty = false; flush(); }
       },
-      clear() { list.length = 0; flush(); },
+      clear() { list.length = 0; dirty = false; flush(); },
       get count() { return list.length; },
     };
   }
@@ -203,8 +205,9 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
   spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3)); spGeo.setAttribute('color', new THREE.BufferAttribute(spCol, 3));
   const sparkLines = new THREE.LineSegments(spGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   sparkLines.frustumCulled = false; root.add(sparkLines);
-  const sp = Array.from({ length: SPK }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 0 })); let spi = 0;
+  const sp = Array.from({ length: SPK }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 0 })); let spi = 0, spBusy = false;   // spBusy: some spark is alive (with none, the pool is not walked or uploaded)
   function sparks(x, y, z, n, { dir = null, speed = 6, up = 2, life = 0.45, cone = 1 } = {}) {
+    if (n > 0) spBusy = true;
     for (let k = 0; k < n; k++) {
       const s = sp[spi = (spi + 1) % SPK], a = Math.random() * 6.28, el = rnd(-1, 1), sv = speed * rnd(0.4, 1.2);
       let vx = Math.cos(a) * Math.sqrt(1 - el * el), vy = el, vz = Math.sin(a) * Math.sqrt(1 - el * el);
@@ -213,9 +216,12 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     }
   }
   function tickSparks(dt) {
+    if (!spBusy) return;
+    let alive = 0;
     for (let i = 0; i < SPK; i++) {
       const s = sp[i], o = i * 6;
       if (s.t >= s.life) { spPos.fill(0, o, o + 6); spCol.fill(0, o, o + 6); continue; }
+      alive++;
       s.t += dt; s.vy -= 9.8 * dt; const px = s.x, py = s.y, pz = s.z; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       const gy = W ? W.groundAt(s.x, s.z, py + 0.2) : 0; if (s.y < gy) { s.y = gy + 0.002; s.vy *= -0.35; s.vx *= 0.6; s.vz *= 0.6; }
       const k = 1 - s.t / s.life, tail = 0.018 / Math.max(0.004, dt);
@@ -223,6 +229,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       const r = 1.6 * k, gC = (0.5 + 0.6 * k) * k, b = 0.35 * k * k; spCol[o] = r; spCol[o + 1] = gC; spCol[o + 2] = b; spCol[o + 3] = r * 0.4; spCol[o + 4] = gC * 0.3; spCol[o + 5] = 0;
     }
     spGeo.attributes.position.needsUpdate = true; spGeo.attributes.color.needsUpdate = true;
+    if (!alive) spBusy = false;   // this pass cleared the last one: nothing more to do until the next spark
   }
 
   // ---- lights that already exist: the muzzle flash and the blast light only change intensity ----

@@ -67,3 +67,24 @@ export async function wounds() {
   check('the game clears wounds on respawn and on a new round', /r\.wasDead = false; if \(cfx && cfx\.clearWounds\) cfx\.clearWounds\(r\.g\)/.test(g) && /data\.phase === 'freeze' && cfx && cfx\.clearWounds\) cfx\.clearWounds\(\)/.test(g));
   check('the hit marker is removed with the rest of the HUD', /this\.chatIn, this\.hm\]\) if \(e\) e\.remove\(\)/.test(u));
 }
+
+export async function uploads() {
+  console.log('effects cost: buffers are only sent to the GPU on frames where something changed');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const { createCombatFx } = await import(new URL('fx2.js', K));
+  const { world } = await import('./sim.test.mjs'); const W = world('barracks'), sp = W.B.spawns.T[0], X = sp[0], Z = sp[1], Y = W.groundAt(X, Z, 50);
+  const scene = new THREE.Scene(), fx = createCombatFx({ scene, W, parts: { emit() {}, smoke() {} }, audio: { play() {}, at() {} }, cam: new THREE.PerspectiveCamera(), hq: true, ultra: true });
+  fx.setGore(2);
+  const versions = () => { let v = 0; fx.root.traverse((o) => { if (o.isInstancedMesh) { v += o.instanceMatrix.version + (o.instanceColor ? o.instanceColor.version : 0); for (const a of Object.values(o.geometry.attributes)) if (a.isInstancedBufferAttribute) v += a.version; } else if (o.geometry && (o.isPoints || o.isLineSegments)) for (const a of Object.values(o.geometry.attributes)) v += a.version; }); return v; };
+  const cam = new THREE.Vector3(X, Y + 1.6, Z + 5), dir = { x: 0, y: 0, z: -1 };
+  const per = (frames) => { const v0 = versions(); for (let i = 0; i < frames; i++) fx.tick(1 / 60, cam); return (versions() - v0) / frames; };
+  per(30); const idle = per(300);
+  check('an empty map uploads nothing (was 2 buffers every frame)', idle === 0, idle.toFixed(2) + ' per frame');
+  for (let i = 0; i < 40; i++) fx.impact({ x: X + i * 0.1, y: Y + 1, z: Z - 3, nx: 0, ny: 0, nz: 1 }, dir, 'concrete');
+  const first = per(60); const still = per(300);
+  check('bullet holes appear', first > 0 && fx.root.children.some((o) => o.isInstancedMesh && o.count >= 40), first.toFixed(2));
+  check('40 bullet holes at rest upload nothing (was 5 buffers every frame)', still === 0, still.toFixed(2) + ' per frame');
+  fx.blood(X, Y + 1.2, Z, dir, true); fx.pool(X, Y, Z); fx.gibs(X, Y + 1, Z, 12, dir, 1);
+  per(30); const wet = per(600);
+  check('a max-gore kill costs about half the uploads over its first 10 s (was about 20 a frame)', wet > 0 && wet < 14, wet.toFixed(2) + ' per frame');
+}
