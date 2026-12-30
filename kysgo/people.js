@@ -30,7 +30,7 @@ const rnd = (s) => () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) ^ Math.imul
 // skin close up: the fine cells between pores (irregular, 1-2 mm across on the face), with the pores at their corners
 const pores = () => dataTex('#pores', 256, (d, n) => { const C = 26, R = rnd(7), pt = []; for (let i = 0; i < C * C; i++) pt.push((i % C + 0.15 + 0.7 * R()) / C, (Math.floor(i / C) + 0.15 + 0.7 * R()) / C);
   bumps(d, n, (x, y) => { const u = x / n, v = y / n, cx = Math.floor(u * C), cy = Math.floor(v * C); let d1 = 9, d2 = 9; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const k = ((cy + j + C) % C) * C + (cx + i + C) % C; let dx = Math.abs(pt[k * 2] - u), dy = Math.abs(pt[k * 2 + 1] - v); if (dx > 0.5) dx = 1 - dx; if (dy > 0.5) dy = 1 - dy; const q = Math.hypot(dx, dy) * C; if (q < d1) { d2 = d1; d1 = q; } else if (q < d2) d2 = q; } return Math.min(1, (d2 - d1) * 1.6) * 0.75 + 0.25 * Math.min(1, d1 * 1.4); }, 2.2); });
-const KIND = { skin: { roughness: 0.56 }, eye: { roughness: 0.1 }, teeth: { roughness: 0.32 }, hair: { roughness: 0.6 }, cloth: { roughness: 0.9 } };
+const KIND = { skin: { roughness: 0.6 }, eye: { roughness: 0.1 }, teeth: { roughness: 0.45, envMapIntensity: 0.3 }, hair: { roughness: 0.6 }, cloth: { roughness: 0.9 } };
 // ---- the people's own shading, added to the lit material (world.js litPatch 'dyn') at the points three's shader offers.
 // Everything runs inside the one lit pass; the sun's term sits in three's directional-light loop, after litPatch has put
 // the baked shade and the players' shadow map into the light's colour, so nothing here lights a body in the shade.
@@ -45,7 +45,7 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
 	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.35 + 0.65 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.35 - nl, 0.0, 1.0) * 1.2);
 	// the oil on the surface: a second, tighter highlight over the broad one
 	PhysicalMaterial m2 = mat; m2.roughness = max(0.2, mat.roughness * 0.55);
-	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.18 + 0.45 * pz.r);` : ''}
+	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.1 + 0.32 * pz.r);` : ''}
 }`;
 function shade(m, kind, lv, o = {}) {
   litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
@@ -53,7 +53,12 @@ function shade(m, kind, lv, o = {}) {
   const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', vert = '';
   if (kind === 'skin') { if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r, 0.3, 1.0), 0.3, pz.b);'; }
     pars += SKIN_LIGHT(lv); light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);'; }
-  if (!pars && !out) return m;
+  if (kind === 'eye' && o.iris) {   // the dark ring where the cornea meets the white, the lids' shade over the white, and a small bright point of sky on the wet cornea so the eye is alive in shade too
+    U.pIris = { value: new THREE.Vector4(...o.iris) }; pars += 'uniform vec4 pIris;\nfloat pEd = 1.0;';
+    map += 'pEd = min(distance(vMapUv, pIris.xy), distance(vMapUv, pIris.zw));\n\tdiffuseColor.rgb *= (1.0 - 0.5 * smoothstep(0.075, 0.108, pEd) * (1.0 - smoothstep(0.108, 0.135, pEd))) * mix(1.0, 0.5, smoothstep(0.13, 0.3, pEd)) * (1.0 - 0.3 * smoothstep(0.15, 0.7, normalize(vWN).y));';
+    out += 'outgoingLight += vec3(1.0, 0.98, 0.95) * (pow(max(dot(normal, normalize(normalize(vec3(-0.2, 0.36, 0.9)) + geometryViewDir)), 0.0), 420.0) * (1.0 - smoothstep(0.1, 0.16, pEd)) * min(2.5, 9.0 * dot(totalDiffuse, vec3(0.33))));'; }
+  if (o.soft) map += 'diffuseColor.a = clamp(diffuseColor.a * ' + o.soft.toFixed(1) + ', 0.0, 1.0);';   // a brow hair is a few faint texels: full strength at its middle
+  if (!pars && !out && !map) return m;
   m.onBeforeCompile = (sh, r) => { lit(sh, r); Object.assign(sh.uniforms, U); let f = sh.fragmentShader;
     f = f.replace('void main() {', pars + '\nvoid main() {'); if (map) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\t' + map); if (rough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t' + rough);
     if (light) f = f.replace(HOOK, HOOK + '\n\t\t' + light); if (out) f = f.replace('#include <opaque_fragment>', out + '\n\t#include <opaque_fragment>');
@@ -77,11 +82,14 @@ function material(P, part, hq, look) {
   const dye = look && look.tint && look.tint[part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : TIER.cloth;
   const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || ''); let m = MATS.get(key); if (m) return m;
   const o = { map: skin ? tex(skin + '.webp', part.tw, want) : part.tex ? tex(part.tex, part.tw, want) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
-  if (part.alpha) { o.alphaTest = part.kind === 'hair' ? 0.3 : 0.5; o.transparent = false; } if (part.two) o.side = THREE.DoubleSide;
+  if (part.soft) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.03; }   // brows and lashes: fine hairs blended over the skin (cut out, they break into dots at any distance)
+  else if (part.alpha) { o.alphaTest = part.kind === 'hair' ? 0.3 : 0.5; o.transparent = false; } if (part.two) o.side = THREE.DoubleSide;
   m = hq ? new THREE.MeshStandardMaterial({ ...o, metalness: 0, ...(KIND[part.kind] || KIND.cloth) }) : new THREE.MeshLambertMaterial(o);
   if (dye) m.color.multiply(new THREE.Color(dye)); if (st) m.color.multiply(new THREE.Color(st));
   if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(44, 44); m.normalMap = n; m.normalScale = new THREE.Vector2(0.2, 0.2); }
-  shade(m, part.kind, lv);
+  if (part.name === 'lashes') { m.color.multiply(new THREE.Color(0x5a4a44)); m.opacity = 0.9; }
+  if (part.kind === 'teeth') m.color.multiplyScalar(part.name === 'teeth' ? 0.62 : 0.5);   // inside the mouth: little light gets in
+  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, key: part.soft ? 's' + part.name : '' });
   MATS.set(key, m); return m;
 }
 // the meshes of a loaded person, bound to a soldier's bones (bones: the rig's bone objects in chars.json order)
