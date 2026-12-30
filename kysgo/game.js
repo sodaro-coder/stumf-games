@@ -723,8 +723,8 @@ export default function start({ cfg, E, N, smoke }) {
       campHold = true; try { document.exitPointerLock && document.exitPointerLock(); } catch (e) { /* not locked */ }
       const m = MISSIONS[d.mission] || {}, nxt = MISSIONS[d.mission + 1];
       if (!d.chapterEnd && nxt) storyUI().transition(d.mission + 1, 'saving…'); else if (nxt) storyUI().chapterCard(m.chapterIndex); else storyUI().finalCard('', m.chapter);
-      audio.play('win');
-      const rw = await bankLevel(d); SC.reward(rw);
+      if (!m.somber) audio.play('win');   // a level that ends on a loss keeps its silence: no fanfare, and the reward is banked without a line on screen
+      const rw = await bankLevel(d); SC.reward(m.somber ? '' : rw);
       if (!isHost) return;   // the host moves everyone on
       saveCamp(nxt ? d.mission + 1 : d.mission, 0);
       if (!d.chapterEnd && nxt) setTimeout(() => goLevel(d.mission + 1), 1600);
@@ -744,7 +744,7 @@ export default function start({ cfg, E, N, smoke }) {
       send('camp', { phase: 'transition', mission: mi, runId: camp.runId });
       storyUI().transition(mi, 'loading…'); SC.hub(null);
       setTimeout(() => {
-        const people = [...match.players.values()].filter((p) => !p.bot).map((p) => ({ id: p.id, char: (camp.party.get(p.id) || {}).char || (p.char === 'recruit' ? null : p.char) }));
+        const people = [...match.players.values()].filter((p) => !p.bot).map((p) => { const own = p.homeChar || p.char; return { id: p.id, char: (camp.party.get(p.id) || {}).char || (own === 'recruit' ? null : own) }; });   // homeChar: who they picked, when a level had them play its featured character (they used to stay that character for good)
         try { if (mapId !== m.map) buildMap(m.map); } catch (e) { toast('Could not build ' + m.name + ': ' + (e.message || e)); }
         resetLevel();
         const old = match, mine = people.find((p) => p.id === myId) || {};

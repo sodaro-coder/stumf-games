@@ -171,7 +171,7 @@ export const CHAPTERS = [
       ],
       cut: { in: [['wiener', 'Intel says the Ballin\' Brotherhood is cooking something. Literally. Something that smells like a war crime.', { cam: 'wide' }], ['igor', 'One bullet is for training. Today I bring four hundred. Is special occasion.']],
         out: [['wiener', 'Osama bin Ballin. In MY range.'], ['command', 'Nothing but net, team! Take a breather. Range is clear now.'], ['cancer', 'He says that a lot. "Nothing but net."'], ['wiener', 'Command\'s a basketball fan. Lot of people are.']] } },
-    { id: 'w3', name: 'Ambush', tier: 1, intro: 'Range is clear now, Command said.',
+    { id: 'w3', somber: true, name: 'Ambush', tier: 1, intro: 'Range is clear now, Command said.',
       objectives: [
         { kind: 'reach', zone: 'Firing Line', hint: 'Walk the range with your squad', say: [['ricky', 'Sarge, real talk. What do you do for fun?'], ['wiener', 'Push-ups.'], ['ricky', 'For FUN.'], ['wiener', 'Angry push-ups.'], ['cancer', 'He has one hobby. It\'s called yelling.'], ['igor', 'Where I grew up, fun was illegal. We had it anyway. Very quietly.']] },
         { kind: 'collect', item: 'live round', count: 3, hint: 'Pick up the live rounds on the range', say: [['cancer', 'Live rounds on a training range. Again.'], ['ricky', 'Maybe the range is haunted.'], ['cancer', 'Maybe you are.']] },
@@ -183,7 +183,7 @@ export const CHAPTERS = [
         out: [['wiener', 'Ricky! Cancer! Igor! ON ME!', { cam: 'wide' }], ['ricky', 'Sarge—! Get off me! GET OFF—', { capture: 'wiener' }], ['igor', '(A rifle butt. Igor goes down without a sound.)'], ['cancer', 'FRANK! Don\'t you dare come after—'],
           ['wiener', '(A round in the side. Another in the leg. He falls.)', { cam: 'pov_down', down: 'wiener', vision: 'dying', music: 'heartbeat' }], ['wiener', '(The rifle is right there. It is a mile away.)', { cam: 'pov_down' }], ['wiener', '(A truck pulls away. Three shapes in the back.)', { cam: 'pov_down', hold: 1.2 }],
           ['wiener', '...get... up...', { cam: 'pov_down' }], ['wiener', '(He can\'t.)', { cam: 'pov_down', hold: 1.6 }], ['wiener', '(His eyes close.)', { cam: 'pov_down', vision: 'black', hold: 1.6 }]] } },
-    { id: 'w4', name: 'The House', map: 'wiener_house', tier: 0, calm: true, boss: true, featured: 'wiener', vision: 'flashback', music: '', intro: 'Thirty years earlier. The house on Mustard Street.',
+    { id: 'w4', somber: true, name: 'The House', map: 'wiener_house', tier: 0, calm: true, boss: true, featured: 'wiener', vision: 'flashback', music: '', intro: 'Thirty years earlier. The house on Mustard Street.',
       scale: { wiener: 0.66 }, look: { wiener: 'wiener_young' }, loadout: { wiener: { guns: [], noKnife: true } },
       actors: [{ id: 'danny', look: 'wiener_little', scale: 0.5, zone: 'Danny\'s Room', name: 'Danny' }],
       objectives: [
@@ -409,7 +409,7 @@ export const CHAPTERS = [
         out: [['wiener', 'Dale. I was wrong. I don\'t say that. I\'m saying it.'], ['wiener', 'Squad Six. Forty-one people. Every op planned with Command\'s intel. I\'ve suspected a leak for years. I picked the wrong man.'], ['cancer', 'You picked the right squad, Frank. You just aimed at the wrong guy.'], ['cancer', 'Here. Screenshot from Command\'s last video call. Look at his hand.'], ['igor', 'A championship ring. "O.B.B. Champions."'], ['wiener', 'Colonel Brisket.'], ['ricky', 'Pain is weakness leaving the body, right, Sarge?'], ['wiener', 'Not this one, Ricky. This one\'s staying.']] } },
   ] },
   { id: 'c8', map: 'nuke', name: 'Winters', tease: 'Twelve winters ago, Igor told two armies a lie. Today the squad walks into Command\'s reactor.', hub: 'Command is the enemy, the squad has to keep pretending it doesn\'t know, and Igor will not look at the reactor.', missions: [
-    { id: 'i1', name: 'Twelve Winters Ago', map: 'outpost', tier: 4, featured: 'igor', vision: 'blizzard', music: '', intro: 'Igor. Twelve winters ago.',
+    { id: 'i1', somber: true, name: 'Twelve Winters Ago', map: 'outpost', tier: 4, featured: 'igor', vision: 'blizzard', music: '', intro: 'Igor. Twelve winters ago.',
       loadout: { igor: { guns: ['ssg08', 'usp'], armor: false } }, sight: 3.2, botSight: 12, enemyLook: 'winter_a',
       enemyNames: ['Sentry', 'Patrol', 'Signals Officer', 'Sentry', 'Patrol', 'Duty Officer'],
       objectives: [
@@ -485,7 +485,7 @@ export const CHAPTERS = [
       ],
       cut: { in: [['wiener', 'Squad. Proud of you. Whatever happens in there.'], ['igor', 'Is like wedding speech. I hate it. Keep going.']],
         out: [['cancer', 'I\'ll take it.'], ['wiener', 'Dale—'], ['cancer', 'I\'m the only one here who\'s already dying. I\'ve got nothing to lose.'], ['ricky', 'You had me.'], ['cancer', '...what?'], ['ricky', 'You had ME. You always had me. Dad.'], ['cancer', '...how long?'], ['ricky', 'Since the first expresso.'], ['cancer', '(laughing and crying) You little— you knew. The whole time, you knew.'], ['ricky', 'It was the only way you\'d talk to me.'], ['wiener', 'Dale. Ten minutes in that gas. That\'s all you\'d have.'], ['cancer', 'Then cover me for ten minutes, Frank. That\'s the plan. The plan always hurts.']] } },
-    { id: 'm26', name: 'The Walk', map: 'stadium', tier: 6, intro: 'Ten minutes.',
+    { id: 'm26', somber: true, name: 'The Walk', map: 'stadium', tier: 6, intro: 'Ten minutes.',
       objectives: [
         { kind: 'carry', who: 'cancer', zone: 'Blast Tank', hint: 'Get Cancer and the pot to the blast tank',
           say: [['cancer', 'Talk to me, kid. Keep me company.'], ['ricky', 'Remember Dog Cop Three? "A cop is just a dog with a badge, and a dog is just a cop with—"'], ['cancer', '"—better manners." You used to say it with a mouthful of cereal.'], ['ricky', 'You remember that?'], ['cancer', 'I remember all of it. I just wasn\'t there for any of it.']] },
@@ -494,7 +494,7 @@ export const CHAPTERS = [
       ],
       cut: { in: [['wiener', 'Wieners protect their own.', { cam: 'close' }], ['cancer', 'I know, Frank. Let me protect mine.', { hold: 1 }], ['wiener', '(He can\'t heal this. He knows it. Everybody knows it.)', { hold: 1.5 }], ['wiener', 'Wiener to squad: nobody gets within ten metres of him. Nobody.'], ['igor', 'Cancer. Comrade. It is honour.']],
         out: [['cancer', '(radio) Tank\'s armed. Pot\'s contained. Arena\'s safe.'], ['cancer', 'Hey, kid. When you get out of there... get yourself an expresso. On me.'], ['ricky', '(crying) Espresso, Dad.'], ['cancer', '...somebody write that down.'], ['cancer', '(two taps on the mic)'], ['ricky', '(two taps on his chest) Still ticking.'], ['squad', '(static)']] } },
-    { id: 'm27', name: 'Tape Four', map: 'barracks_night', tier: 6, calm: true, absent: ['cancer'], intro: 'Fort Brisket, renamed. A week later.',
+    { id: 'm27', somber: true, recruitLate: true, name: 'Tape Four', map: 'barracks_night', tier: 6, calm: true, absent: ['cancer'], intro: 'Fort Brisket, renamed. A week later.',
       objectives: [
         { kind: 'explore', hear: true, hint: 'Walk the barracks', points: [
           { zone: 'Infirmary', label: 'His bunk', say: [['wiener', 'Gown\'s still on the hook. Nobody\'s moving it. That\'s an order.']] },

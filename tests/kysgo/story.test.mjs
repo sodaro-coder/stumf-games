@@ -129,3 +129,24 @@ export async function after() {
   const R = mission('r1', { char: 'ricky' }); R.toObj(2); R.skip(); R.match.kill(R.me, null, 'world', false, false); R.step(0.1); R.match.checkWin(); R.step(8); R.skip();
   check('r1: a death before the case is opened does not hand out the gun inside it', R.match.obj === 2 && !guns(R.me).includes('glock(sw)'), guns(R.me));
 }
+
+export async function cast() {
+  clock.on();
+  console.log('story: the recruit has a body, sad endings stay quiet, a featured level does not change who you are');
+  const squad = (T) => [...T.match.players.values()].filter((p) => p.squad).map((p) => p.char).sort().join(' ');
+  const S1 = mission('s1'); S1.skip(); S1.step(1);
+  check('Side B solo: the new recruit walks with the squad (he had no body)', squad(S1).split(' ').includes('recruit'), squad(S1));
+  const rc = [...S1.match.players.values()].find((p) => p.char === 'recruit');
+  check('he is armed and alive like any squadmate', !!rc && rc.alive && rc.bot && Object.keys(rc.inv || {}).length >= 2, rc ? Object.values(rc.inv).map((v) => v.wid).join(' ') : 'none');
+  const M27 = mission('m27'); M27.skip(); M27.step(1);
+  check('Tape Four: he is not there before the script has him arrive', !squad(M27).split(' ').includes('recruit'), squad(M27));
+  const C = mission('s1', { char: 'cancer' }); C.skip(); C.step(1);
+  check('whoever played Cancer plays the recruit, and no second recruit is added', C.me.char === 'recruit' && squad(C).split(' ').filter((c) => c === 'recruit').length === 1, squad(C));
+  const W4 = mission('w4', { char: 'ricky' }); W4.step(0.5);
+  check('a featured level remembers who you picked', W4.me.char === 'wiener' && W4.me.homeChar === 'ricky', `${W4.me.char} (home ${W4.me.homeChar})`);
+  const { MISSIONS: MS } = await import(new URL('story.js', K)); const { readFileSync } = await import('node:fs'); const g = readFileSync(new URL('game.js', K), 'utf8');
+  check('the next level is started with the character you picked', /const own = p\.homeChar \|\| p\.char;/.test(g));
+  check('five levels that end on a loss play no fanfare and show no reward line or banner', MS.filter((m) => m.somber).map((m) => m.id).join(' ') === 'w3 w4 i1 m26 m27' && /if \(!m\.somber\) audio\.play\('win'\)/.test(g) && /SC\.reward\(m\.somber \? '' : rw\)/.test(g));
+  const E = mission('m26'); E.skip(); E.match.complete(); const F = mission('m2'); F.skip(); F.match.complete();
+  check('The Walk ends without a MISSION COMPLETE banner; an ordinary level still shows it', !E.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE') && F.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE'));
+}

@@ -62,6 +62,8 @@ export class StoryMatch extends Match {
     if (this.featured && !this.mission.allies) return;
     const have = new Set([...this.players.values()].filter((p) => p.squad).map((p) => p.char));
     for (const c of this.squadChars) if (!have.has(c)) this.add('mate_' + c, { name: CHARACTERS[c].name, bot: true, team: 'CT', char: c });
+    // the levels after Cancer: the new recruit is in the squad. With nobody playing him he had no body at all, and his lines came from thin air.
+    if (this.absent.size && !this.mission.recruitLate && !have.has('recruit')) this.add('mate_recruit', { name: CHARACTERS.recruit.name, bot: true, team: 'CT', char: 'recruit' });
   }
   loadout(p) {
     const tier = Math.min(6, this.mission.tier | 0), C = CHARACTERS[p.char];
@@ -398,7 +400,7 @@ export class StoryMatch extends Match {
     this.result = { win: true }; this.phase = 'end';
     const t = this.cut('out');
     this.endT = t + 3;
-    this.event('banner', { text: 'MISSION COMPLETE', sub: this.mission.name });
+    if (!this.mission.somber) this.event('banner', { text: 'MISSION COMPLETE', sub: this.mission.name });
     this.push(true);
   }
   // back to the start of the current objective: the squad respawns, the enemies of this stage reset
