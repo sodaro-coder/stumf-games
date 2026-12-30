@@ -232,6 +232,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
   // ---- blood mist: soft red sprites that puff out along the shot and sink ----
   const mistMat = new THREE.SpriteMaterial({ map: T.soft2, color: 0x4a0404, transparent: true, depthWrite: false, opacity: 0 });
   const mist = Array.from({ length: hq ? 40 : 12 }, () => { const s = new THREE.Sprite(mistMat.clone()); s.visible = false; root.add(s); return { s, t: 1, life: 1, v: new THREE.Vector3() }; }); let mi = 0;
+  const mistTint = (c) => { for (const m of mist) m.s.material.color.setHex(c == null ? 0x4a0404 : c); };   // dust-coloured under Reduced violence
 
   // ---- blood droplets: one instanced draw for every drop in the air. Each is a round, soft-edged bead with a wet
   // highlight, stretched along its own motion on screen (a fast drop reads as a streak, a slow one as a bead), dark red
@@ -282,7 +283,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
   }
 
   // ---- gore (settings: 0 low, 1 heavy, 2 max): flying chunks that bounce, roll and leave splats; fountains from wounds ----
-  let gore = 2;
+  let gore = 2, noBlood = false;   // noBlood: the Reduced violence setting (-1): no blood, wounds, pools or pieces at all; a hit shows as a puff of dust
   const GK = () => [0.6, 1.6, 3][gore] || 1;   // how much more blood everything throws
   // the pieces: torn chunks of a body, built once as irregular solids (no two faces alike) and drawn instanced (one draw
   // per kind, whatever the burst size): a chunk of the body wall with the uniform still on it over a band of yellow fat,
@@ -627,6 +628,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     gouge(hit, d, swing = 0) { const n = normalOf(hit, d).clone(); gouges.add(hit, n, rnd(0.18, 0.26), swing ? 0.1 * swing : Math.PI / 2, 1, { life: 120 }); sparks(hit.x + n.x * 0.03, hit.y, hit.z + n.z * 0.03, 5, { dir: n, speed: 3, life: 0.2, cone: 1 }); },
     // a hit on a body: a burst of mist and droplets along the shot, and a splat on whatever is behind them
     blood(x, y, z, d, heavy = false) {
+      if (noBlood) { for (let k = 0; k < (heavy ? 3 : 2); k++) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.2, 0.35); m.v.set(d.x * rnd(0.5, 1.2) + rnd(-0.3, 0.3), rnd(0.1, 0.5), d.z * rnd(0.5, 1.2) + rnd(-0.3, 0.3)); m.s.scale.setScalar(rnd(0.12, 0.2)); } return; }
       const G = GK();
       for (let k = 0; k < Math.round((heavy ? 8 : 4) * G); k++) {
         const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.35, 0.6);
@@ -658,6 +660,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     // the dead: a pool that creeps out from under them (a lobe runs downhill after a few seconds); on sand, dirt and
     // grass it soaks in: a dull, wider wet stain round a smaller glossy middle that dries sooner
     pool(x, y, z) {
+      if (noBlood) return;
       const gy = W ? W.groundAt(x, z, y + 1) : y, big = [0.7, 1.3, 2][gore] || 1, px = x + rnd(-0.2, 0.2), pz = z + rnd(-0.2, 0.2);
       const soft = W && W.matName && matClass(W.matName(W.mat[W.idx(Math.floor(px), Math.floor(pz))])) === 'soft';
       if (soft) pools.add({ x: px, y: gy - 0.002, z: pz }, _up, 0.2, Math.random() * 6.28, 1, { own: true, soak: true, grow: 0.09 * big, max: rnd(1.4, 1.9) * big, dry: 90, life: 140, opacity: 0.8 });
@@ -669,22 +672,23 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       }
     },
     // gore: chunks flying from a body (explosions, a head that came off), and a wound that pumps (pos() follows the body)
-    gibs(x, y, z, n, dir = null, force = 1) { if (gore > 0) gibBurst(x, y, z, Math.round(n * (gore > 1 ? 1 : 0.5)), dir, force); if (gore > 1 && n >= 20) organ(x, y, z, dir, force); },
+    gibs(x, y, z, n, dir = null, force = 1) { if (noBlood) return; if (gore > 0) gibBurst(x, y, z, Math.round(n * (gore > 1 ? 1 : 0.5)), dir, force); if (gore > 1 && n >= 20) organ(x, y, z, dir, force); },
     // a hit that stays: entry (and exit) wound on the bone, and the wound keeps bleeding: drops run off it to the floor
-    wound(bone, p, dir, size = 0.04, exit = false, bleed = 0) { if (gore < 1 && exit) return null; const m = wound(bone, p, dir, size, exit);
+    wound(bone, p, dir, size = 0.04, exit = false, bleed = 0) { if (noBlood || (gore < 1 && exit)) return null; const m = wound(bone, p, dir, size, exit);
       if (m && bleed > 0 && gore > 0) { const wp = new THREE.Vector3(); fountains.push({ pos: () => (m.parent && m.visible ? m.getWorldPosition(wp) : null), dur: 0.01, dir: { x: 0, y: -1, z: 0 }, t: 0, acc: 0, drip: bleed }); }
       return m; },
     clearWounds() { for (const m of wounds) { if (m.parent) m.parent.remove(m); } },
-    heart(x, y, z, dir, force = 1) { if (gore > 1) organ(x, y, z, dir, force); },   // a torso blown open (max gore)
-    fountain(pos, dur = 2.2, dir = { x: 0, y: 1, z: 0 }) { if (gore > 0) fountains.push({ pos, dur: dur * (gore > 1 ? 1 : 0.5), dir, t: 0, acc: 0 }); },
+    heart(x, y, z, dir, force = 1) { if (gore > 1 && !noBlood) organ(x, y, z, dir, force); },   // a torso blown open (max gore)
+    fountain(pos, dur = 2.2, dir = { x: 0, y: 1, z: 0 }) { if (gore > 0 && !noBlood) fountains.push({ pos, dur: dur * (gore > 1 ? 1 : 0.5), dir, t: 0, acc: 0 }); },
     // a severed head or arm flying off with the shot (gore max), and the cap for the stump left behind (on a bone)
-    limb(kind, x, y, z, dir, color, force = 1, piece = null) { if (gore > 1) limb(kind, x, y, z, dir, color, force, piece); },
+    limb(kind, x, y, z, dir, color, force = 1, piece = null) { if (gore > 1 && !noBlood) limb(kind, x, y, z, dir, color, force, piece); },
     stumpCap(bone, child, radius) {   // child: the bone that came off (the cap sits at its joint, facing along it)
-      if (gore < 2 || !bone || !child) return null; const c = caps[ci = (ci + 1) % caps.length]; if (c.parent) c.parent.remove(c);
+      if (noBlood || gore < 2 || !bone || !child) return null; const c = caps[ci = (ci + 1) % caps.length]; if (c.parent) c.parent.remove(c);
       c.position.copy(child.position); c.quaternion.setFromUnitVectors(_n.set(0, 0, 1), _d.copy(child.position).normalize()); c.scale.setScalar(radius * 0.01 / Math.max(1e-6, bone.getWorldScale(_lp).x));   // radius in cm, whatever units the rig's bones use
       c.visible = true; bone.add(c); return c;
     },
-    setGore(n) { gore = Math.max(0, Math.min(2, n | 0)); },
+    setGore(n) { noBlood = (n | 0) < 0; gore = Math.max(0, Math.min(2, n | 0)); if (noBlood) mistTint(0xcfc8bc); else mistTint(null); },
+    get noBlood() { return noBlood; },
     get gore() { return gore; },
     // an HE grenade: shrapnel sparks bouncing everywhere, a flash that lights the room, a scorch mark, the smoke blown back
     he(x, y, z) {

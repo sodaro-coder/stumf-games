@@ -1,0 +1,46 @@
+import { check } from './env.mjs';
+import { readFileSync } from 'node:fs';
+// Reduced violence (Gore = -1): the real effects code runs here without a screen, and what it leaves visible is counted.
+const K = new URL('../../kysgo/', import.meta.url);
+
+export default async function () {
+  console.log('gore: Reduced violence shows no blood, pools, chunks, wounds or severed parts');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const { createCombatFx } = await import(new URL('fx2.js', K));
+  const { world } = await import('./sim.test.mjs'); const W = world('barracks'); const sp = W.B.spawns.T[0] || W.B.spawns.CT[0];
+  const X = sp[0], Z = sp[1], Y = W.groundAt(X, Z, 50);
+  const make = () => { const scene = new THREE.Scene(); return createCombatFx({ scene, W, parts: { emit() {} }, audio: { play() {}, at() {} }, cam: new THREE.PerspectiveCamera(), hq: false }); };
+  const dir = { x: 1, y: 0, z: 0 };
+  const everything = (fx) => {
+    fx.blood(X, Y + 1, Z, dir, true); fx.blood(X + 1, Y + 1, Z, dir, false); fx.pool(X, Y, Z); fx.gibs(X, Y + 1, Z, 12, dir, 1);
+    const bone = new THREE.Object3D(); fx.root.add(bone); fx.wound(bone, { x: X, y: Y + 1, z: Z }, dir, 1); if (fx.heart) fx.heart(X, Y + 1, Z, dir, 1);
+    fx.fountain(() => ({ x: X, y: Y + 1.5, z: Z }), 2, dir); fx.limb('head', X, Y + 1.6, Z, dir, 0xffffff, 1);
+    for (let i = 0; i < 30; i++) fx.tick(1 / 60, new THREE.Vector3(X, Y + 1.6, Z + 5));
+  };
+  const seen = (fx) => { const out = []; fx.root.traverse((o) => { if (o === fx.root || !o.visible) return; let p = o.parent, ok = true; while (p && p !== fx.root) { if (!p.visible) ok = false; p = p.parent; } if (ok && (o.isMesh || o.isSprite || o.isPoints || o.isLine)) out.push(o); }); return out; };
+  const red = (o) => { const c = o.material && o.material.color; return !!c && c.r > 0.02 && c.g < c.r * 0.45 && c.b < c.r * 0.45; };
+
+  const full = make(); full.setGore(2); const base2 = seen(full).length; everything(full);
+  const fullSeen = seen(full);
+  check('max gore still draws blood (so this check can tell the difference)', fullSeen.length > base2 + 5 && fullSeen.some(red), `${fullSeen.length - base2} new, red ${fullSeen.filter(red).length}`);
+
+  const off = make(); off.setGore(-1);
+  off.blood(X, Y + 1, Z, dir, true); for (let i = 0; i < 3; i++) off.tick(1 / 60, new THREE.Vector3(X, Y + 1.6, Z + 5));
+  const puffs = seen(off).filter((o) => o.isSprite);
+  check('a hit shows a pale dust puff', puffs.length > 0 && puffs.length <= 3 && puffs.every((o) => o.material.color.getHexString() === 'cfc8bc'), `${puffs.length} puffs`);
+  everything(off);
+  const offSeen = seen(off);
+  check('the setting reads back as no-blood and plain gore level 0', off.noBlood === true && off.gore === 0);
+  check('nothing red is drawn', offSeen.filter(red).length === 0, `red ${offSeen.filter(red).length}`);
+  check('no pools, chunks, wounds or parts are left behind', offSeen.filter((o) => o.isSprite || o.isMesh).length === 0, `${offSeen.length} things`);
+
+  off.setGore(1); off.blood(X, Y + 1, Z, dir, true); for (let i = 0; i < 3; i++) off.tick(1 / 60, new THREE.Vector3(X, Y + 1.6, Z + 5));
+  check('turning blood back on works without a restart', off.noBlood === false && seen(off).some(red));
+
+  const g = readFileSync(new URL('game.js', K), 'utf8'), u = readFileSync(new URL('ui.js', K), 'utf8');
+  check('settings offer the Reduced violence choice and save it as a number', u.includes('<option value="-1">Reduced violence: no blood or gore at all</option>') && /S\[k\] = [^;]*: \+e\.value/.test(u));
+  check('the red screen splash is skipped', /if \(\(S\.gore \?\? 2\) >= 0\) hud\.bloodScreen/.test(g) && !/[^)] hud\.bloodScreen\(m\.dmg/.test(g.replace(/if \(\(S\.gore \?\? 2\) >= 0\) hud\.bloodScreen\(m\.dmg/g, '')));
+  check('kill effects stop before any dismemberment', /if \(g <= 0\) return;/.test(g));
+  check('the simple hit puff turns pale too', /const noBlood = \(\) => \(S\.gore \?\? 2\) < 0;/.test(g));
+  check('a change in the menu reaches a running match', /saveSettings: \(s\) => \{[^}]*fx\.setGore\(S\.gore \?\? 2\)/.test(g));
+}

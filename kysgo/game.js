@@ -1196,7 +1196,9 @@ export default function start({ cfg, E, N, smoke }) {
       if (!m.parent) fx.add(m); decals.push(m);
     };
     const puffMat = new THREE.MeshBasicMaterial({ color: 0xaa1111, transparent: true, opacity: 0.9 }); const puffGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18), puffs = [];
-    const puff = (x, y, z, col) => { if (parts) parts.smoke(x, y, z, { color: col || '#6a0606', size: col ? 0.3 : 0.18, grow: 2.2, life: col ? 0.9 : 0.5, rise: col ? 0.4 : 0.05, drift: 0.1, alpha: col ? 0.7 : 0.55 }); };
+    // Reduced violence (Gore set to -1): nothing red anywhere; a hit is a pale puff of dust, the dead leave no pool
+    const noBlood = () => (S.gore ?? 2) < 0;
+    const puff = (x, y, z, col) => { if (parts) parts.smoke(x, y, z, { color: col || (noBlood() ? '#bdb7ab' : '#6a0606'), size: col ? 0.3 : 0.18, grow: 2.2, life: col ? 0.9 : 0.5, rise: col ? 0.4 : 0.05, drift: 0.1, alpha: col ? 0.7 : 0.55 }); };
     const smokeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 4, 32, 32, 32); gr.addColorStop(0, 'rgba(210,210,210,1)'); gr.addColorStop(0.6, 'rgba(190,190,190,.85)'); gr.addColorStop(1, 'rgba(180,180,180,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
     const fireTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 40, 2, 32, 40, 30); gr.addColorStop(0, 'rgba(255,240,140,1)'); gr.addColorStop(0.5, 'rgba(255,120,20,.8)'); gr.addColorStop(1, 'rgba(200,40,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
     const effectObjs = new Map();
@@ -1473,7 +1475,7 @@ export default function start({ cfg, E, N, smoke }) {
     function onTp(m) { if (!m || ![m.x, m.y, m.z].every(Number.isFinite)) return; me.x = m.x; me.y = m.y; me.z = m.z; me.vx = me.vy = me.vz = 0; me.walkTo = null; if (Number.isFinite(m.yaw)) { me.yaw = m.yaw; me.pitch = 0; } }   // a story scene puts this player somewhere
     function onSpawn(m) { kc = null; dmgFrom.clear(); dmgTo.clear(); me.x = m.x; me.y = m.y; me.z = m.z; me.yaw = m.yaw; me.pitch = 0; me.vx = me.vy = me.vz = 0; me.alive = true; me.hp = 100; me.flash = 0; me.spray = 0; me.scoped = 0; specTarget = null; me.respawned = true; me.drawn = null; }
     function onHurt(m) {
-      me.hp = m.hp; me.armor = m.armor; audio.play('hurt'); hud.bloodScreen(m.dmg, S.gore ?? 2); if (mob) mob.buzz(Math.min(60, 12 + (m.dmg | 0))); if (m.by) dmgFrom.set(m.by, (dmgFrom.get(m.by) || 0) + (m.dmg | 0));
+      me.hp = m.hp; me.armor = m.armor; audio.play('hurt'); if ((S.gore ?? 2) >= 0) hud.bloodScreen(m.dmg, S.gore ?? 2); if (mob) mob.buzz(Math.min(60, 12 + (m.dmg | 0))); if (m.by) dmgFrom.set(m.by, (dmgFrom.get(m.by) || 0) + (m.dmg | 0));
       const ang = m.from ? angDiff(me.yaw, Math.atan2(-(m.from[0] - me.x), -(m.from[1] - me.z))) : null;
       hud.hurt(ang != null ? -ang : null); me.punch += 0.03;
       if (m.hp <= 0) me.alive = false;
@@ -1897,7 +1899,7 @@ export default function start({ cfg, E, N, smoke }) {
               audio.at('ricochet', hp.x, hp.y, hp.z, cam, 34); audio.at('whizz', hp.x + R.x * 3, hp.y + R.y * 3, hp.z + R.z * 3, cam, 20);
               tracer([hp.x, hp.y, hp.z], [hp.x + R.x * 6, hp.y + R.y * 6, hp.z + R.z * 6], w.id);
             } }
-          for (const h of TH) { const p = st.players.get(h.id); if (p && parts) parts.emit(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, { n: 6, colors: ['#8a0a0a', '#c01a1a'], speed: 1.5, up: 0.4, size: 0.04, life: 0.5 }); }
+          for (const h of TH) { const p = st.players.get(h.id); if (p && parts) parts.emit(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, { n: 6, colors: noBlood() ? ['#cfc8bc', '#a8a296'] : ['#8a0a0a', '#c01a1a'], speed: 1.5, up: 0.4, size: 0.04, life: 0.5 }); }
         };
         if (flyT > 0.008) setTimeout(landFx, flyT * 1000); else landFx();
       }
@@ -1930,7 +1932,7 @@ export default function start({ cfg, E, N, smoke }) {
         const tr = traceShot(W, shotTargets(), myId, eye, d, W_BY_ID.knife, reach), t = tr.hits[0];
         if (t) { const p = st.players.get(t.id), dd = p ? Math.hypot(p.x - me.x, p.z - me.z) + Math.abs(a) : 9; if (dd < hd) { hd = dd; h = t; } } else if (tr.wallHits.length) { if (!wallAny && cfx) cfx.gouge(tr.wallHits[0], d, heavy ? 0 : me.knifeDir); wallAny = true; }
       }
-      if (h) { const p = st.players.get(h.id); if (p) { puff(p.x, p.y + 1.2, p.z); if (parts) parts.emit(p.x, p.y + 1.2, p.z, { n: 10, colors: ['#8a0d0d', '#5a0505'], speed: 2.2, up: 0.8, size: 0.035, life: 0.5 }); } }
+      if (h) { const p = st.players.get(h.id); if (p) { puff(p.x, p.y + 1.2, p.z); if (parts) parts.emit(p.x, p.y + 1.2, p.z, { n: 10, colors: noBlood() ? ['#cfc8bc', '#a8a296'] : ['#8a0d0d', '#5a0505'], speed: 2.2, up: 0.8, size: 0.035, life: 0.5 }); } }
       const wall = !h && wallAny;
       audio.play(SC && SC.melee ? (h ? 'wetslap' : 'doing') : shotSound('knife', (loadout[me.team] || {}).knife, !!h || wall), 0.7);
       toHost('shot', { w: 'knife', h: h ? [{ id: h.id, group: 'chest', pen: 1, heavy: !!heavy }] : [], o: [eye.x, eye.y, eye.z], e: null, wh: wall });
