@@ -3,7 +3,7 @@
 // rounds and the bomb, then sends 20 snapshots a second. Rendering is one merged mesh per material plus simple
 // box-built players, so it holds 60 fps on weak integrated graphics.
 import * as THREE from '../sdk/three.module.min.js';
-import { WEAPONS, W_BY_ID, G_BY_ID, MODES, PHYS, BOMB, U, slotOf, itemName, forTeam, RANKS, rankOf, RANKED_BOTS, PLACEMENTS, BOT_LEVELS, myRegion } from './data.js';
+import { WEAPONS, W_BY_ID, G_BY_ID, MODES, PHYS, BOMB, U, slotOf, itemName, forTeam, RANKS, rankOf, RANKED_BOTS, PLACEMENTS, BOT_LEVELS, myRegion, RADIO } from './data.js';
 import { buildWorld, LIGHT, pruneTx } from './world.js';
 import { WEATHER, applyWeather, Precip } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
@@ -62,7 +62,7 @@ function dressScene(sc, B, shadows, clouds = true, skySize = 2048) {
   return { sun, sky, dir: d };
 }
 const TOUCH_DEG = 0.15;   // phone look speed at sensitivity 1 (degrees per pixel of finger travel)
-const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
+const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, padDeadOut: 0.02, padSensX: 1, padSensY: 1, padCurve: 1.7, padTrigFire: 0.15, padTrigAim: 0.15, padVibe: 1, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
 const loadSet = () => { try { return Object.assign({}, DEF_SET, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) { return { ...DEF_SET }; } };
 const saveSet = (s) => { try { localStorage.setItem(SET_KEY, JSON.stringify(s)); } catch (e) { /* private mode */ } };
 // which sound a shot makes: a joke skin's own sound, else the gun's (knives: hit or miss)
@@ -1382,12 +1382,18 @@ export default function start({ cfg, E, N, smoke }) {
     };
     if (mob) addEventListener('devicemotion', onMotion);
     if (mob && story) document.querySelectorAll('.kc-t b').forEach((b) => { if (b.textContent === 'BUY') b.textContent = 'SKILL'; });   // nothing to buy in a mission: that button is the ability
-    // controllers (consoles, TVs, PCs with a pad): drive the match while playing, the menus otherwise
+    // controllers (consoles, TVs, PCs with a pad): drive the match while playing, the menus otherwise. Every controller
+    // number comes out of storage, so each is read through its range.
+    const padNum = (k, d, lo, hi) => { const v = +S[k]; return Number.isFinite(v) && S[k] !== null && S[k] !== '' ? Math.max(lo, Math.min(hi, v)) : d; };
+    // vibration (Settings: off / light / full), only for whoever is playing on the pad right now
+    function padBuzz(kind, amount) { try { const k = padNum('padVibe', 1, 0, 1); if (k > 0) pad.rumble(kind, amount, k); } catch (e) { /* before the controller exists */ } }
     const pad = gamepadControls(E.input, { onActive: () => audio.wake(), playing: () => started && !uiOpen && !ended && !hud.chatIn && !campHold && !loadMenu,
       // a full push of the stick turns 220 degrees a second at sensitivity 1, whatever the mouse sensitivity is (it was tied
       // to the mouse setting and came to about 37 degrees a second at the defaults: five seconds to turn round)
       sens: () => (S.touchSens || 1) * 220 / 1050 / Math.max(0.002, S.sens * 0.022),
-      layout: () => S.padLayout || 'default', invert: () => !!S.padInvert, dead: () => S.padDead || 0.16 });
+      layout: () => S.padLayout || 'default', invert: () => !!S.padInvert, dead: () => padNum('padDead', 0.16, 0.02, 0.5), deadOut: () => padNum('padDeadOut', 0.02, 0, 0.3),
+      sensX: () => padNum('padSensX', 1, 0.2, 4), sensY: () => padNum('padSensY', 1, 0.2, 4), curve: () => padNum('padCurve', 1.7, 1, 3), trigFire: () => padNum('padTrigFire', 0.15, 0.03, 0.95), trigAim: () => padNum('padTrigAim', 0.15, 0.03, 0.95),
+      onDisconnect: () => { if (started && !uiOpen && !ended && !smoke) openPause(); } });
     if (mob) { hud.el.classList.add('touch'); mob.setSens(S.touchSens || 1); }
     let mobShown = true;
     const kd = (c) => keys.has(c), kp = (c) => pressed.has(c);
@@ -1543,7 +1549,7 @@ export default function start({ cfg, E, N, smoke }) {
     function onHurt(m) {
       me.hp = m.hp; me.armor = m.armor; audio.play('hurt'); if ((S.gore ?? 2) >= 0) hud.bloodScreen(m.dmg, S.gore ?? 2); if (mob) mob.buzz(Math.min(60, 12 + (m.dmg | 0))); if (m.by) dmgFrom.set(m.by, (dmgFrom.get(m.by) || 0) + (m.dmg | 0));
       const ang = m.from ? angDiff(me.yaw, Math.atan2(-(m.from[0] - me.x), -(m.from[1] - me.z))) : null;
-      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130));
+      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130)); padBuzz('hit', (m.dmg | 0) / 60);
       // a round checks your stride: the harder the hit the more, a leg hit most (the view used to nod the same 2 degrees for a pistol or a sniper round, and you ran on untouched)
       if (!/^(molotov|incendiary|lava|fall)$/.test(String(m.w || '')) && m.dmg > 0) { const slow = Math.min(0.55, (m.dmg | 0) / 90 * (m.group === 'legs' ? 1.5 : 1)); me.vx *= 1 - slow; me.vz *= 1 - slow; }
       if (m.hp <= 0) me.alive = false;
@@ -1782,7 +1788,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (type === 'explode') {   // the bomb: a fireball you can see, and flash and shake that fall off with distance (everyone on the map used to get both)
         audio.at('explode', data.x, data.y, data.z, cam, 200);
         const d = Math.hypot(data.x - me.x, data.z - me.z), R = data.r || 12;
-        me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5)));
+        me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5))); if (d < R * 5) padBuzz('blast', 1 - d / (R * 5));
         for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, R, 14);
         for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < R * 1.6) soldierShove(rg2, bx || 0.01, bz, 2.4 * (1 - bd / (R * 1.6))); }
         if (me.alive && d < R * 1.6) blastPush(me, data, d, R * 1.6, W.los({ x: data.x, y: data.y + 0.5, z: data.z }, { x: me.x, y: me.y + 1, z: me.z }) ? 1.4 : 0.5);
@@ -1797,7 +1803,7 @@ export default function start({ cfg, E, N, smoke }) {
         const f = flying.get([...flying.keys()].find((k) => flying.get(k).n.owner === data.owner && flying.get(k).n.type === data.type)); if (f) { fx.remove(f.m); flying.delete(f.n.id); }
         audio.at(data.type === 'he' ? 'he' : data.type === 'flash' ? 'flash' : data.type === 'smoke' ? 'smoke' : data.type === 'decoy' ? 'bounce' : 'fire', data.x, data.y, data.z, cam, 120);
         if (data.type === 'he') { puff(data.x, data.y + 0.3, data.z, '#ffaa33'); if (cfx) cfx.he(data.x, data.y, data.z);
-          { const G = G_BY_ID.he, dm = Math.hypot(me.x - data.x, me.y + 1 - data.y, me.z - data.z); camShake = Math.max(camShake, 0.9 * Math.max(0, 1 - dm / 22) ** 2);   // the ground shakes less the further off it went (it was the same everywhere)
+          { const G = G_BY_ID.he, dm = Math.hypot(me.x - data.x, me.y + 1 - data.y, me.z - data.z); camShake = Math.max(camShake, 0.9 * Math.max(0, 1 - dm / 22) ** 2); if (dm < 22) padBuzz('blast', 1 - dm / 22);   // the ground shakes less the further off it went (it was the same everywhere)
             if (me.alive) { const seen = blastSeen(W, data, me); if (seen.dist < G.radius && seen.k > 0) { blastPush(me, data, seen.dist, G.radius, seen.k); me.punch += 0.1 * (1 - seen.dist / G.radius) * seen.k; } } }
           for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < 8 && Math.abs(q.y - data.y) < 4) soldierShove(rg2, bx || 0.01, bz, 1.9 * (1 - bd / 8)); }   // the blast wave: everyone standing within 8 m is rocked away from it
           // the blast moves what lies loose: bodies already down (their ragdoll wakes) and spent cases on the floor
@@ -1935,8 +1941,39 @@ export default function start({ cfg, E, N, smoke }) {
         buy: (it) => { toHost('buy', it); audio.play('buy'); }, close: closeBuy }));
     }
     function closeBuy() { hud.buyMenu(false); uiOpen = null; if (!smoke) lock(); }
+    // ---- the controller's quick menu (View / Back, tapped): what otherwise only has a key on a keyboard ----
+    // Chat (typed with the on-screen keyboard), the radio lines, emotes, drop, spray and fire mode, as plain buttons the
+    // focus ring walks. It is built with textContent only; a chat line goes to the host like one typed with Y.
+    let quickEl = null;
+    function openQuick() {
+      if (uiOpen || ended || quickEl) return; uiOpen = 'quick';
+      const wrap = document.createElement('div'), card = document.createElement('div'); wrap.className = 'cs cs-modal'; card.className = 'cs-card'; card.style.cssText = 'width:min(760px,92vw);max-height:86vh;overflow:auto';
+      wrap.appendChild(card); document.body.appendChild(wrap); offs.push(() => wrap.remove());
+      const close = (keep) => { wrap.remove(); quickEl = null; if (uiOpen === 'quick') { uiOpen = null; if (keep !== true) lock(); } };   // keep: another menu takes over, the pointer stays free
+      quickEl = { close };
+      const head = (t) => { const h = document.createElement('div'); h.className = 'cs-h'; h.textContent = t; card.appendChild(h); };
+      const row = () => { const r = document.createElement('div'); r.className = 'cs-row'; r.style.cssText = 'gap:8px;flex-wrap:wrap;margin-bottom:6px'; card.appendChild(r); return r; };
+      const btn = (r, label, fn, x, stay) => { const b = document.createElement('button'); b.className = 'cs-btn sm' + (x ? ' alt' : ''); b.textContent = label; if (x) b.setAttribute('data-x', ''); b.onclick = () => { if (!stay) close(); if (fn) fn(); }; r.appendChild(b); return b; };
+      const key = (code) => () => pressed.add(code);   // handled on the next step exactly like the key
+      const say = (team) => {
+        card.textContent = ''; head(team ? 'Say to team' : 'Say to all');
+        const i = document.createElement('input'); i.maxLength = 120; i.placeholder = 'Press A here to type'; i.style.cssText = 'width:100%;background:#0d1117;border:1px solid #2c3442;color:#fff;border-radius:6px;padding:10px;font-size:18px;margin-bottom:10px'; card.appendChild(i);
+        i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') send.click(); };
+        const r = row(), send = btn(r, 'Send', () => { const t = i.value.trim(); if (t) toHost('chat', { text: t, team }); }); btn(r, 'Back', main, false, true); btn(r, 'Cancel', null, true);
+      };
+      const main = () => {
+        card.textContent = ''; head('Quick menu');
+        let r = row(); btn(r, 'Resume', null, true); btn(r, 'Pause menu', openPause, false, true); btn(r, 'Say to all', () => say(false), false, true); btn(r, 'Say to team', () => say(true), false, true);
+        head('Radio (your team hears it)'); for (const k of ['v', 'x', 'c']) { r = row(); for (const line of RADIO[k]) btn(r, line, () => toHost('chat', { text: '📻 ' + line, team: true })); }
+        if (me.alive) {
+          head('Actions'); r = row(); if (mode !== 'story') btn(r, 'Drop weapon', key('KeyG')); btn(r, 'Spray', key('KeyN')); if ((curWeapon() || {}).burst) btn(r, 'Burst / automatic', key('KeyX'));
+          const em = profile.wheel().map((id) => EMOTE_BY_ID[id]).filter(Boolean); if (em.length) { head('Emotes'); r = row(); for (const e of em) btn(r, e.name, () => toHost('emote', e.id)); }
+        }
+      };
+      main();
+    }
     function openPause() {
-      if (ended) return; uiOpen = 'pause';
+      if (ended) return; if (quickEl) quickEl.close(true); uiOpen = 'pause';
       hud.pauseMenu(true, { info: `${MODES[mode].name} · ${MAPS[mapId].name}${session ? ' · code ' + session.code : ''}`, S, invite: session ? location.origin + location.pathname + '#' + session.code : '', code: session ? session.code : '',
         resume: () => { hud.pauseMenu(false); uiOpen = null; lock(); }, quit, setSens: (v) => { S.sens = v; saveSet(S); }, admin: !!profile.admin && !touchPlayer, setRecoilHelp: (on) => { S.recoilHelp = on ? 1 : 0; saveSet(S); }, clip: S.replay ? saveClip : null });
     }
@@ -2007,7 +2044,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (end && w.cat !== 'zeus') tracer([eye.x + Math.cos(me.yaw) * 0.15 * S.hand, eye.y - 0.1, eye.z - Math.sin(me.yaw) * 0.15 * S.hand], [end.x, end.y, end.z], w.id);
       if (cfx && w.cat !== 'zeus') { const fx3 = -Math.sin(me.yaw), fz3 = -Math.cos(me.yaw); cfx.muzzle(eye.x + fx3 * 0.7, eye.y - 0.1, eye.z + fz3 * 0.7, sup ? 0.25 : 1); if (end) cfx.tracer(eye, end);
         if (me.spray >= 4 && !sup) { const sx = eye.x + fx3 * 0.6 + Math.cos(me.yaw) * 0.12 * S.hand, sy = eye.y - 0.1, sz = eye.z + fz3 * 0.6 - Math.sin(me.yaw) * 0.12 * S.hand; setTimeout(() => cfx && cfx.barrelSmoke(sx, sy, sz), 160); } }
-      audio.play(sup ? supSound(w) : shotSound(w.id, it.skin, false), sup ? 0.45 : 0.8);
+      audio.play(sup ? supSound(w) : shotSound(w.id, it.skin, false), sup ? 0.45 : 0.8); padBuzz('fire', 1);
       if (parts && w.cat !== 'zeus') { const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw), fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw); parts.emit(eye.x + rx * 0.18 * S.hand + fx2 * 0.35, eye.y - 0.12, eye.z + rz * 0.18 * S.hand + fz2 * 0.35, { n: 1, colors: [w.pellets > 1 ? '#c8321e' : '#d4a640'], speed: 2.2, up: 0.9, size: w.cat === 'sniper' ? 0.05 : 0.035, life: 1.2, dir: { x: rx * S.hand, y: 0.3, z: rz * S.hand } }); }
       if (vm && vm.userData.flash) { vm.userData.flash.visible = true; vm.userData.flash.rotation.z = Math.random() * 6.3; vm.userData.flash.scale.setScalar(0.8 + Math.random() * 0.5); flashT = 0.04; }
       if (it.ammo === 0 && it.reserve > 0) setTimeout(() => { if (me.inv[me.cur] === it && it.ammo === 0) startReload(); }, 250);
@@ -2169,6 +2206,7 @@ export default function start({ cfg, E, N, smoke }) {
           if ((tt.has('use') || E.input.touch.buttons.has('use')) && me.inv[5] && me.cur !== 5 && !(st.bomb && st.bomb.s === 'planted') && W.siteAt(me.x, me.z)) switchTo(5);   // USE on a bomb site with the bomb in the pack: out it comes, keep holding to plant
           if (tt.has('nade')) switchTo(4);
           if (tt.has('menu')) openPause();
+          if (tt.has('quick')) openQuick();
           if (leaning && tt.has('leanL')) me.leanWant = me.leanWant === -1 ? 0 : -1;
           if (leaning && tt.has('leanR')) me.leanWant = me.leanWant === 1 ? 0 : 1;
           if (tt.has('alt') && adsOptic) me.adsToggle = !me.adsToggle;
@@ -2208,6 +2246,7 @@ export default function start({ cfg, E, N, smoke }) {
         for (const k of S.crouchKey === 'c' ? ['v', 'x'] : ['v', 'x', 'c']) if ((k === 'v' && session ? vTap : kp('Key' + k.toUpperCase())) && !(k === 'x' && me.alive && (curWeapon() || {}).burst) && !kd('ControlLeft')) { radioOpen = k; hud.radio(k, me.team, (t) => toHost('chat', { text: '📻 ' + t, team: true })); }
       } else if (uiOpen === 'pause' && pad.active && kp('Escape')) {   // a controller's B leaves the pause menu (a mouse player clicks Resume to lock the pointer again)
         hud.pauseMenu(false); uiOpen = null; lock();
+      } else if (uiOpen === 'quick') { if (kp('Escape') && quickEl) quickEl.close();
       } else if (uiOpen === 'buy') {
         if (kp('KeyB') || kp('Escape')) closeBuy();
         if (!canBuy()) closeBuy();

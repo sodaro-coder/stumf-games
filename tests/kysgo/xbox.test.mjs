@@ -96,3 +96,99 @@ export async function overrides() {
   check('Settings has a row for every one, with every choice on its list', GFX_UI.length === Object.keys(GFX_DEFAULTS).length && GFX_UI.every(([k, n, o]) => (Array.isArray(o) ? JSON.stringify(o.map((x) => x[0])) === JSON.stringify(GFX_LISTS[k]) : k in GFX_RANGES) && n) && /GFX_UI\.map\(/.test(ui) && /id="gfxReset"/.test(ui));
   check('the saved settings carry every key with its default (density 1, decals 30 s)', Object.entries(GFX_DEFAULTS).every(([k, v]) => new RegExp('\\b' + k + ': ' + String(v).replace('-', '\\-') + '[,} ]').test(game)) && /new GraphicsSettingsManager\(S\.quality, \{ overrides: S \}\)/.test(game));
 }
+
+// ---- controller ----------------------------------------------------------------------------------------------------
+// A page made of boxes (no browser here): enough of the DOM for gamepad.js to walk it with a pretend pad.
+class Box {
+  constructor(tag, x, y, w, h, attrs = {}) { this.tagName = tag.toUpperCase(); this.r = { left: x, top: y, width: w, height: h, right: x + w, bottom: y + h }; this.attrs = attrs; this.kids = []; this.parentElement = null; this.clicks = 0; this.type = attrs.type || ''; this.value = attrs.value ?? ''; this.min = attrs.min ?? ''; this.max = attrs.max ?? ''; this.step = attrs.step ?? ''; this.options = attrs.options || []; this.selectedIndex = 0; this.maxLength = -1; this.events = [];
+    const cl = new Set(attrs.class ? attrs.class.split(' ') : []); this.classList = { add: (c) => cl.add(c), remove: (c) => cl.delete(c), contains: (c) => cl.has(c), toggle: (c) => (cl.has(c) ? cl.delete(c) : cl.add(c)) }; this.style = {}; this._cl = cl; }
+  set className(v) { this._cl.clear(); for (const c of String(v).split(' ')) if (c) this._cl.add(c); } get className() { return [...this._cl].join(' '); }
+  add(...k) { for (const c of k) { c.parentElement = this; this.kids.push(c); } return this; }
+  all(out = []) { for (const k of this.kids) { out.push(k); k.all(out); } return out; }
+  is(sel) { const a = this.attrs, t = this.tagName; return (t === 'BUTTON' && !a.disabled) || 'data-tab' in a || 'data-x' in a || 'data-uid' in a || this.classList.contains('cs-tile') || t === 'INPUT' || t === 'SELECT'; }
+  querySelectorAll(sel) { if (sel === '.cs-modal') return this.all().filter((e) => e.classList.contains('cs-modal')); if (sel.startsWith('div, li')) return this.all().filter((e) => e.tagName === 'DIV'); if (sel === '[data-tab]') return this.all().filter((e) => 'data-tab' in e.attrs); if (/^[a-z]+$/.test(sel)) return this.all().filter((e) => e.tagName === sel.toUpperCase()); if (sel === '[data-x]') return this.all().filter((e) => 'data-x' in e.attrs); if (sel === '.cs-modal .cs-card') return []; if (sel === '.cs-modal [data-x]') return this.all().filter((e) => 'data-x' in e.attrs && e.closest('.cs-modal')); return this.all().filter((e) => e.is(sel)); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  closest(sel) { for (let e = this; e; e = e.parentElement) if (sel === '.cs-modal' ? e.classList.contains('cs-modal') : e.is(sel)) return e; return null; }
+  contains(e) { for (; e; e = e.parentElement) if (e === this) return true; return false; }
+  getBoundingClientRect() { return this.r; } hasAttribute(k) { return k in this.attrs; } setAttribute(k, v) { this.attrs[k] = v; } focus() { Box.active = this; } blur() { if (Box.active === this) Box.active = null; } scrollIntoView() {} click() { this.clicks++; if (this.onclick) this.onclick({ stopPropagation() {}, preventDefault() {} }); } dispatchEvent(e) { this.events.push(e.type); return true; } appendChild(c) { return this.add(c); } remove() { if (this.parentElement) this.parentElement.kids = this.parentElement.kids.filter((k) => k !== this); this.parentElement = null; }
+}
+
+export async function controller() {
+  const { readFileSync } = await import('node:fs'); const { frame, fakeClock, raf } = await import('./env.mjs');
+  const P = await import(new URL('../../kysgo/gamepad.js', import.meta.url));
+  console.log('controller: deadzones, response curve, triggers, vibration');
+  const len = (v) => Math.hypot(v[0], v[1]);
+  check('inside the centre deadzone the stick reads nothing; just past it movement starts from zero', len(P.stick(0.1, 0.1, 0.16)) === 0 && len(P.stick(0.161, 0, 0.16)) < 0.01 && len(P.stick(0.16, 0, 0.16)) === 0);
+  check('a full push reads 1, and with an edge deadzone a worn stick reaching 0.9 reads 1 too', near(len(P.stick(1, 0, 0.16)), 1) && near(len(P.stick(0.9, 0, 0.16, 0.1)), 1) && len(P.stick(0.9, 0, 0.16, 0)) < 0.9 && near(len(P.stick(0.7, 0.7, 0.16, 0.02)), 1));
+  check('direction is kept and nothing ever reads above 1 or as NaN', (() => { for (let a = 0; a < 6.3; a += 0.37) for (const m of [0, 0.05, 0.2, 0.5, 0.99, 1.2]) for (const [d, o] of [[0.16, 0], [0.05, 0.2], [0.35, 0.2], [0.5, 0.5]]) { const v = P.stick(Math.cos(a) * m, Math.sin(a) * m, d, o), l = len(v); if (!(l <= 1.0001) || Number.isNaN(l) || (l > 0 && Math.abs(Math.atan2(v[1], v[0]) - Math.atan2(Math.sin(a), Math.cos(a))) > 1e-6)) return false; } return true; })());
+  check('response curve: linear at 1, finer near the centre above it, the same top speed, diagonals as fast as straight pushes', near(len(P.lookCurve(0.5, 0, 1)), 0.5) && near(len(P.lookCurve(0.5, 0, 1.7)), Math.pow(0.5, 1.7)) && near(len(P.lookCurve(1, 0, 3)), 1) && near(len(P.lookCurve(Math.SQRT1_2, Math.SQRT1_2, 1.7)), 1) && len(P.lookCurve(0, 0, 1.7)) === 0 && P.lookCurve(-0.5, 0, 2)[0] < 0);
+  check('a trigger counts from its setting and does not flutter at the edge', !P.trigger(0.14, false, 0.15) && P.trigger(0.16, false, 0.15) && P.trigger(0.11, true, 0.15) && !P.trigger(0.08, true, 0.15) && !P.trigger(0.5, false, 0.6) && P.trigger(1, false, 0.9) && !P.trigger(0, true, 0.05));
+  const rf = P.rumbleOf('fire', 1, 1), rh = P.rumbleOf('hit', 0.2, 1), rb = P.rumbleOf('blast', 1, 0.5);
+  check('vibration: a shot is a short light tick, a blast long and strong, the setting scales it, off is nothing', rf.duration < 60 && rf.strongMagnitude === 0 && rf.weakMagnitude > 0 && rh.strongMagnitude > 0 && rh.strongMagnitude < P.rumbleOf('hit', 1, 1).strongMagnitude && near(rb.strongMagnitude, 0.5) && rb.duration > 250 && P.rumbleOf('blast', 1, 0) === null && P.rumbleOf('nope', 1, 1) === null);
+  const map = P.padMap('default'), bj = P.padMap('bumper'), sp = P.padMap('southpaw');
+  check('the button map names triggers and bumpers for every layout', map.length === 18 && map.find((r) => r[0] === 'RT')[1] === 'Fire' && map.find((r) => r[0] === 'LT')[1] === 'Aim (hold)' && map.find((r) => r[0] === 'LB')[1] === 'Grenade' && /Use/.test(map.find((r) => r[0] === 'RB')[1]) && bj.find((r) => r[0] === 'LB')[1] === 'Jump' && bj.find((r) => r[0] === 'A')[1] === 'Grenade' && sp[0][0] === 'Right stick' && sp[0][1] === 'Move' && Object.keys(P.PAD_LAYOUTS).every((k) => P.padMap(k).every((r) => r[1] !== '-')));
+
+  console.log('controller: a walk through a page and a match with a pretend pad (no browser)');
+  const page = new Box('body', 0, 0, 1280, 720), nav = new Box('div', 0, 0, 76, 720), grid = new Box('div', 76, 0, 1204, 720);
+  const tabs = ['home', 'play', 'shop', 'settings'].map((n, i) => { const t = new Box('button', 8, 20 + i * 70, 60, 56, { 'data-tab': n, class: i === 0 ? 'on' : '' }); t.onclick = () => { tabs.forEach((x) => x.classList.remove('on')); t.classList.add('on'); }; return t; });
+  nav.add(...tabs);
+  const cells = []; for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) { const k = r * 3 + c, x = 100 + c * 390, y = 30 + r * 160; let e;
+    if (k === 4) e = new Box('select', x, y, 360, 60, { options: [1, 2, 3] }); else if (k === 5) e = new Box('input', x, y, 360, 60, { type: 'range', min: 0, max: 1, step: 0.25, value: 0.5 }); else if (k === 7) e = new Box('input', x, y, 360, 60, { type: 'text' }); else if (k === 8) e = new Box('button', x, y, 360, 60, { disabled: true }); else e = new Box(k % 2 ? 'button' : 'div', x, y, 360, 120, k % 2 ? {} : { class: 'cs-tile' });
+    cells.push(e); grid.add(e); }
+  page.add(nav, grid);
+  const pad = { buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0], vibrationActuator: { n: 0, last: null, playEffect(t, o) { this.n++; this.last = { t, ...o }; return Promise.resolve('complete'); } } };
+  const press = (i, v = 1) => { pad.buttons[i] = { pressed: v > 0.1, value: v }; }, release = (i) => { pad.buttons[i] = { pressed: false, value: 0 }; };
+  const keep = { document: globalThis.document, gp: navigator.getGamepads, gcs: globalThis.getComputedStyle, KE: globalThis.KeyboardEvent };
+  const head = new Box('head', 0, 0, 0, 0), fakeDoc = { body: page, head, documentElement: new Box('html', 0, 0, 1280, 720), createElement: (t) => new Box(t, 0, 0, 100, 40), querySelectorAll: (s) => page.querySelectorAll(s), querySelector: (s) => page.querySelector(s), contains: (e) => page.contains(e), addEventListener() {}, hasFocus: () => true, get activeElement() { return Box.active; }, scrollingElement: null };
+  const input = { touch: { move: { x: 0, y: 0 }, look: { dx: 0, dy: 0 }, buttons: new Set(), tapped: new Set(), active: false } };
+  let playing = false, ctl = null; const opt = { playing: () => playing, dead: () => 0.16, deadOut: () => 0.02, sens: () => 1, sensX: () => 2, sensY: () => 0.5, curve: () => 1, trigFire: () => 0.5, trigAim: () => 0.3 };
+  const tick = (n = 1) => { for (let i = 0; i < n; i++) frame(16); }, tap = (i) => { press(i); tick(); release(i); tick(); };
+  try {
+    globalThis.document = fakeDoc; navigator.getGamepads = () => [pad]; globalThis.getComputedStyle = (e) => ({ visibility: 'visible', cursor: e.attrs && e.attrs.pointer ? 'pointer' : 'auto' }); globalThis.KeyboardEvent = class { constructor(t, o) { this.type = t; Object.assign(this, o); } };
+    fakeClock(true); raf.cbs.length = 0;
+    ctl = P.gamepadControls(input, opt); tick(2);
+    tap(13);
+    const ring = () => page.all().find((e) => e.classList.contains('kc-pad-focus'));
+    check('the first press puts the focus ring on something', !!ring() && ctl.active, ring() && ring().tagName);
+    // every stop on the page can be reached from every other with the d-pad alone (breadth-first over real presses)
+    const stops = [...tabs, ...cells.filter((e) => !e.attrs.disabled)], DIRS = [12, 13, 14, 15], seen = new Set([ring()]), queue = [[ring(), []]]; let guard = 0;
+    const goto = (path) => { ctl.nav.set(path.start); for (const d of path.keys) tap(d); };
+    while (queue.length && guard++ < 400) { const [el, keys] = queue.shift(); for (const d of DIRS) { ctl.nav.set(el); tap(d); const to = ring(); if (to && !seen.has(to)) { seen.add(to); queue.push([to, [...keys, d]]); } } }
+    check('every button, tile, list, slider and text box is reachable with the d-pad; the disabled one is never a stop', stops.every((e) => seen.has(e)) && !seen.has(cells[8]) && seen.size === stops.length, `${seen.size} of ${stops.length}`);
+    ctl.nav.set(cells[0]); tap(15); check('right goes to the box beside, down to the one below', ring() === cells[1] && (tap(13), ring() === cells[4]), ring() && String(cells.indexOf(ring())));
+    ctl.nav.set(cells[1]); tap(0); check('A clicks what the ring is on', cells[1].clicks === 1);
+    ctl.nav.set(cells[4]); tap(0); tap(0); tap(2); check('on a list A steps forward and X back', cells[4].selectedIndex === 1 && cells[4].events.includes('change'));
+    ctl.nav.set(cells[5]); tap(15); tap(15); tap(14); check('on a slider left and right move it by its step', +cells[5].value === 0.75, cells[5].value);
+    Box.active = cells[1]; ctl.nav.set(cells[7]); check('a text box gets the ring but not the browser focus (no second keyboard)', Box.active !== cells[7] && ring() === cells[7]);
+    tap(0); const osk = page.all().find((e) => e.classList.contains('kc-osk'));
+    check('A on a text box opens the on-screen keyboard, in front of everything', !!osk && ctl.osk && osk.contains(ring()));
+    tap(0); tap(9); check('typing a key and pressing Start puts the text in the box with the usual events', cells[7].value === '1' && cells[7].events.includes('input') && !ctl.osk, cells[7].value);
+    tap(5); check('RB moves to the next tab, LB back', tabs[1].classList.contains('on') && (tap(4), tabs[0].classList.contains('on')));
+    const modal = new Box('div', 200, 100, 800, 500, { class: 'cs-modal' }), ok = new Box('button', 300, 300, 200, 60), x = new Box('button', 600, 300, 200, 60, { 'data-x': '' }); let closed = 0; x.onclick = () => { closed++; modal.remove(); }; modal.add(ok, x); page.add(modal);
+    tick(40); check('when a window opens the ring moves into it and stays there', modal.contains(ring()) && (tap(14), tap(12), tap(12), modal.contains(ring())));
+    tap(1); check('B closes it', closed === 1); tick(40); check('and the ring comes back to the page', !!ring() && page.contains(ring()));
+    // in a match
+    playing = true; tick(); pad.axes = [1, 0, 0.5, 0]; input.touch.look.dx = 0; tick();
+    check('in a match the left stick moves and the right stick looks, with the across and up/down speeds applied', near(input.touch.move.x, 1) && input.touch.active && near(input.touch.look.dx, P.stick(0.5, 0, 0.16, 0.02)[0] * 1050 * 0.016 * 2, 0.01), String(input.touch.look.dx));
+    pad.axes = [0, 0, 0, 1]; input.touch.look.dx = input.touch.look.dy = 0; tick(); check('up/down has its own speed', near(input.touch.look.dy, 1050 * 0.016 * 0.8 * 0.5, 0.01), String(input.touch.look.dy)); pad.axes = [0, 0, 0, 0];
+    press(7, 0.4); tick(); const half = input.touch.buttons.has('fire'); press(7, 0.6); tick();
+    check('the right trigger fires only past its setting (0.5 here)', !half && input.touch.buttons.has('fire') && (release(7), tick(), !input.touch.buttons.has('fire')));
+    input.touch.tapped.clear(); press(6, 0.35); tick(); const aimOn = input.touch.tapped.has('alt'); input.touch.tapped.clear(); tick(); const quiet = !input.touch.tapped.has('alt'); release(6); tick();
+    check('the left trigger aims while held: one toggle on the pull, one on letting go', aimOn && quiet && input.touch.tapped.has('alt'));
+    input.touch.tapped.clear(); press(8); tick(3); const sb = input.touch.buttons.has('score'); release(8); tick();
+    check('View tapped: the scoreboard while it is down, then the quick menu', sb && input.touch.tapped.has('quick') && !input.touch.buttons.has('score'));
+    input.touch.tapped.clear(); press(8); tick(30); release(8); tick(); check('View held: the scoreboard only', !input.touch.tapped.has('quick'));
+    const a = pad.vibrationActuator; a.n = 0;
+    check('vibration plays on the pad\'s actuator', ctl.canRumble && ctl.rumble('blast', 1, 1) && a.n === 1 && a.last.t === 'dual-rumble' && a.last.strongMagnitude === 1 && a.last.duration > 0);
+    check('a shot does not cut off a blast still playing, and automatic fire is rate-limited', !ctl.rumble('fire', 1, 1) && a.n === 1 && (tick(30), ctl.rumble('fire', 1, 1)) && !ctl.rumble('fire', 1, 1) && a.n === 2);
+    tick(10); check('switched off it stays silent', !ctl.rumble('hit', 1, 0) && a.n === 2);
+    delete pad.vibrationActuator; check('a pad without an actuator is left alone (nothing thrown)', !ctl.canRumble && ctl.rumble('blast', 1, 1) === false);
+    pad.vibrationActuator = { playEffect() { throw new Error('unsupported'); } }; tick(30); check('an actuator that refuses the effect is survived', ctl.rumble('blast', 1, 1) === false);
+  } catch (e) { check('the controller walk ran to the end', false, String(e && e.stack || e).slice(0, 260)); }
+  finally { fakeClock(false); raf.cbs.length = 0; globalThis.document = keep.document; navigator.getGamepads = keep.gp; globalThis.getComputedStyle = keep.gcs; globalThis.KeyboardEvent = keep.KE; }
+  const g = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8'), ui = readFileSync(new URL('../../kysgo/ui.js', import.meta.url), 'utf8'), gp = readFileSync(new URL('../../kysgo/gamepad.js', import.meta.url), 'utf8');
+  check('the match feeds every controller setting through its range and vibrates on fire, hits and blasts', ['padDead', 'padDeadOut', 'padSensX', 'padSensY', 'padCurve', 'padTrigFire', 'padTrigAim'].every((k) => new RegExp("padNum\\('" + k + "', [\\d.]+, [\\d.]+, [\\d.]+\\)").test(g)) && /padBuzz\('fire', 1\)/.test(g) && /padBuzz\('hit'/.test(g) && (g.match(/padBuzz\('blast'/g) || []).length === 2 && /padNum\('padVibe', 1, 0, 1\); if \(k > 0\) pad\.rumble/.test(g));
+  check('Settings has a row for each, the vibration switch and the button map', ['padDead', 'padDeadOut', 'padSensX', 'padSensY', 'padCurve', 'padTrigFire', 'padTrigAim'].every((k) => ui.includes("sl('" + k + "'")) && /data-k="padVibe"/.test(ui) && /id="padMapBox"/.test(ui) && ['padDeadOut: 0.02', 'padSensX: 1', 'padSensY: 1', 'padCurve: 1.7', 'padTrigFire: 0.15', 'padTrigAim: 0.15', 'padVibe: 1'].every((k) => g.includes(k)));
+  check('the quick menu covers chat, radio, emotes, drop and spray, and is built without markup from players', /if \(tt\.has\('quick'\)\) openQuick\(\);/.test(g) && (() => { const q = g.slice(g.indexOf('function openQuick()'), g.indexOf('function openPause()')); return !/innerHTML/.test(q) && /toHost\('chat', \{ text: t, team \}\)/.test(q) && /RADIO\[k\]/.test(q) && /toHost\('emote', e\.id\)/.test(q) && /key\('KeyG'\)/.test(q) && /key\('KeyN'\)/.test(q); })());
+  check('vibration is only asked of an actuator that exists; pad-as-keyboard presses are swallowed; a pad that drops out pauses', /typeof a\.playEffect !== 'function'\) return false/.test(gp) && /e\.keyCode >= 195 && e\.keyCode <= 218/.test(gp) && /onDisconnect: \(\) => \{ if \(started && !uiOpen && !ended && !smoke\) openPause\(\); \}/.test(g));
+}

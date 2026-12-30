@@ -12,7 +12,7 @@ import { WEATHER } from './weather.js';
 import { CHAPTERS, MISSIONS, CHARACTERS, SQUAD, STORY_DIFF } from './story.js';
 import { thumb, stage, viewer, caseShot } from './thumbs.js';
 import { cardInto, cardImage, gradeBadge } from './cards.js';
-import { PAD_LAYOUTS } from './gamepad.js';
+import { PAD_LAYOUTS, padMap } from './gamepad.js';
 import { GFX_UI, GFX_RANGES, GFX_DEFAULTS, isCustomGfx } from './graphics.js';
 import { MapEditor, registerCustom, localMaps, deleteLocal, cleanDef } from './mapedit.js';
 import * as WAL from './wallet.js';
@@ -1274,7 +1274,12 @@ export class Menu {
       <div class="cs-h">Controller & touch</div><div class="cs-grid">
         <label class="cs-card"><div class="cs-small cs-mut">Controller layout</div><select data-k="padLayout">${Object.entries(PAD_LAYOUTS).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select><div class="cs-small cs-mut" id="padHelp" style="margin-top:4px">${esc((PAD_LAYOUTS[S.padLayout] || PAD_LAYOUTS.default).help)}</div></label>
         <label class="cs-card"><div class="cs-small cs-mut">Controller look up / down</div><select data-k="padInvert"><option value="0">Normal</option><option value="1">Inverted</option></select></label>
-        ${sl('padDead', 'Stick deadzone', 0.05, 0.35, 0.01)}
+        ${sl('padDead', 'Stick deadzone (centre)', 0.05, 0.35, 0.01)}${sl('padDeadOut', 'Stick deadzone (edge: full push from here)', 0, 0.2, 0.01)}
+        ${sl('padSensX', 'Controller look speed: across', 0.3, 3, 0.05)}${sl('padSensY', 'Controller look speed: up / down', 0.3, 3, 0.05)}
+        ${sl('padCurve', 'Controller response curve (1 linear · higher: finer aim near the centre)', 1, 3, 0.1)}
+        ${sl('padTrigFire', 'Right trigger: fires from this pull', 0.05, 0.9, 0.05)}${sl('padTrigAim', 'Left trigger: aims from this pull', 0.05, 0.9, 0.05)}
+        <label class="cs-card"><div class="cs-small cs-mut">Controller vibration (fire, hits, blasts; pads that support it)</div><select data-k="padVibe"><option value="1">Full</option><option value="0.5">Light</option><option value="0">Off</option></select></label>
+        <div class="cs-card" style="grid-column:1/-1"><div class="cs-small cs-mut">What each button does in this layout. In menus: stick or d-pad moves, A picks, B goes back, LB / RB change tab, right stick scrolls, X steps a list back.</div><div id="padMapBox" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 18px;margin-top:8px">${padMapHtml(S.padLayout)}</div></div>
         <label class="cs-card"><div class="cs-small cs-mut">Gyro aiming (phones: turn the phone to aim)</div><select data-k="gyro"><option value="0">Off</option><option value="1">Always</option><option value="2">Only while aiming</option></select></label>
         ${sl('gyroSens', 'Gyro speed', 0.3, 3, 0.05)}
         <label class="cs-card"><div class="cs-small cs-mut">Gyro direction</div><select data-k="gyroInv"><option value="0">Normal</option><option value="1">Inverted</option></select></label>
@@ -1284,7 +1289,7 @@ export class Menu {
         <label class="cs-card"><div class="cs-small cs-mut">Gore</div><select data-k="gore"><option value="2">Max: heads and limbs come off, bodies blow apart, blood everywhere</option><option value="1">Heavy: lots of blood, explosions gib</option><option value="0">Low: a little blood</option><option value="-1">Reduced violence: no blood or gore at all</option></select></label></div>
       <div class="cs-h">Keys</div><div class="cs-card cs-small cs-mut">WASD move · F9 save clip · Shift sprint · Ctrl (or C) crouch · Z prone · Space jump · Mouse1 fire · Mouse2 scope / aim down sights (hold) · Q / E lean while aiming · R reload · E use / plant / defuse / pick up · G drop · B buy menu · 1-5 weapons · Q last weapon · Tab scoreboard · Y chat · U team chat · V X C radio · T emotes · F inspect · Esc menu</div><div class="cs-h">Credits</div><div class="cs-card cs-small" id="credBox" style="white-space:pre-wrap;max-height:240px;overflow:auto;user-select:text">Loading the list of artists...</div>`;
     B.querySelectorAll('[data-k]').forEach((e) => { if (e.tagName === 'SELECT') e.value = String(S[e.dataset.k]); e.oninput = e.onchange = () => { const k = e.dataset.k; S[k] = e.type === 'color' || k === 'crouchKey' || k === 'voicePack' || k === 'xStyle' || k === 'padLayout' ? e.value : +e.value; const v = $('#v_' + k, B); if (v) v.textContent = S[k]; this.h.saveSettings(S); drawXh($('#xPrev', B), S, 0); const xc = $('#xCode', B); if (xc) xc.value = xhCode(S);
-      if (k === 'padLayout') { const ph = $('#padHelp', B); if (ph) ph.textContent = (PAD_LAYOUTS[S.padLayout] || PAD_LAYOUTS.default).help; }
+      if (k === 'padLayout') { const ph = $('#padHelp', B); if (ph) ph.textContent = (PAD_LAYOUTS[S.padLayout] || PAD_LAYOUTS.default).help; const pm = $('#padMapBox', B); if (pm) pm.innerHTML = padMapHtml(S.padLayout); }
       if (k in GFX_DEFAULTS) gfxNote();
       if (k === 'gyro' && S.gyro && typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().then((r) => { if (r !== 'granted') this.h.toast('Motion access was blocked: allow it in Safari settings to use gyro aiming'); }).catch(() => {}); }; });
     const gfxNote = () => { const n = $('#gfxNote', B); if (n) n.textContent = isCustomGfx(S) ? '· Custom' : '· as the profile'; }; gfxNote();
@@ -1300,6 +1305,8 @@ export class Menu {
   }
 }
 
+// Settings > Controller: the layout's buttons, triggers and bumpers first (gamepad.js padMap)
+const padMapHtml = (id) => padMap(id).map(([b, a]) => `<div class="cs-small"><b style="color:var(--o)">${esc(b)}</b> · ${esc(a)}</div>`).join('');
 const XH_KEYS = ['xSize', 'xGap', 'xThick', 'xOutline', 'xColor', 'xDyn', 'xDot', 'xStyle'];
 export const xhCode = (S) => 'KYSXH-' + btoa(JSON.stringify(XH_KEYS.map((k) => S[k] ?? null))).replace(/=+$/, '');
 // a pasted code is someone else's text: every value is checked to be the kind its setting takes (sizes are numbers in a
