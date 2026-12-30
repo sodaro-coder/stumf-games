@@ -32,7 +32,7 @@ import { createCombatFx } from './fx2.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
-import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook } from './chars.js';
+import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
@@ -999,6 +999,16 @@ export default function start({ cfg, E, N, smoke }) {
         if (cfx.heart && Math.random() < ((W2.dmg || 0) >= 100 || dist < 4 ? 1 : 0.4)) cfx.heart(c.x + dir.x * 0.25, c.y, c.z + dir.z * 0.25, dir, 1.1);   // max gore: the chest blown open throws the heart out with the rest
       }
     }
+    // the look a player wears: a story character or story person, the boss, or the agent they picked for their team
+    function lookFor(info, team, useS) {
+      const role = info.look && STORY_LOOKS[info.look] ? 'look:' + info.look : info.boss === 'ballin' || info.boss === true ? 'boss' : info.char && CHARACTERS[info.char] ? info.char : '';
+      const agentId = (info.agent || {})[team] || (team === 'T' ? 'a_t_default' : 'a_ct_default'), a = AGENT_BY_ID[agentId] || AGENT_BY_ID[team === 'T' ? 'a_t_default' : 'a_ct_default'];
+      const cl = role && CHARACTERS[role] && CHARACTERS[role].look;
+      const real = cl && useS && P.hqModels && !civLook(cl) && !suitLook(cl) ? { ...cl, real: true, head: cl.skin || cl.head, hat: cl.realHat || cl.hat } : cl;   // a squad character that is neither a person nor a mascot suit: the realistic body on Medium and up
+      return role.startsWith('look:') ? STORY_LOOKS[info.look] : role === 'boss' ? BOSS_LOOK : role ? real : a.look;
+    }
+    // your own arms in first person wear what you wear (they were the team's sleeve and glove whatever your costume)
+    const armsOf = (id, team) => armColours(lookFor(st.roster.get(id) || {}, team, charsReady()), team);
     function rigFor(id) {
       const r0 = rigs.get(id), info = st.roster.get(id) || {}, team = info.team || 'T';
       const agentId = (info.agent || {})[team] || (team === 'T' ? 'a_t_default' : 'a_ct_default');
@@ -1008,9 +1018,7 @@ export default function start({ cfg, E, N, smoke }) {
       const key = agentId + team + (useS ? 'S' + soldierModelsV() + (P.hqModels ? 'h' : '') : '') + role + rs;   // rebuilt once the real soldier model arrives
       if (r0 && r0.key === key) return r0;
       if (r0) dropRig(r0);
-      const a = AGENT_BY_ID[agentId] || AGENT_BY_ID[team === 'T' ? 'a_t_default' : 'a_ct_default'];
-      const cl = role && CHARACTERS[role] && CHARACTERS[role].look, real = cl && useS && P.hqModels && !civLook(cl) && !suitLook(cl) ? { ...cl, real: true, head: cl.skin || cl.head, hat: cl.realHat || cl.hat } : cl;   // (a look that is already a person or a mascot suit is the same on every tier)   // squad characters on the realistic body (Medium and up)
-      const look = role.startsWith('look:') ? STORY_LOOKS[info.look] : role === 'boss' ? BOSS_LOOK : role ? real : a.look;
+      const look = lookFor(info, team, useS);
       const r = useS ? makeSoldier(look, team, P.hqModels) : makePlayer(look, team);
       if (rs !== 1) r.g.scale.setScalar(rs);
       markCaster(r.g);   // drawn into the dynamic player-shadow map (Medium and up)
@@ -1027,7 +1035,7 @@ export default function start({ cfg, E, N, smoke }) {
 
     // ---- first-person view model ----
     let lastMelee = false;
-    const vmKeyOf = (it, wid, team, knife, att) => `${wid}|${SC && SC.melee ? 'saber' : ''}|${it && it.skin ? it.skin.uid : ''}|${team}|${knife ? knife.uid : ''}|${att ? (att.optic || '') + (att.muzzle || '') : ''}`;
+    const vmKeyOf = (it, wid, team, knife, att) => `${wid}|${SC && SC.melee ? 'saber' : ''}|${it && it.skin ? it.skin.uid : ''}|${team}|${knife ? knife.uid : ''}|${att ? (att.optic || '') + (att.muzzle || '') : ''}|${armsOf(myId, team).join('')}`;
     const vmPre = new Map();   // first-person guns built ahead of their first draw (warmLoadout)
     let vmOld = null, vmOldKind = 'rifle';   // the weapon being put away while the next comes up
     let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false; const vmProbe = [1, 1, 1], armsBy = new Map();
@@ -1043,7 +1051,7 @@ export default function start({ cfg, E, N, smoke }) {
       // the weapon in your hands goes away (holster) before the next one comes up: it stays in view for the first part
       // of the new weapon's draw time (no extra time: the draw is as long as it always was)
       if (vm && wid && me.alive && vm.visible && vm.userData.cls && !vm.userData.flop) { vmOld = vm; vmOldKind = vmKind; } else if (vm) vmScene.remove(vm);
-      const sleeve = team === 'T' ? '#5e5440' : '#33445c', glove = team === 'T' ? '#2c2824' : '#1e2126';
+      const [sleeve, glove, bareArm] = armsOf(myId, team);
       if (!wid) { vm = null; return; }
       if (wid === 'knife' && SC && SC.melee) vm = makeKnife('k_dildo', null, sleeve, glove);   // all anyone was allowed to keep
       else if (wid === 'knife') { const ki = knife ? itemInfo({ ...knife }) : null; vm = makeKnife(ki ? ki.weapon : null, knife && ki && !/:Vanilla$/.test(knife.def) ? skinTexture(knife, ki) : null, sleeve, glove); }   // Vanilla keeps the knife's own colours
@@ -1061,7 +1069,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (vmArms) vmArms.root.visible = false;
       vmArms = null;
       if (P.hqModels && S.hand >= 0 && !joke && armsReady()) {
-        vmArms = armsBy.get(sleeve) || makeArms(sleeve); if (vmArms) { armsBy.set(sleeve, vmArms); if (!vmArms.root.parent) vmScene.add(vmArms.root); hideBuiltArms(vm, true); }
+        vmArms = armsBy.get(sleeve + !!bareArm) || makeArms(sleeve, !!bareArm); if (vmArms) { armsBy.set(sleeve + !!bareArm, vmArms); if (!vmArms.root.parent) vmScene.add(vmArms.root); hideBuiltArms(vm, true); }
       }
       me.deploy = wid === 'knife' ? 0.25 : G_BY_ID[wid] ? 0.35 : (W_BY_ID[wid] || {}).cat === 'pistol' ? 0.35 : (W_BY_ID[wid] || {}).cat === 'sniper' ? 0.7 : 0.5; me.scoped = 0; audio.play('deploy');   // quick draws: fast-paced, R6-like
       me.deployD = me.deploy; vm.userData.cls = vmClass(W_BY_ID[wid] || (wid === 'knife' ? { cat: 'knife' } : null), vm.userData);
@@ -1491,7 +1499,7 @@ export default function start({ cfg, E, N, smoke }) {
       // and the first-person gun itself is built once its file is in, its shaders compiled off screen, so the first draw
       // is the real gun at once
       clearTimeout(warmLoadout.t); warmLoadout.t = setTimeout(() => {
-        const team = me.team, lo = loadout[team] || {}, knife = mode === 'story' ? null : lo.knife, sleeve = team === 'T' ? '#5e5440' : '#33445c', glove = team === 'T' ? '#2c2824' : '#1e2126';
+        const team = me.team, lo = loadout[team] || {}, knife = mode === 'story' ? null : lo.knife, [sleeve, glove] = armsOf(myId, team);
         for (const s2 of [1, 2]) {
           const it = me.inv[s2]; if (!it || !it.wid || !W_BY_ID[it.wid] || (SC && SC.melee) || (it.skin && /:Finger Gun$/.test(it.skin.def))) continue;
           const att = myAtt(it.wid), key = vmKeyOf(it, it.wid, team, knife, att); if (key === vmKey || vmPre.has(key)) continue;
@@ -1664,10 +1672,9 @@ export default function start({ cfg, E, N, smoke }) {
     // aim smoothed the way a person's view moves, flashes and kick when they fire
     let svm = null, svmKey = '', specYaw = 0, specPitch = 0, specKick = 0, specFlashT = 0, specBob = 0, specId = null, svmArms = null, svmKind = 'rifle'; const specArmsBy = new Map();
     function specViewModel(p) {
-      const wid = p.wid || 'knife', key = p.id + '|' + wid + '|' + p.team;
+      const [sleeve, glove, bareArm] = armsOf(p.id, p.team), wid = p.wid || 'knife', key = p.id + '|' + wid + '|' + p.team + '|' + sleeve + glove;
       if (key === svmKey) return; svmKey = key;
       if (svm) vmScene.remove(svm);
-      const sleeve = p.team === 'T' ? '#5e5440' : '#33445c', glove = p.team === 'T' ? '#2c2824' : '#1e2126';
       if (wid === 'knife') svm = makeKnife(null, null, sleeve, glove);
       else if (G_BY_ID[wid]) { svm = makeGrenade(wid, sleeve, glove, true); svm.scale.setScalar(1.25); }
       else if (wid === 'c4') { svm = makeBomb(sleeve, glove, true); svm.scale.setScalar(0.9); }
@@ -1678,7 +1685,7 @@ export default function start({ cfg, E, N, smoke }) {
       // the spectated player's hands are the same real rigged arms as your own (their own pair: yours stay posed on your gun)
       svmKind = wid === 'knife' ? 'knife' : G_BY_ID[wid] || wid === 'c4' ? 'ball' : small ? 'pistol' : svm.userData.pump ? 'shotgun' : 'rifle';
       if (svmArms) svmArms.root.visible = false; svmArms = null;
-      if (P.hqModels && armsReady()) { svmArms = specArmsBy.get(sleeve) || makeArms(sleeve); if (svmArms) { specArmsBy.set(sleeve, svmArms); if (!svmArms.root.parent) vmScene.add(svmArms.root); hideBuiltArms(svm, true); } }
+      if (P.hqModels && armsReady()) { svmArms = specArmsBy.get(sleeve + !!bareArm) || makeArms(sleeve, !!bareArm); if (svmArms) { specArmsBy.set(sleeve + !!bareArm, svmArms); if (!svmArms.root.parent) vmScene.add(svmArms.root); hideBuiltArms(svm, true); } }
     }
     function onEvent({ type, data }) {
       if (type === 'round') {

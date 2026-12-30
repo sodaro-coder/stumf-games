@@ -67,13 +67,21 @@ export default async function () {
   // mascot suits and patterns
   const WL = ST.CHARACTERS.wiener.look, wiener = make(WL, 'CT'), wu = body(wiener).material.userData.human, BALA = 4, SKIN = 9;
   check('Sergeant Wiener is a man in a hotdog suit on every tier', C.suitLook(WL) && !C.civLook(WL));
-  check('his hood is the hotdog, his face is his own skin', wu.cols.human_bala === WL.head && wu.cols.human_skin === WL.skin && wu.pMat[BALA].w === 64 && wu.pMat[SKIN].w === 4 + 128, wu.pMat[BALA].w + ' ' + wu.pMat[SKIN].w);
+  check('his hood is the hotdog, his face is his own skin', wu.cols.human_bala === WL.head && wu.cols.human_skin === WL.skin && wu.pMat[BALA].w === 64 && wu.pMat[SKIN].w === 4 + 128 + 256, wu.pMat[BALA].w + ' ' + wu.pMat[SKIN].w);
   check('the mustard is on his chest, and his moustache shows', wu.pat === 3 && wu.pMat[0].w >= 32 && (() => { let n = 0; wiener.g.traverse((o) => { if (o.isSkinnedMesh && !o.geometry.attributes.part && o.visible) n++; }); return n >= 2; })());
   check('a suit has no plate carrier, no trouser pockets and no flannel check', partBox(body(wiener), VEST).n === 0 && partBox(body(wiener), PANTS, 62, 78).x < partBox(gb, PANTS, 62, 78).x - 0.5 && wu.pMat[0].w % 2 === 0);
   check('his bun sits on the hood', (() => { const h = hatOf(wiener); return !!h && h.parent.position.y > 0.08; })());
   check('the mime has hoops, the cone has reflective bands', body(make(S.AGENT_BY_ID.a_ct_mime.look, 'CT')).material.userData.human.pat === 1 && body(make(S.AGENT_BY_ID.a_ct_cone.look, 'CT')).material.userData.human.pat === 2);
   check('the mime wears white gloves over a white face', body(make(S.AGENT_BY_ID.a_ct_mime.look, 'CT')).material.userData.human.cols.human_glove === '#f4f4f4');
   check('a standard agent has no pattern, hood or drawn garment', (() => { const u = body(make(S.AGENT_BY_ID.a_t_ops.look)).material.userData.human; return u.pat === 0 && u.drawn.length === 0 && u.pMat.every((v) => v.w < 8); })());
+  // sleeves, and your own arms in first person
+  const SK = (id) => body(make(S.AGENT_BY_ID[id].look)).material.userData.human.pMat[SKIN].w;
+  check('a cardigan has sleeves to the wrist; trunks, rags and a gown leave the arms bare', SK('a_t_grandma') === 4 + 128 && SK('a_t_speedo') === 4 && SK('a_t_florida') === 4 && cu.pMat[SKIN].w === 4 && SK('a_t_ops') === 4);
+  const AC = (L, t) => C.armColours(L, t).join(' ');
+  check('first-person arms: the standard agents keep the team sleeve and glove', AC(S.AGENT_BY_ID.a_t_default.look, 'T') === '#5e5440 #2c2824' && AC(S.AGENT_BY_ID.a_ct_swat.look, 'CT') === '#33445c #1e2126' && AC(null, 'T') === '#5e5440 #2c2824');
+  check('first-person arms: Ur Grandma sees her pink sleeve and her own hand', AC(S.AGENT_BY_ID.a_t_grandma.look, 'T') === '#e48ab4 #e8c4a8 false');
+  check('first-person arms: Speedo Steve sees a bare arm', AC(S.AGENT_BY_ID.a_t_speedo.look, 'T') === '#e8b48e #e8b48e true');
+  check('first-person arms: the banana sees yellow fleece, the mime white gloves, Igor his gloves', AC(S.AGENT_BY_ID.a_t_banana.look, 'T') === '#f2d33c #f2d33c' && C.armColours(S.AGENT_BY_ID.a_ct_mime.look, 'CT')[1] === '#f4f4f4' && C.armColours(ST.CHARACTERS.igor.look, 'CT')[1] === '#2a2622');
   // story extras with no hat are bare-headed people, not soldiers in balaclavas
   const doc = make(ST.STORY_LOOKS.doctor), zom = make(ST.STORY_LOOKS.zombie_c);
   check('the doctor, the man in the suit, the zombies and the reaper are bare-headed', ['doctor', 'suit', 'zombie_a', 'zombie_b', 'zombie_c', 'reaper'].every((k) => C.civLook(ST.STORY_LOOKS[k])) && partBox(body(doc), VEST).n === 0 && doc.headCol === ST.STORY_LOOKS.doctor.head);

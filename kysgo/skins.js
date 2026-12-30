@@ -57,7 +57,7 @@ export const AGENTS = [
   { id: 'a_t_lava', name: 'Hot Lava Larry', team: 'T', tier: 6, look: { body: '#2a1a14', legs: '#1c120e', head: '#b48264', hat: 'shemagh', hatColor: '#3a2418', glow: '#ff6a1a', glowT: 'web' } },
   // more fashion disasters
   { id: 'a_t_log', name: 'Tung Tung Tung Sahur', team: 'T', tier: 6, look: { model: 'log', body: '#8a5a34', legs: '#6a4426', head: '#8a5a34', hat: 'none' } },   // an original wooden-log brainrot guy with a bat
-  { id: 'a_t_florida', name: 'Florida Man', team: 'T', tier: 3, look: { body: '#e8e2d0', legs: '#3a5a8a', head: '#e0a080', hat: 'mullet', hatColor: '#8a5a2a', face: { hair: 'none', beard: 'goatee', beardColor: '#8a5a2a', browColor: '#7a4e24' } } },
+  { id: 'a_t_florida', name: 'Florida Man', team: 'T', tier: 3, look: { body: '#e8e2d0', legs: '#3a5a8a', head: '#e0a080', hat: 'mullet', hatColor: '#8a5a2a', short: true, face: { hair: 'none', beard: 'goatee', beardColor: '#8a5a2a', browColor: '#7a4e24' } } },
   { id: 'a_t_gamer', name: 'Neon Soda Gamer', team: 'T', tier: 2, look: { body: '#3a8a2a', legs: '#1a1a1a', head: '#f0d0b0', hat: 'headset', hatColor: '#111', shoes: '#e8e8e8', face: { hair: 'short', hairColor: '#2a1c14', beard: 'none' } } },
   { id: 'a_ct_chef', name: 'Angry Chef', team: 'CT', tier: 3, look: { body: '#f4f4f0', legs: '#222', head: '#e8b898', hat: 'toque', hatColor: '#ffffff', face: { hair: 'buzz', hairColor: '#1e1410', beard: 'mustache', beardColor: '#1e1410' } } },
   { id: 'a_ct_karen', name: 'Manager Karen', team: 'CT', tier: 4, look: { body: '#c8a0c8', legs: '#4a4a5a', head: '#f0c8a8', hat: 'bob', hatColor: '#e8d080', face: { hair: 'none', beard: 'none', browColor: '#a8904a' } } },

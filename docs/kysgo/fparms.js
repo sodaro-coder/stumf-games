@@ -60,13 +60,18 @@ export const HOLD = {
 export const SIGN = { R: -1, L: -1 };   // measured: which way the knuckle line runs for a given palm, per hand
 const FING = ['Finger_1', 'Finger_2', 'Finger_3', 'Finger_4', 'Finger_5'];   // thumb, index, middle, ring, little (from the bind pose: 1 sits by the wrist)
 
-export function makeArms(sleeve = '#5e5440') {
+const skinMats = new Map();
+function skinMat(col) {   // a bare forearm: smooth skin, no weave
+  if (!skinMats.has(col)) skinMats.set(col, new THREE.MeshStandardMaterial({ color: new THREE.Color(col), metalness: 0, roughness: 0.55, envMapIntensity: 0.3, side: THREE.DoubleSide }));
+  return skinMats.get(col);
+}
+export function makeArms(sleeve = '#5e5440', bare = false) {
   if (!READY) return null;
   const root = cloneRig(READY.scene), B = {};
   root.traverse((o) => {
     if (o.isBone) B[o.name.replace(/_\d+$/, '').replace(/_end$/, '_end')] = o;
     if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.renderOrder = 1;
-      if (/arm/i.test(o.material.name || '') && !/hand/i.test(o.material.name || '')) o.material = sleeveMat(sleeve); else { o.material = o.material.clone(); o.material.envMapIntensity = 0.45; } }
+      if (/arm/i.test(o.material.name || '') && !/hand/i.test(o.material.name || '')) o.material = bare ? skinMat(sleeve) : sleeveMat(sleeve); else { o.material = o.material.clone(); o.material.envMapIntensity = 0.45; } }
   });
   root.updateMatrixWorld(true);
   const side = (s) => {

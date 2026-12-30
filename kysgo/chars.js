@@ -166,6 +166,16 @@ export const civLook = (L) => !!L && !L.plain && !L.glow && !L.model && !L.bikin
 // A mascot suit (the hotdog, the banana, the pigeon, the hazmat suit: one colour head to toe, or googly eyes, or mustard):
 // a person in a fleece suit with its hood up and their face showing through it, the mascot's head pieces on top.
 export const suitLook = (L) => !!L && !L.plain && !L.glow && !L.model && !L.bikini && !L.speedo && (!!L.eyes || !!L.mustard || L.body === L.head);
+// ordinary clothes have sleeves to the wrist (the body's shirt stops above the elbow); a gown, rags (short: true) and bare skin don't
+export const longSleeves = (L) => civLook(L) && !bareSkin(L) && !L.gown && !L.short;
+// what a player sees of their own arms in first person: the sleeve and the hand of the look they wear
+export function armColours(L, team) {
+  const def = team === 'T' ? ['#5e5440', '#2c2824'] : ['#33445c', '#1e2126'];
+  if (!L) return def;
+  if (suitLook(L)) return [L.body, L.body];
+  if (civLook(L)) { const sk = L.head || '#c89a74', long = longSleeves(L); return [long ? L.body : sk, L.gloves || sk, !long]; }   // third: the forearm is bare skin, not cloth
+  return def;
+}
 export const isHuman = (L) => !!L && (!!L.real || civLook(L) || suitLook(L) || !L.glow && !L.model && !L.speedo && !L.bikini && !L.stripes && !L.mustard && !L.belly && !L.eyes && L.body !== L.head && HUMAN_HATS.has(L.hat));   // real: a story character on the realistic body (bare head, its own clothes)
 const CLOTH = { human_shirt: 'linen', human_pants: 'twill', human_vest: 'cordura', human_belt: 'cordura', human_bala: 'knit', human_glove: 'leather', human_boot: 'leather', human_shemagh: 'linen', human_helmet: 'cordura' };
 const HEADGEAR = { human_helmet: (L) => L.hat === 'helmet', human_shemagh: (L) => L.hat === 'shemagh', human_visor: (L) => !!L.visor };
@@ -411,7 +421,7 @@ function clothArray() {
 function humanBodyMat(L, team, hq) {
   const nude = bareSkin(L), civ = civLook(L), suit = suitLook(L), gown = civ && !!L.gown, cols = humanColors(L, team), plaidShirt = team !== 'CT' && !civ && !suit;
   const pat = !civ && !suit ? 0 : L.mustard ? 3 : L.stripes ? (L.hat === 'cone' ? 2 : 1) : 0, patCol = new THREE.Color(pat === 3 ? '#f2b80c' : pat === 2 ? '#eaf0e6' : '#0d0d0d');   // drawn on the shirt: a mime's stripes, hi-vis bands, a mustard squiggle
-  const key = 'hb|' + HPARTS.map((p) => cols[p]).join(',') + '|' + hq + '|' + plaidShirt + '|' + (nude ? L.speedo : gown ? 'gown' + (L.legs || L.body) : civ ? 'civ' + (L.gloves || '') : suit ? 'suit' : '') + '|' + pat;
+  const key = 'hb|' + HPARTS.map((p) => cols[p]).join(',') + '|' + hq + '|' + plaidShirt + '|' + (nude ? L.speedo : gown ? 'gown' + (L.legs || L.body) : civ ? 'civ' + (L.gloves || '') + (longSleeves(L) ? 'L' : 'S') : suit ? 'suit' : '') + '|' + pat;
   // bare skin: a civilian's hands (unless they wear gloves); everything but the trunks on a trunks look; the legs under a gown
   const SKINNED = nude ? ['human_shirt', 'human_pants', 'human_glove', 'human_belt'] : gown ? ['human_glove', 'human_pants'] : civ && !L.gloves ? ['human_glove'] : [];
   const DRAWN = nude ? ['human_pants', 'human_shirt', 'human_belt'] : gown ? ['human_pants'] : [];   // 8: a garment drawn on bare skin between two heights (the trunks overlap three parts at the waist)
@@ -423,7 +433,7 @@ function humanBodyMat(L, team, hq) {
     const rough = p === 'human_eye' || p === 'human_iris' ? 0.12 : p === 'human_visor' ? 0.15 : p === 'human_skin' || bare ? 0.5 : p === 'human_boot' ? 0.6 : 0.95;
     const cloth = CLOTH[p] && hq && !bare ? CLOTH_IDX[suit && p !== 'human_boot' ? 'knit' : CLOTH[p]] : -1;   // a mascot suit is fleece all over
     const flags = ((p === 'human_shirt' && plaidShirt) || p === 'human_shemagh' ? 1 : 0) + (p === 'human_boot' ? 2 : 0) + (p === 'human_skin' || bare ? 4 : 0) + (DRAWN.includes(p) ? 8 : 0) + (gown && (p === 'human_shirt' || p === 'human_pants' || p === 'human_belt') ? 16 : 0)   // 16: the gown's small print
-      + (pat && p === 'human_shirt' ? 32 : 0) + (suit && p === 'human_bala' ? 64 : 0) + (suit && p === 'human_skin' ? 128 : 0);   // 32: the shirt's pattern; 64: a hood with the face showing; 128: skin only on the face
+      + (pat && p === 'human_shirt' ? 32 : 0) + (suit && p === 'human_bala' ? 64 : 0) + ((suit || longSleeves(L)) && p === 'human_skin' ? 128 : 0) + (suit && p === 'human_skin' ? 256 : 0);   // 32: the shirt's pattern; 64: a hood with the face showing; 128: sleeves to the wrist; 256: the neck covered too
     return new THREE.Vector4(rough, p === 'human_visor' ? 0.4 : 0, cloth, flags);
   });
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
@@ -450,14 +460,15 @@ vec3 hbBump(vec3 sp, vec3 sn, vec2 dH) { vec3 sx = normalize(dFdx(sp)), sy = nor
 		float seam = max(smoothstep(1.2, 0.0, abs(vRestP.z - cut - 1.0)), smoothstep(1.0, 0.0, abs(vRestP.z - trunkCut.z + 2.1)) * 0.8);   // the stitched hem and the elastic waistband
 		hCol = mix(hCol, trunkCol * (1.0 - seam * 0.22), tr); hSkin *= 1.0 - tr; hBase = mix(hBase, 0.78, tr); hGar = tr;
 	}
-	if (mod(floor(hFlags / 32.0), 2.0) > 0.5) {   // the shirt's pattern, in the rest pose (the arms lie along x)
+	float hSleeve = 0.0;
+	if ((mod(floor(hFlags / 128.0), 2.0) > 0.5 && abs(vRestP.x) > 13.0) || (hFlags > 255.5 && vRestP.z < 153.0)) { hCol = pCol[0]; hSkin = 0.0; hBase = pMat[0].x; hCloth = pMat[0].z; hSleeve = 1.0; }   // the forearms (and a suit's neck) are part of the skin mesh: covered by the shirt's cloth
+	if (mod(floor(hFlags / 32.0), 2.0) > 0.5 || (hSleeve > 0.5 && shirtPat.w > 0.5)) {   // the shirt's pattern, in the rest pose (the arms lie along x)
 		float pz = vRestP.z, on = 0.0;
 		if (shirtPat.w < 1.5) on = step(fract((abs(vRestP.x) > 22.0 ? abs(vRestP.x) : pz) / 8.0), 0.5);                              // a mime's hoops, round the sleeves too
 		else if (shirtPat.w < 2.5) on = step(112.0, pz) * step(pz, 119.0) + step(128.0, pz) * step(pz, 135.0);                      // two reflective bands
 		else on = step(2.0, vRestP.y) * step(110.0, pz) * step(pz, 152.0) * smoothstep(2.3, 1.7, abs(vRestP.x - sin(pz * 0.5) * 6.0));   // a squiggle of mustard down the front
 		hCol = mix(hCol, shirtPat.rgb, on); if (shirtPat.w > 1.5 && shirtPat.w < 2.5) hBase = mix(hBase, 0.35, on);
 	}
-	if (hFlags > 127.5 && (vRestP.z < 153.0 || abs(vRestP.x) > 13.0)) { hCol = pCol[0]; hSkin = 0.0; hBase = 0.95; hCloth = 3.0; }   // a mascot suit's sleeves reach the wrist (the forearms are part of the skin mesh)
 	if (mod(floor(hFlags / 64.0), 2.0) > 0.5) {   // a mascot hood: the wearer's face shows through an oval opening with a stitched rim (forehead 181, eyes 174, chin 156)
 		vec2 f = vec2(vRestP.x / 7.7, (vRestP.z - 168.3) / 12.4); float d = dot(f, f), open = smoothstep(1.05, 0.95, d) * step(0.1, normalize(vRestN).y);
 		hCol = mix(hCol * (1.0 - 0.3 * smoothstep(0.35, 0.0, abs(d - 1.2)) * step(0.1, normalize(vRestN).y)), pCol[9], open); hSkin = open; hBase = mix(hBase, 0.5, open); hCloth = mix(hCloth, -1.0, open);
