@@ -1057,7 +1057,7 @@ const geoCache = new Map();
 export function makeGun(id, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = true, att = null, more = null) {   // more.full: no hands, but the full-detail model file (the inspect viewer, where the gun fills the screen)
   const w = W_BY_ID[id] || { cat: 'pistol' }, recipe = RECIPE[id] || RECIPE[w.cat === 'pistol' ? 'p250' : w.cat === 'smg' ? 'mp7' : w.cat === 'sniper' ? 'ssg08' : w.cat === 'heavy' ? 'nova' : 'm4a4'];
   const opt = att && att.optic && att.optic !== 'iron' && !w.zoom ? att.optic : null, mz = att && att.muzzle && att.muzzle !== 'standard' && !w.silenced ? att.muzzle : null;
-  const ckey = `${id}|${opt || ''}|${mz || ''}|${tex ? 1 : 0}`;
+  const ckey = `${id}|${opt || ''}|${mz || ''}|${tex ? 1 : 0}|${HQ ? 1 : 0}`;   // (per quality: a tier change in the settings used to keep the other tier's geometry)
   let cg = geoCache.get(ckey);
   if (!cg) {
     const buckets = {}, G = (k, g) => { if (g) (buckets[k] = buckets[k] || []).push([g, null]); };
@@ -1165,6 +1165,7 @@ const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: { cut: [{ part: 'mag', mesh: '^pa
   aks: { names: { mag: 'magazine_0$' } }, mp5: { cut: [{ part: 'mag', mesh: 'Reciever', box: [0.59, 0.76, 0.28, 1.01] }] }, deagle: { hideMat: '^Bullet$', names: { mag: '^(Magazine|MagazineBase|BaseInside)_low' } }, shotgun_m4: {},
   shotgun_870: { cut: [{ part: 'pump', box: [0.62, 0.84, 0.2, 0.46] }] }, sniper: {}, g_bizon: { cut: [{ part: 'mag', box: [0.54, 0.94, 0.32, 0.68] }] }, g_p90: { cut: [{ part: 'mag', box: [0.47, 0.76, -0.01, 0.06] }] },
   g_r8: { cut: [{ part: 'cyl', box: [0.39, 0.6, 0.33, 0.55] }] } };   // (and per-model nudges in metres after the automatic fit)
+export const realFit = (mid) => REAL_FIT[mid] || null;   // (tests check its patterns against the files)
 const cutCache = new Map(), mergeCache = new Map();
 export const realStats = new Map();   // per model file: what was cut out and merged (tests and the harness read it)
 const subGeo = (geo, tris) => { const g = new THREE.BufferGeometry(), ix = geo.index, out = new (geo.attributes.position.count > 65535 ? Uint32Array : Uint16Array)(tris.length * 3);

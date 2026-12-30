@@ -99,3 +99,39 @@ export async function effects() {
   check('one shot leaves the barrel cool; a 30-round burst leaves it smoking half a second after', one < 0.3 && hot > 0.3 && smoking >= 2, `heat ${one.toFixed(2)} -> ${hot.toFixed(2)}, ${smoking} wisps`);
   fx.dispose(); check('dispose takes it out of the scene', scene.children.length === 0);
 }
+
+export async function models() {
+  console.log('weapons: every one builds, in the hands and in the world, at both qualities');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url)), { readFileSync, existsSync } = await import('node:fs');
+  const M = await import(new URL('models.js', K));
+  const tris = (g) => { let t = 0, n = 0; g.traverse((o) => { if (o.isMesh && !M.isBuiltArm(o) && o.parent !== g.userData.flash) { n++; t += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } }); return [n, Math.round(t)]; };
+  const err = [], miss = [], T = {};
+  for (const q of [1, 0]) { M.setModelQuality(q);
+    for (const w of D.WEAPONS) for (const hands of [true, false]) { let g = null;
+      try { g = M.makeGun(w.id, null, '#3c4e66', '#2a2a2a', hands); } catch (e) { err.push(`${w.id} q${q} ${hands ? 'fp' : 'tp'}: ${String(e.message).slice(0, 60)}`); continue; }
+      const ud = g.userData, [n, t] = tris(g); T[`${w.id}|${q}|${hands ? 1 : 0}`] = [n, t];
+      if (!(ud.grip && ud.flash && ud.len > 0.05 && t > 40 && n >= 1 && (!hands || (ud.leftArm && ud.leftHand)))) miss.push(`${w.id} q${q} ${hands ? 'fp' : 'tp'}`);
+      if (hands && w.reload && !w.shellReload && w.id !== 'r8' && w.id !== 'bizon' && !(ud.magGroup && ud.magPos))   // (the Bizon's drum comes from its model file: seen in the picture rig) miss.push(w.id + ' no magazine to reload');
+      try { M.fireFlash(ud.flash, w, false); if (!(ud.flash.visible && ud.flash.scale.x > 0.2 && ud.flash.scale.x < 2.2)) miss.push(w.id + ' flash'); M.fireFlash(ud.flash, w, true); if (ud.flash.scale.x > 0.65) miss.push(w.id + ' suppressed flash'); } catch (e) { err.push(w.id + ' flash: ' + e.message); } } }
+  M.setModelQuality(1);
+  check('all 36 weapon ids build a first-person and a third-person gun on High and on Low without an error', err.length === 0 && Object.keys(T).length === 36 * 4, err.slice(0, 3).join(' | ') + ' ' + Object.keys(T).length);
+  check('each has a grip, a muzzle flash, a length, hands when held, a magazine when it takes one; flashes vary and a suppressor shrinks them', miss.length === 0, miss.slice(0, 5).join(', '));
+  const seen = new Set(); for (let i = 0; i < 40; i++) { const g = M.makeGun('ak47', null, '#333', '#222', false); M.fireFlash(g.userData.flash, D.W_BY_ID.ak47, false); seen.add(g.userData.flash.userData.tex.offset.x + ',' + g.userData.flash.userData.tex.offset.y); }
+  check('the flash picks among four shapes', seen.size === 4, [...seen].join(' '));
+  const sg = (q) => T[`sg553|${q}|0`];
+  check('the 553: seven draw calls on both tiers, more detail on High, the light build on Low', sg(1)[0] === 7 && sg(0)[0] === 7 && sg(1)[1] > 7000 && sg(1)[1] < 12000 && sg(0)[1] < 3000, `high ${sg(1)[1]} triangles, low ${sg(0)[1]}`);
+  { const tex = new THREE.Texture(); const g = M.makeGun('sg553', tex, '#333', '#222', false), painted = []; g.traverse((o) => { if (o.isMesh && o.material.map === tex) painted.push(o); });
+    check('a finish covers the 553\'s receiver, handguard, grip and stock in one material', painted.length >= 2 && new Set(painted.map((o) => o.material)).size === 1, painted.length + ' meshes'); }
+  // a mesh that is several shells is found as its pieces (how a magazine is cut out of a one-mesh model)
+  { const a = new THREE.BoxGeometry(1, 1, 1), b = new THREE.BoxGeometry(1, 1, 1).translate(3, 0, 0), g = new THREE.BufferGeometry(), pa = a.attributes.position.array, pb = b.attributes.position.array, pos = new Float32Array(pa.length + pb.length); pos.set(pa); pos.set(pb, pa.length);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex([...a.index.array, ...Array.from(b.index.array, (i) => i + pa.length / 3)]); const pcs = M.meshPieces(g);
+    check('two boxes in one mesh come apart as two pieces of 12 triangles', pcs.length === 2 && pcs[0].length === 12 && pcs[1].length === 12, pcs.map((p) => p.length).join(' + ')); }
+  // the model files the guns are fitted from: both tiers on disk, and every part pattern the game uses names something in its file
+  const man = JSON.parse(readFileSync(new URL('models/manifest.json', K), 'utf8')), names = (file) => { const b = readFileSync(new URL(file, K)), n = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + n).toString('utf8')); return [...(j.nodes || []), ...(j.meshes || [])].map((x) => x.name || ''); };
+  const gone = [], unmatched = [];
+  for (const [wid, mid] of Object.entries(M.REAL_GUN)) { const e = man[mid]; if (!e || !existsSync(new URL(e.files.hi, K)) || !existsSync(new URL(e.files.lo, K))) { gone.push(wid); continue; }
+    const F = M.realFit(mid); if (!F) continue; const nm = names(e.files.hi);
+    for (const re of [...Object.values(F.names || {}), ...(F.cut || []).map((c) => c.mesh).filter(Boolean), ...Object.keys(F.parts || {})]) if (!nm.some((x) => new RegExp(re, 'i').test(x) || new RegExp(re, 'i').test(x.replace(/[\s]/g, '_')))) unmatched.push(mid + ' ' + re); }
+  check('34 guns have a real model on disk at both tiers (the 553 is built in code)', gone.length === 0 && Object.keys(M.REAL_GUN).length === 34 && !M.REAL_GUN.sg553, gone.join(' ') + ' ' + Object.keys(M.REAL_GUN).length);
+  check('every part the game looks for by name is in its model file', unmatched.length === 0, unmatched.join(' | '));
+}
