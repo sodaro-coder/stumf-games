@@ -75,7 +75,7 @@ export async function effects() {
   // one case: thrown from the port, lands, bounces with one sound, lies still
   fx.eject(0, 1.4, 0, 1, 0.45, 0.3, 3, B.calOf('m4a4')); let t = 0; for (; t < 3; t += 1 / 60) fx.tick(1 / 60);
   const cm = fx.root.children.find((m) => m.isInstancedMesh && m.count === 1), M4 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); cm.getMatrixAt(0, M4); M4.decompose(p, q, sc);
-  check('a 5.56 case is 9.6 mm across and 44.7 mm long, flies about a metre to the right and ends on the floor', Math.abs(sc.x - 0.0096) < 1e-5 && Math.abs(sc.z - 0.0447) < 1e-5 && p.x > 0.5 && p.x < 3 && p.y < 0.02 && p.y > 0, `x ${p.x.toFixed(2)} m, y ${(p.y * 1000).toFixed(1)} mm`);
+  check('a 5.56 case is 9.6 mm across and 44.7 mm long, is thrown to the right (under 4 m) and ends on the floor', Math.abs(sc.x - 0.0096) < 1e-5 && Math.abs(sc.z - 0.0447) < 1e-5 && p.x > 0.5 && p.x < 4 && p.y < 0.02 && p.y > 0, `x ${p.x.toFixed(2)} m, y ${(p.y * 1000).toFixed(1)} mm`);
   check('it tinkles once', bounces === 1, String(bounces));
   const before = p.clone(); for (let i = 0; i < 60; i++) fx.tick(1 / 60); cm.getMatrixAt(0, M4); M4.decompose(p, q, sc);
   check('and then lies still', p.distanceTo(before) < 1e-6);

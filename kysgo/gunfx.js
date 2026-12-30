@@ -95,7 +95,7 @@ export function createGunFx({ scene, ground = () => 0, top = null, onBounce = nu
         if (top && top(S[o], S[o + 2]) > S[o + 1] + 0.02) { S[o] = x0; S[o + 2] = z0; S[o + 3] *= -0.3; S[o + 5] *= -0.3; if (S[o + 11] < 1 && onBounce) onBounce(x0, S[o + 1], z0, P.hull, true); }   // a wall: it drops off it
         const g = ground(S[o], S[o + 2], S[o + 1] + 0.3), r = S[o + 12] * 0.5 + 0.001;
         if (S[o + 1] < g + r) { S[o + 1] = g + r;
-          if (S[o + 4] < -0.6) { S[o + 4] *= -0.35; S[o + 3] *= 0.5; S[o + 5] *= 0.5; S[o + 9] *= 0.5; S[o + 11]++; if (S[o + 11] === 1 && onBounce) onBounce(S[o], S[o + 1], S[o + 2], P.hull, false); }
+          if (S[o + 4] < -0.6) { S[o + 4] *= -0.35; S[o + 3] *= 0.35; S[o + 5] *= 0.35; S[o + 9] *= 0.5; S[o + 11]++; if (S[o + 11] === 1 && onBounce) onBounce(S[o], S[o + 1], S[o + 2], P.hull, false); }
           else { S[o + 11] = 3; S[o + 6] = Math.PI / 2; S[o + 7] = Math.random() * 6; S[o + 8] = 0; } }   // at rest, lying on its side
         put(P, i); }
       if (!live && P.n) { P.n = 0; P.head = 0; P.mesh.count = 0; }   // all swept up: nothing to draw
