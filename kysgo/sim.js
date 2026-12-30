@@ -409,7 +409,7 @@ export class Match {
       const fire = n.type === 'molotov' || n.type === 'incendiary', soft = n.type === 'smoke' || n.type === 'decoy', down = n.rest || n.roll || n.bounced;
       if (fire ? n.hit || n.age >= 8 : soft ? (down && (n.age >= G.fuse || (n.rest && n.age > 0.8))) || n.age >= G.fuse + 2.5 : n.age >= G.fuse) { this.nades.splice(i, 1); this.detonate(n); }
     }
-    if (this.destruct.list.length) this.brk(this.destruct.touch(this.players.values()));   // a body through a pane
+    if (this.destruct.panes.length) this.brk(this.destruct.touch(this.players));   // a body through a pane
     for (let i = this.effects.length - 1; i >= 0; i--) { const e = this.effects[i]; e.t -= dt; if (e.t <= 0) { this.effects.splice(i, 1); this.send('fx', this.effects); this.onLocal('fx', this.effects); } }
     this.checkWin();
   }

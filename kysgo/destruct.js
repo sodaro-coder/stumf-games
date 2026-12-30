@@ -40,7 +40,7 @@ export function listBreakables(W) {
 }
 
 export class Destruct {
-  constructor(W) { this.W = W; this.list = listBreakables(W); this.hp = new Float32Array(this.list.length); this.state = new Uint8Array(this.list.length); this.out = []; this.reset(); }
+  constructor(W) { this.W = W; this.list = listBreakables(W); this.hp = new Float32Array(this.list.length); this.state = new Uint8Array(this.list.length); this.out = []; this.panes = this.list.filter((b) => b.kind === 'glass'); this.reset(); }
   // everything whole again (a new round); cover stands in the grid again
   reset() { for (const b of this.list) { this.hp[b.i] = BREAKS[b.kind].hp; this.state[b.i] = 0; this._solid(b, true); } }
   _solid(b, on) { if (!b.cells) return; const h = this.W.h; for (let k = 0; k < b.cells.length; k++) h[b.cells[k]] = on ? b.tops[k] : b.base; }
@@ -85,13 +85,14 @@ export class Destruct {
     }
     return this.out;
   }
-  // HOST. A body through a pane takes it out (the pane never blocked anyone: it is not in the collision grid)
+  // HOST. A body through a pane takes it out (the pane never blocked anyone: it is not in the collision grid).
+  // players: the match's Map (or any list) of players
   touch(players) {
-    this.out.length = 0;
-    for (const b of this.list) { if (b.kind !== 'glass' || this.state[b.i] > 1) continue; const s = Math.sin(b.rot), c = Math.cos(b.rot);
-      for (const p of players) { if (!p.alive) continue; const ox = p.x - b.x, oz = p.z - b.z; if (Math.abs(ox) + Math.abs(oz) > b.w + 1) continue;
-        const lz = ox * s + oz * c, lx = ox * c - oz * s;
-        if (Math.abs(lz) < 0.3 && Math.abs(lx) < b.w / 2 + 0.15 && p.y < b.y + b.h / 2 && p.y + 1.7 > b.y - b.h / 2) { this._hurt(b, 999, p.x, Math.max(b.y - b.h / 2, Math.min(b.y + b.h / 2, p.y + 1)), p.z, lz > 0 ? -s : s, lz > 0 ? -c : c); break; } } }
+    this.out.length = 0; if (!this.panes.length) return this.out;
+    for (const p of (players.values ? players.values() : players)) { if (!p.alive) continue;
+      for (const b of this.panes) { if (this.state[b.i] > 1) continue; const ox = p.x - b.x, oz = p.z - b.z; if (Math.abs(ox) + Math.abs(oz) > b.w + 1) continue;
+        const s = Math.sin(b.rot), c = Math.cos(b.rot), lz = ox * s + oz * c, lx = ox * c - oz * s;
+        if (Math.abs(lz) < 0.3 && Math.abs(lx) < b.w / 2 + 0.15 && p.y < b.y + b.h / 2 && p.y + 1.7 > b.y - b.h / 2) this._hurt(b, 999, p.x, Math.max(b.y - b.h / 2, Math.min(b.y + b.h / 2, p.y + 1)), p.z, lz > 0 ? -s : s, lz > 0 ? -c : c); } }
     return this.out;
   }
   // EVERYONE. Take an event: the state, and for cover the collision. Returns the thing when something changed

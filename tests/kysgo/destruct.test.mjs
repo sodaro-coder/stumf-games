@@ -107,6 +107,9 @@ export default async function () {
     const H3 = host('mansion'), win = H3.D.list.find((q) => q.kind === 'glass'), pl = H3.m.add('p1', { name: 'A', team: 'CT' }); pl.alive = true; pl.x = win.x; pl.z = win.z - 3; pl.y = 1.0;
     H3.m.brk(H3.D.touch(H3.m.players.values())); const far = H3.sent.length; pl.z = win.z + 0.1; H3.m.brk(H3.D.touch(H3.m.players.values())); H3.m.brk(H3.D.touch(H3.m.players.values()));
     check('the mansion\'s back window has its pane, and a body going in through it breaks it (once)', !!win && far === 0 && H3.sent.length === 1 && H3.sent[0][0] === win.i && H3.sent[0][1] === 2, JSON.stringify(H3.sent));
+    { const H4 = host('hospital'), pp = H4.D.list.filter((q) => q.kind === 'glass'), u1 = H4.m.add('u1', { name: 'A', team: 'CT' }), u2 = H4.m.add('u2', { name: 'B', team: 'CT' }); for (const [u, b] of [[u1, pp[0]], [u2, pp[3]]]) { u.alive = true; u.x = b.x; u.z = b.z + 0.05; u.y = 1.3; }
+      for (const q of H4.m.players.values()) if (q !== u1 && q !== u2) q.alive = false; H4.sent.length = 0; H4.m.tick(1 / 60); H4.m.tick(1 / 60);
+      check('in the match\'s own tick two bodies in two different panes break both, one event each', H4.sent.filter((q) => q[1] === 2).length === 2 && H4.D.state[pp[0].i] === 2 && H4.D.state[pp[3].i] === 2, JSON.stringify(H4.sent)); }
     // late joiner, new round
     const snap = H2.D.snapshot(), late = client('hospital'); late.D.restore(snap); late.fx.sync();
     check('someone joining late is sent what is broken and sees it so, with nothing replayed', snap.length === 2 * H2.D.state.filter((v) => v > 0).length && late.D.state.join() === H2.D.state.join() && late.meshes[p0[0].prop].userData.pane.visible === false && late.fx.pieces === 0 && late.r.sounds.length === 0, JSON.stringify(snap));
