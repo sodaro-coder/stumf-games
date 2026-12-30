@@ -50,3 +50,12 @@ export async function outside() {
   check('reloads differ by class: magazine, pistol, shell by shell, belt, bolt, revolver', T.ak47.cls === 'rifle' && T.glock.cls === 'pistol' && T.nova.cls === 'shell' && T.negev.cls === 'belt' && T.awp.cls === 'bolt' && T.r8.cls === 'wheel' && T.mag7.cls === 'rifle', Object.entries(T).map(([k, v]) => k + ':' + v.cls + ' ' + v.t.toFixed(2)).slice(0, 6).join(', '));
   check('a shell goes in for each cycle of a shell-fed gun', T.nova.t <= D.W_BY_ID.nova.reload && T.xm1014.t <= D.W_BY_ID.xm1014.reload && !T.nova.mag);
 }
+
+export async function wear() {
+  console.log('weapons: the shared wear texture');
+  const M = await import(new URL('models.js', K)); const t = M.wearTexture(), d = t.image.data, n = t.image.width * t.image.height, st = [0, 1, 2, 3].map((c) => { let s = 0, hi = 0; for (let i = 0; i < n; i++) { s += d[i * 4 + c]; if (d[i * 4 + c] > 128) hi++; } return [s / n / 255, hi / n]; });
+  check('one 128 px texture carries scratches, patches, fingerprints and grain (64 KB)', t.image.width === 128 && d.length === 65536 && M.wearTexture() === t, d.length + ' bytes');
+  check('scratches are thin lines (under 12% of the texture), prints are patches (under 25%), patches and grain cover it', st[0][1] > 0.005 && st[0][1] < 0.12 && st[2][1] > 0.01 && st[2][1] < 0.25 && st[1][0] > 0.25 && st[1][0] < 0.75 && Math.abs(st[3][0] - 0.5) < 0.05, st.map((s) => s[0].toFixed(2) + '/' + s[1].toFixed(3)).join(' '));
+  let seam = 0; for (let y = 0; y < 128; y++) seam = Math.max(seam, Math.abs(d[(y * 128) * 4 + 1] - d[(y * 128 + 127) * 4 + 1])); for (let x = 0; x < 128; x++) seam = Math.max(seam, Math.abs(d[x * 4 + 1] - d[(127 * 128 + x) * 4 + 1]));
+  check('the patches tile without a seam (edge to edge step under 12%)', seam < 31, (seam / 255 * 100).toFixed(1) + '%');
+}

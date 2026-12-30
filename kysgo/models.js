@@ -437,7 +437,7 @@ export function skinTexture(item, info) {
       for (let n = 0; n < Math.round((st.w || 0) * 60); n++) { cg.beginPath(); cg.arc(rnd() * 128, rnd() * 128, 4 + rnd() * 10, 0, 7); cg.fill(); }
       g.save(); g.globalAlpha = 1 - (st.w || 0) * 0.35; g.drawImage(c, x - sz / 2, y - sz / 2, sz, sz); g.restore();
     });
-    t = new THREE.CanvasTexture(big); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    t = new THREE.CanvasTexture(big); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.float = +item.float || 0;
     if (info.paint.glow) t.userData.glow = glowMask(info.paint);
   }
   skinTexCache.set(k, t);
@@ -1213,7 +1213,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
     if (tw.hideMat) { const re = new RegExp(tw.hideMat); src.traverse((o) => { if (o.isMesh && re.test(o.material.name || '')) o.visible = false; }); }   // a display piece that came with the file: the Deagle's loose cartridge hung in the air under the barrel
     // per-part fixes (REAL_FIT parts): the AK's butt pad is mapped onto a pale, fully metallic patch of the atlas and read
     // as a white block; it is black rubber
-    if (hands) src.traverse((o) => { if (o.isMesh) o.material = vmGunMat(o.material); });
+    src.traverse((o) => { if (o.isMesh) o.material = realMat(o.material, hands); });
     for (const [re, f] of Object.entries(tw.parts || {})) src.traverse((o) => { if (o.isMesh && new RegExp(re).test(o.name) && f.rear && !o.geometry.userData.rear) {
       // the AK's receiver end (rear trunnion and dust cover lip) is painted pale grey in the file: the faces at the back of
       // the receiver that look back down the gun take the receiver's own dark steel (a vertex tint, once per shared mesh)
@@ -1248,14 +1248,15 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
       const du = cb.max.z - cb.min.z || 1, dv = cb.max.y - cb.min.y || 1, inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
       src.traverse((o) => {
         if (!o.isMesh) return;
-        const base = o.material, m = base.clone(), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-        m.onBeforeCompile = (sh) => {
+        const base = o.material, m = base.clone(), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), wornU = base.userData.wear ? wearUniforms(0.3 + 1.1 * (tex.userData.float ?? 0.15), 1) : null;   // the item's own wear value: Factory New barely marked, Battle-Scarred chipped to the steel
+        m.onBeforeCompile = (sh, rr) => {
+          if (base.onBeforeCompile) base.onBeforeCompile.call(m, sh, rr); if (wornU) Object.assign(sh.uniforms, wornU);   // the model material's own passes first (first-person clamp, wear): paint chips where the edges wear
           Object.assign(sh.uniforms, { skinMap: { value: tex }, skinM: { value: M }, skinB: { value: new THREE.Vector4(cb.max.z, du, cb.min.y, dv) } });
           sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 skinM; varying vec3 vGunP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGunP = (skinM * vec4(position, 1.0)).xyz;');
           sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D skinMap; uniform vec4 skinB; varying vec3 vGunP;')
             .replace('#include <map_fragment>', '#include <map_fragment>\n\t{ vec4 sk = texture2D(skinMap, vec2((skinB.x - vGunP.z) / skinB.y, (vGunP.y - skinB.z) / skinB.w)); float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = sk.rgb * mix(0.55, 1.35, smoothstep(0.0, 0.5, l)); }');
         };
-        m.customProgramCacheKey = () => 'realgun-skin';
+        m.customProgramCacheKey = () => 'realgun-skin' + (base.customProgramCacheKey ? base.customProgramCacheKey() : '');
         o.material = m;
       });
     }
@@ -1356,15 +1357,91 @@ function realSights(g, F, mid) {
 // first person: the gun sits 40 cm from the eye with the sun often behind you, so any flat face turned to the camera
 // mirrors the sun at full strength (the AK's receiver end read as a white block). The gun's own sun highlight is kept
 // below white and its finish never polished below roughness 0.45; reflections of the sky and the fill are untouched
-const vmMats = new WeakMap();
-function vmGunMat(m) {
-  if (vmMats.has(m)) return vmMats.get(m);
-  const c = m.clone(), prev = m.onBeforeCompile, key = m.customProgramCacheKey;
-  c.onBeforeCompile = (sh, r) => { if (prev) prev.call(c, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = max(roughnessFactor, 0.45);')
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.45));'); };
-  c.customProgramCacheKey = () => (key ? key.call(m) : '') + '-vmgun';
-  vmMats.set(m, c); return c;
+// ---- wear on the real models (Medium and up) -------------------------------------------------------------------------
+// The files bring their own colour, normal, roughness and metal maps; what they lack is use. One shared 128 px tiling
+// texture (built here once, 64 KB, no download) carries four kinds of mark: R hairline scratches, G slow blotches (where
+// dust settles and where hands rub), B fingerprint ridges, A fine grain. The shader lays them over the model's own maps
+// in its texture space, and reads how sharply the surface turns (screen derivatives) to wear edges through: a metal
+// part polishes bright along its edges, paint and polymer scuff paler and smoother there, dust dulls the hollows (the
+// model's own occlusion map), an oil film darkens and gloss-coats patches of steel, and smooth plastic shows prints.
+// Which treatment a pixel gets comes from the model's own metalness and roughness there, so steel, polymer, wood and
+// rubber on one mesh each wear their own way. No extra meshes or draw calls; two texture reads. Low tiers skip it all.
+let wearTexC = null;
+export function wearTexture() {
+  if (wearTexC) return wearTexC;
+  const N = 128, d = new Uint8Array(N * N * 4); let sd = 1234567; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const lat = (n) => { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = rnd(); return a; };
+  const L = [[8, lat(8), 0.5], [16, lat(16), 0.3], [32, lat(32), 0.2]];   // tiling value noise, three octaves
+  const noise = (x, y) => { let v = 0; for (const [n, a, w] of L) { const fx = x / N * n, fy = y / N * n, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const g = (i, j) => a[((j % n + n) % n) * n + ((i % n + n) % n)]; v += w * ((g(x0, y0) * (1 - sx) + g(x0 + 1, y0) * sx) * (1 - sy) + (g(x0, y0 + 1) * (1 - sx) + g(x0 + 1, y0 + 1) * sx) * sy); } return v; };
+  const R = new Float32Array(N * N), B = new Float32Array(N * N);
+  for (let k = 0; k < 70; k++) {   // scratches: straight hairlines, mostly along one direction (the way a gun goes in and out of a holster or a rack), wrapping at the edges
+    let x = rnd() * N, y = rnd() * N; const a = (rnd() < 0.7 ? 0.2 : 1.6) + (rnd() - 0.5) * 0.7, len = 6 + rnd() * rnd() * 70, w = 0.35 + rnd() * 0.65, dx = Math.cos(a), dy = Math.sin(a);
+    for (let t = 0; t < len; t += 0.5) { const fade = Math.sin(Math.PI * t / len); for (let o = -1; o <= 1; o++) { const px = ((Math.round(x - dy * o) % N) + N) % N, py = ((Math.round(y + dx * o) % N) + N) % N, i = py * N + px; R[i] = Math.max(R[i], w * fade * (o ? 0.25 : 1)); } x += dx * 0.5; y += dy * 0.5; }
+  }
+  const prints = Array.from({ length: 5 }, () => [rnd() * N, rnd() * N, 9 + rnd() * 6, rnd() * 3.14, 0.6 + rnd() * 0.4]);   // fingerprints: oval patches of concentric ridges
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let b = 0;
+    for (const [cx, cy, r, a, e] of prints) { let ux = x - cx, uy = y - cy; ux -= Math.round(ux / N) * N; uy -= Math.round(uy / N) * N; const px = ux * Math.cos(a) + uy * Math.sin(a), py = (uy * Math.cos(a) - ux * Math.sin(a)) / e, q = Math.hypot(px, py);
+      if (q < r) b = Math.max(b, (0.5 + 0.5 * Math.sin(q * 2.6 + Math.atan2(py, px) * 1.5 + noise(x * 3, y * 3) * 3)) * (1 - (q / r) ** 3)); }
+    B[y * N + x] = b; }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; d[i * 4] = Math.round(255 * Math.min(1, R[i])); d[i * 4 + 1] = Math.round(255 * Math.min(1, Math.max(0, (noise(x, y) - 0.25) * 2))); d[i * 4 + 2] = Math.round(255 * B[i]); d[i * 4 + 3] = Math.round(255 * rnd()); }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  return (wearTexC = t);
+}
+const WEAR_GLSL = `
+#ifdef USE_MAP
+  {
+    vec4 gwA = texture2D(gWearT, vMapUv * gWearS.x), gwB = texture2D(gWearT, vMapUv * gWearS.y + 0.37);   // fine marks, and the slow patches that say where they gather
+    vec3 gdn = fwidth(normalize(vNormal)); float gcurv = length(gdn) / (length(fwidth(vViewPosition)) + 1e-5);   // how sharply the surface turns, per metre
+    float gmet = step(0.5, metalnessFactor), gK = gWearK.x;
+    float gedge = smoothstep(70.0, 300.0, gcurv) * smoothstep(0.25, 0.6, gwB.g + gwA.a * 0.35) * clamp(gK, 0.0, 1.4);
+    float gscr = gwA.r * smoothstep(0.3, 0.6, gwB.g) * clamp(gK * 1.2, 0.0, 1.0);
+    float glum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    // edges: bare polished steel on metal and on paint over metal; on polymer, wood and rubber a paler, smoother rub
+    vec3 gbare = mix(mix(diffuseColor.rgb, vec3(glum), 0.5) * 1.35 + 0.05, vec3(0.62, 0.63, 0.66), max(gmet, gWearK.y));
+    diffuseColor.rgb = mix(diffuseColor.rgb, gbare, gedge * 0.85);
+    metalnessFactor = mix(metalnessFactor, 1.0, gedge * max(gmet, gWearK.y));
+    roughnessFactor = mix(roughnessFactor, 0.28 + 0.2 * (1.0 - max(gmet, gWearK.y)), gedge);
+    // scratches: a bright hairline through the finish on metal, a pale scuff on everything else
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.06, gscr * (0.35 + 0.35 * gmet));
+    roughnessFactor = mix(roughnessFactor, mix(min(1.0, roughnessFactor + 0.2), max(0.1, roughnessFactor * 0.45), gmet), gscr);
+    // oil on steel: a darker, glossier film in patches; fingerprints on anything smooth: ridges of skin oil
+    float goil = smoothstep(0.55, 0.8, gwB.g) * gmet * 0.7 * gWearK.z;
+    roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.6, goil); diffuseColor.rgb *= 1.0 - goil * 0.1;
+    float gprint = gwA.b * smoothstep(0.35, 0.15, gwB.g) * (1.0 - smoothstep(0.45, 0.8, roughnessFactor)) * gWearK.z;
+    roughnessFactor = clamp(roughnessFactor + gprint * 0.22, 0.04, 1.0); diffuseColor.rgb *= 1.0 + gprint * 0.06;
+    // dust: a pale matte film, thickest in the hollows the model's own occlusion map marks and in slow patches
+    float gdust = smoothstep(0.5, 0.95, gwB.g * 0.55 + gwA.a * 0.3 + 0.1) * gWearK.w * 0.45;
+    #ifdef USE_AOMAP
+      gdust = clamp(gdust + (1.0 - texture2D(aoMap, vAoMapUv).r) * 1.4 * gWearK.w, 0.0, 1.0);
+    #endif
+    gdust *= 1.0 - gedge;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.39, 0.34), gdust * 0.3); roughnessFactor = mix(roughnessFactor, 0.95, gdust * 0.6); metalnessFactor *= 1.0 - gdust * 0.5;
+  }
+#endif`;
+// the wear numbers of a material: x how worn (0 factory new .. 1.4 battle scarred), y paint over metal (1: edges chip to
+// steel even where the model's own map says not metal: skins), z oil and prints, w dust
+const wearUniforms = (k = 0.6, paint = 0) => ({ gWearT: { value: wearTexture() }, gWearS: { value: new THREE.Vector2(6.0, 2.3) }, gWearK: { value: new THREE.Vector4(k, paint, 1, 0.55 + 0.4 * Math.min(1, k)) } });
+function wearPatch(sh, U) {
+  Object.assign(sh.uniforms, U);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D gWearT; uniform vec2 gWearS; uniform vec4 gWearK;').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + WEAR_GLSL);
+}
+// first person: the gun sits 40 cm from the eye with the sun often behind you, so any flat face turned to the camera
+// mirrors the sun at full strength (the AK's receiver end read as a white block). The gun's own sun highlight is kept
+// below white and its finish never polished below roughness 0.45; reflections of the sky and the fill are untouched
+const vmClamp = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = max(roughnessFactor, 0.45);')
+  .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.45));'); };
+// a real model's material as the game draws it: worn (Medium and up), and tamed for the first-person view
+const realMats = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap()];
+function realMat(m, hands) {
+  const wear = HQ && m.isMeshStandardMaterial && !m.transparent, C = realMats[(hands ? 1 : 0) + (wear ? 2 : 0)];
+  if (!wear && !hands) return m;
+  if (C.has(m)) return C.get(m);
+  const c = m.clone(), prev = m.onBeforeCompile, key = m.customProgramCacheKey, U = wear ? wearUniforms() : null;
+  c.onBeforeCompile = (sh, r) => { if (prev) prev.call(c, sh, r); if (hands) vmClamp(sh); if (wear) wearPatch(sh, U); };   // (the clamp first: the wear then works on the clamped roughness)
+  c.customProgramCacheKey = () => (key ? key.call(m) : '') + (hands ? '-vmgun' : '') + (wear ? '-wear' : '');
+  if (wear) { c.extensions = { ...(c.extensions || {}), derivatives: true }; c.userData.wear = U; }
+  C.set(m, c); return c;
 }
 let armMatC = null;
 export const isBuiltArm = (o) => !!armMatC && o.material === armMatC;   // the built arms (fparms.js hides them while the real arms hold the gun)
