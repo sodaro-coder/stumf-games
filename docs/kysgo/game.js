@@ -39,6 +39,8 @@ import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
 import { budgetCache } from './lru.js';
+// how much room a prop has under a roof (0 = open sky): tall plants are potted and sized to the room
+const roomAbove = (Wx, p) => { const y = Wx.H(Math.floor(p.x), Math.floor(p.z)), r = Wx.roofAt ? Wx.roofAt(p.x, p.z) : -99; return r > y + 1 ? r - y : 0; };
 import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT } from './vmanim.js';
 let pmT = 0;
 
@@ -329,7 +331,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (!shotR) { shotR = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); shotR.setPixelRatio(1); shotR.setSize(440, 260, false); }
       const sc = new THREE.Scene(), Wd = buildWorld(E, MAPS[id], sc, 1, { bakeK: 2, aniso: 4 }), B = Wd.B;
       dressScene(sc, B, false);
-      for (const pr of B.props) Wd.group.add(makeProp({ ...pr, y: Wd.H(Math.floor(pr.x), Math.floor(pr.z)) }));
+      for (const pr of B.props) Wd.group.add(makeProp({ ...pr, y: Wd.H(Math.floor(pr.x), Math.floor(pr.z)), fit: roomAbove(Wd, pr) }));
       const site = Object.values(B.sites)[0] || [0, 0, B.w, B.d], tx = (site[0] + site[2]) / 2, tz = (site[1] + site[3]) / 2;
       const cam = new THREE.PerspectiveCamera(48, 440 / 260, 0.5, 400), span = Math.max(B.w, B.d);
       cam.position.set(tx + span * 0.32, span * 0.42, tz + span * 0.42); cam.lookAt(tx, 0, tz);
@@ -910,7 +912,7 @@ export default function start({ cfg, E, N, smoke }) {
         culler = new PVSCuller(decodePVS(pd), B);
         for (const c of W.chunks) { const bb = c.geometry.boundingBox; culler.addBox(c, bb.min.x, bb.min.z, bb.max.x, bb.max.z); }
       }
-      W.spinners = []; W.breakables = []; for (const p of B.props) { const m = makeProp({ ...p, y: W.H(Math.floor(p.x), Math.floor(p.z)) }); W.group.add(m); if (culler) culler.add(m, p.x, p.z); if (m.userData.spin) W.spinners.push(m.userData.spin); if (m.userData.breakable) W.breakables.push(m); }
+      W.spinners = []; W.breakables = []; for (const p of B.props) { const m = makeProp({ ...p, y: W.H(Math.floor(p.x), Math.floor(p.z)), fit: roomAbove(W, p) }); W.group.add(m); if (culler) culler.add(m, p.x, p.z); if (m.userData.spin) W.spinners.push(m.userData.spin); if (m.userData.breakable) W.breakables.push(m); }
       if (W.placements && W.placements.length) { W.models = placeModels(W.placements, { hq: P.hqModels && P.props.hq && !gfx.mobile, far: P.props.near, max: P.props.max }); W.group.add(W.models); }   // real crates, barrels, windows, shutters and litter (glb.js), instanced
       if (!parts) parts = new Particles(scene, (x, z) => (W ? W.groundAt(x, z, 60) : 0));
       if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !['potato', 'low'].includes(gfx.tier), ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);

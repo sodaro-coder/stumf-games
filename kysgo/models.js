@@ -1522,6 +1522,11 @@ export function makeProp(p) {
     case 'model': { const m = model(p.model, { hq: HQ }); if (p.scale) m.scale.setScalar(p.scale); g.add(m); break; }   // a real model file (glb.js, browserdev/assetbuild.py)
     default: break;
   }
+  if ((p.type === 'palm' || p.type === 'tree') && p.fit > 0) {   // under a roof (a 5.5 m palm stood in the hospital's 3.6 m lobby, its crown through the ceiling): a potted plant that fits the room
+    const k = Math.min(1, (p.fit - 0.85) / (p.type === 'palm' ? 5.5 : 4.7));   // in its pot (0.4 m) it ends 0.45 m under the ceiling
+    if (k < 1) { for (const [geo] of [...P, ...L]) geo.scale(k, k, k).translate(0, 0.4, 0);
+      P.push([place(CYL(0.36, 0.26, 0.46, 12), [0, 0.23, 0]), '#a4553a'], [place(CYL(0.33, 0.33, 0.03, 12), [0, 0.45, 0]), '#3a2c20']); g.userData.potted = k; }
+  }
   if (P.length) g.add(new THREE.Mesh(merge(P), propMat()));
   if (L.length) g.add(new THREE.Mesh(merge(L), leafMat()));
   if (p.type === 'discoball') {   // a mirror ball: faceted, bright, slowly turning (game.js spins props with spin)

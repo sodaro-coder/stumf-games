@@ -48,6 +48,14 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
   // a point on a wall face: along s, height y, out from the wall by off
   const at = (f, s, off) => { const pl = (f.dirx || f.dirz) > 0 ? f.a + 1 : f.a; return f.dirx ? [pl + f.dirx * off, s] : [s, pl + f.dirz * off]; };
   const yawOf = (f) => (f.dirx ? (f.dirx > 0 ? Math.PI / 2 : -Math.PI / 2) : (f.dirz > 0 ? 0 : Math.PI));   // box local +z = out of the wall
+  // a wall face that looks into a roofed room: street furniture does not belong there (an awning, a drain pipe and a
+  // roller shutter used to turn up inside the hospital and in the living room at 14 Mustard Street)
+  const roofG = new Float32Array(w * d).fill(-99);
+  for (const [x0, z0, x1, z1, rh] of B.roofs || []) for (let z = Math.max(0, z0); z < Math.min(d, z1); z++) for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) roofG[z * w + x] = Math.max(roofG[z * w + x], rh);
+  const indoorMemo = new Map();
+  const indoor = (f) => { if (indoorMemo.has(f)) return indoorMemo.get(f); let n = 0, k = 0;
+    for (let sp = f.s0 + 0.5; sp < f.s1; sp += 1) { const [x, z] = at(f, sp, 0.6), i = idx(Math.floor(x), Math.floor(z)); k++; if (i >= 0 && roofG[i] > f.bot + 1.2) n++; }
+    const r = k > 0 && n * 2 >= k; indoorMemo.set(f, r); return r; };
   const floorMatAt = (f, s) => { const [x, z] = at(f, s, 0.5); const i = idx(Math.floor(x), Math.floor(z)); return i < 0 ? '' : matName(mat[i]); };
 
   for (const f of faces) {
@@ -73,7 +81,7 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
             const [px, pz] = at(f, s + ox, 0.05); box('trim', px, wy + oy, pz, sx, sy, 0.1, ry);
           }
           const [sx2, sz2] = at(f, s, 0.09); box('sill', sx2, wy - wh / 2 - 0.05, sz2, ww + 0.34, 0.1, 0.18, ry);
-          if (hash(seed, s, 4) < 0.6 && M === 'sandwall') for (const sd of [-1, 1]) {   // shutters, swung open against the wall
+          if (hash(seed, s, 4) < 0.6 && M === 'sandwall' && !indoor(f)) for (const sd of [-1, 1]) {   // shutters, swung open against the wall
             const [hx, hz] = at(f, s + sd * (ww / 2 + 0.38), 0.06);
             box('darkwood', hx, wy, hz, ww / 2 + 0.05, wh + 0.04, 0.04, ry);
           }
@@ -81,18 +89,18 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
       }
     }
     // wooden roof beams poking out under the parapet (desert adobe style)
-    if (BEAMS.has(M) && f.top >= 4 && hash(seed, 0, 5) < 0.45) {
+    if (BEAMS.has(M) && f.top >= 4 && !indoor(f) && hash(seed, 0, 5) < 0.45) {
       for (let s = f.s0 + 0.6; s < f.s1 - 0.4; s += 1.1) { const [a0, b0] = at(f, s, 0); const [a1, b1] = at(f, s, 0.45); cyl('darkwood', a0, f.top - 0.55, b0, a1, f.top - 0.6, b1, 0.075, 6); }
     }
     // a drain pipe from the roof to the ground
-    if (len >= 4 && hash(seed, 0, 6) < 0.35) {
+    if (len >= 4 && !indoor(f) && hash(seed, 0, 6) < 0.35) {
       const s = f.s0 + 0.5 + hash(seed, 0, 7) * (len - 1); const [px, pz] = at(f, s, 0.12);
       cyl('metal', px, f.bot, pz, px, f.top - 0.15, pz, 0.055, 8);
       const [qx, qz] = at(f, s, 0.06); cyl('metal', qx, f.top - 0.3, qz, px, f.top - 0.15, pz, 0.055, 8);
       for (let y = f.bot + 1; y < f.top - 0.4; y += 1.6) { const [bx, bz] = at(f, s, 0.06); box('metal', bx, y, bz, 0.14, 0.04, 0.12, ry); }
     }
     // street level, real models: a roller shutter over a shop front, a utility box, and litter along the wall base
-    if (place && f.bot <= 2.2 && len >= 4) {
+    if (place && f.bot <= 2.2 && len >= 4 && !indoor(f)) {
       const fm = floorMatAt(f, (f.s0 + f.s1) / 2);
       if (hgt >= 3 && hash(seed, 0, 11) < 0.3) { const s = f.s0 + 0.6 + hash(seed, 0, 12) * (len - 3.6); const [px, pz] = at(f, s + 1.25, 0); place({ id: 'shutter', x: px, y: f.bot, z: pz, yaw: ry, at: 'back', s: 1 }); }
       else if (hash(seed, 0, 8) < 0.3) { const s = f.s0 + 0.8 + hash(seed, 0, 9) * (len - 1.6); const [px, pz] = at(f, s, 0.02); place({ id: 'utilbox', x: px, y: f.bot, z: pz, yaw: ry, at: 'back', s: 1 }); }
@@ -108,12 +116,12 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
       }
     }
     // an AC unit or a utility box, high on the wall (box-built; street level gets the real models above)
-    if ((!place || f.bot > 2.2 || len < 4) && len >= 3 && hgt >= 3.6 && hash(seed, 0, 8) < 0.3) {
+    if ((!place || f.bot > 2.2 || len < 4) && len >= 3 && hgt >= 3.6 && !indoor(f) && hash(seed, 0, 8) < 0.3) {
       const s = f.s0 + 0.8 + hash(seed, 0, 9) * (len - 1.6); const [px, pz] = at(f, s, 0.28);
       box('metal', px, f.bot + 2.6, pz, 0.8, 0.55, 0.5, ry); const [gx, gz] = at(f, s, 0.535); box('glassdark', gx, f.bot + 2.6, gz, 0.6, 0.38, 0.02, ry);
     }
     // sand drifting against the wall base
-    if ((floorMatAt(f, (f.s0 + f.s1) / 2) === 'sand' || floorMatAt(f, (f.s0 + f.s1) / 2) === 'dirt') && f.bot <= 1.3) {
+    if ((floorMatAt(f, (f.s0 + f.s1) / 2) === 'sand' || floorMatAt(f, (f.s0 + f.s1) / 2) === 'dirt') && f.bot <= 1.3 && !indoor(f)) {
       const pos = [], uv = [], k = ts('sand');
       for (let s = f.s0; s < f.s1 - 1e-3; s += 0.5) {
         const s2 = Math.min(f.s1, s + 0.5), h0 = 0.08 + hash(seed, Math.round(s * 2), 10) * 0.16, h1 = 0.08 + hash(seed, Math.round(s2 * 2), 10) * 0.16;
@@ -206,7 +214,7 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
       for (const sd of [-1, 1]) { const [px, , pz] = local(f, sp + sd * wR, 0.03, 0); put('trim', new THREE.CylinderGeometry(0.07, 0.08, 1.5, 8), px, f.bot + 0.75, pz); }
     }
     // a balcony: a slab on corbels with a railing of round balusters
-    if (hgt >= 5.5 && len >= 4 && hash(seed, 3, 106) < 0.28) {
+    if (hgt >= 5.5 && len >= 4 && !indoor(f) && hash(seed, 3, 106) < 0.28) {
       const sp = f.s0 + 1.5 + hash(seed, 3, 107) * (len - 3), y = f.bot + 3.4, bw = 2.2;
       { const [x, , z] = local(f, sp, 0.5, 0); put('concrete', new THREE.BoxGeometry(bw, 0.14, 1.0), x, y, z, 0, ry); }
       for (const sd of [-0.8, 0.8]) { const [x, , z] = local(f, sp + sd, 0.25, 0); put('trim', new THREE.ConeGeometry(0.16, 0.5, 4), x, y - 0.3, z, Math.PI, ry + Math.PI / 4); }
@@ -235,7 +243,7 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
       { const [gx, , gz] = local(f, sp, 0.125, 0); put('glassdark', new THREE.CircleGeometry(0.07, 8), gx, f.bot + 1.38, gz, 0, ry); }
     }
     // an awning over a stretch of wall: a sloped canvas on two rods
-    if (len >= 3 && hgt >= 3 && (M === 'sandwall' || M === 'plaster' || M === 'yellow' || M === 'brick') && hash(seed, 6, 114) < 0.3) {
+    if (len >= 3 && hgt >= 3 && !indoor(f) && (M === 'sandwall' || M === 'plaster' || M === 'yellow' || M === 'brick') && hash(seed, 6, 114) < 0.3) {
       const sp = f.s0 + 1.2 + hash(seed, 6, 115) * (len - 2.4), y = f.bot + 2.55, aw = 1.8, col = ['cred', 'cblue', 'cgreen', 'corange'][Math.floor(hash(seed, 6, 116) * 4)];
       const [x, , z] = local(f, sp, 0.45, 0); put(col, new THREE.BoxGeometry(aw, 0.03, 0.95), x, y, z, -0.35, ry);
       for (let k = 0; k < 6; k++) { const [vx, , vz] = local(f, sp - aw / 2 + 0.15 + k * (aw - 0.3) / 5, 0.92, 0); put(col, new THREE.ConeGeometry(0.08, 0.14, 3), vx, y - 0.24, vz, Math.PI, ry); }   // scalloped edge
@@ -244,7 +252,7 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
   }
   // sagging cables between facing walls across a lane
   for (const f of faces) {
-    if (!WALLY.has(matName(f.m)) || f.top - f.bot < 3.5 || !f.dirx || hash(f.a, f.s0, 120) > 0.18) continue;
+    if (!WALLY.has(matName(f.m)) || f.top - f.bot < 3.5 || !f.dirx || indoor(f) || hash(f.a, f.s0, 120) > 0.18) continue;
     const sp = f.s0 + 0.5 + hash(f.a, f.s0, 121) * Math.max(0, f.s1 - f.s0 - 1), z = sp; let x2 = null;
     for (let k = 2; k < 14; k++) { const xx = f.a + f.dirx * k; if (HR(xx, Math.floor(z)) > f.bot + 3.2) { x2 = f.dirx > 0 ? xx : xx + 1; break; } }
     if (x2 === null) continue;
