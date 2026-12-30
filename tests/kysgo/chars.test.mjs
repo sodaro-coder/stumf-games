@@ -53,6 +53,14 @@ export default async function () {
   const gh = hatOf(gran);
   check('her curlers sit on a group lifted onto the skull', !!gh && gh.parent.position.y > 0.08 && gh.parent.position.y < 0.14, gh ? gh.parent.position.y.toFixed(3) : 'no hat');
   check('faces grow hair: a grandmother is not bald', (() => { let n = 0; gran.g.traverse((o) => { if (o.isSkinnedMesh && !o.geometry.attributes.part) n++; }); return n >= 2; })());   // hair and brows (the hidden helmet is one more)
+  // a hat stays on a head that tilts or lies flat (every emote was posed and looked at: tests/kysgo notes, shots/emotes)
+  { const sc = new THREE.Scene(), g2 = make(S.AGENT_BY_ID.a_t_grandma.look); sc.add(g2.g); const em = { anim: 'worm', t: 0, dur: 1e9 }, v = new THREE.Vector3(); let ok = true;
+    try { for (let k = 0; k < 40; k++) { em.t += 1 / 60; sc.updateMatrixWorld(true); C.poseSoldier(g2, { dt: 1 / 60, yaw: 0, emote: em }); } } catch (e) { ok = false; }
+    sc.updateMatrixWorld(true); g2.bones.Head.getWorldPosition(v); g2.g.worldToLocal(v); const off = g2.head.position.clone().sub(v);
+    check('lying flat in an emote, her curlers stay on her head (the hat hung 12 cm straight down from the head bone)', ok && Math.abs(off.length() - 0.12) < 0.005 && Math.abs(off.y) < 0.09, off.toArray().map((x) => x.toFixed(3)).join(' '));
+    const all = S.EMOTES.every((e) => { const r2 = make(S.AGENT_BY_ID.a_t_banana.look), e2 = { anim: e.anim, t: 0, dur: 1e9 }; sc.add(r2.g); try { for (let k = 0; k < 20; k++) { e2.t += 1 / 60; sc.updateMatrixWorld(true); C.poseSoldier(r2, { dt: 1 / 60, yaw: 0, emote: e2 }); } } catch (err) { return false; }
+      const fine = Object.values(r2.bones).every((b) => b.quaternion.toArray().every(Number.isFinite) && b.position.toArray().every(Number.isFinite)); sc.remove(r2.g); return fine; });
+    check('all 20 emotes pose the new bodies without a broken bone', all); }
   // the story squad wear what their lines say
   const ricky = make(ST.CHARACTERS.ricky.look, 'CT'), igor = make(ST.CHARACTERS.igor.look, 'CT'), cancer = make(ST.CHARACTERS.cancer.look, 'CT');
   check('Ricky wears his gold chains ("My chains got hot, man")', !!ricky.chain && ricky.chest.visible && !ricky.vest.visible);

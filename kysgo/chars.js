@@ -1151,8 +1151,8 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     B.Spine2.getWorldQuaternion(_q).multiply(r.chestCorr); r.g.getWorldQuaternion(_q2).invert(); r.chest.quaternion.copy(_q2.multiply(_q));
   }
   if (B.Head && r.head.children.length) {
-    B.Head.getWorldPosition(_v); r.g.worldToLocal(_v); r.head.position.copy(_v).add(_t1.set(0, -0.12, 0));
     B.Head.getWorldQuaternion(_q).multiply(r.headCorr); r.g.getWorldQuaternion(_q2).invert(); r.head.quaternion.copy(_q2.multiply(_q));
+    B.Head.getWorldPosition(_v); r.g.worldToLocal(_v); r.head.position.copy(_v).add(_t1.set(0, -0.12, 0).applyQuaternion(r.head.quaternion));   // 12 cm down the HEAD's own axis (it was straight down, so a hat slid off a head that tilted or lay flat)
   }
 }
 // ---- the knife, a grenade and the bomb in the hand (third person). The item is placed in the hand first, then the arm is
