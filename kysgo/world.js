@@ -395,6 +395,12 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     for (let zz = z; zz < z1; zz++) for (let k = x; k < x1; k++) done[zz * w + k] = 1;
     flat(mm, x, z, x1, z1, hh);
   }
+  // a wall that meets a ceiling has no capstone: the ledge made every room read as a yard between garden walls
+  const roofPre = new Float32Array(w * d).fill(-99);
+  for (const [x0, z0, x1, z1, rh] of B.roofs || []) for (let z = Math.max(0, z0); z < Math.min(d, z1); z++) for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) roofPre[z * w + x] = Math.max(roofPre[z * w + x], rh);
+  const underCeiling = (dirx, dirz, a, s0, s1, top) => { let n = 0, k = 0; const pl = (dirx || dirz) > 0 ? a + 1 : a;
+    for (let sp = s0 + 0.5; sp < s1; sp += 1) { const x = dirx ? pl + dirx * 0.5 : sp, z = dirx ? sp : pl + dirz * 0.5, i = idx(Math.floor(x), Math.floor(z)); k++; if (i >= 0 && roofPre[i] > top - 0.6 && roofPre[i] < top + 1.5) n++; }
+    return k > 0 && n * 2 >= k; };
   // sides: where a cell is higher than its neighbour, merged along rows
   const side = (dirx, dirz) => {
     const along = dirx ? d : w, across = dirx ? w : d;
@@ -404,7 +410,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
         if (!run) return;
         const { s0, s1, top, bot, m } = run;
         wallFace(m, dirx, dirz, a, s0, s1, bot, bot, top, top); faces.push({ dirx, dirz, a, s0, s1, bot, top, m });
-        if (MATS[MAT_LIST[m]].trim && top - bot >= 1.6 && top >= 2.2) coping(dirx, dirz, a, s0, s1, top);
+        if (MATS[MAT_LIST[m]].trim && top - bot >= 1.6 && top >= 2.2 && !underCeiling(dirx, dirz, a, s0, s1, top)) coping(dirx, dirz, a, s0, s1, top);
         run = null;
       };
       for (let b = 0; b < along; b++) {
@@ -577,11 +583,12 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // near chunks first (call every frame with the camera): cheap, and it lets the GPU skip pixels hidden behind them
   const sortChunks = (cam) => { const p = cam.position; for (const c of chunks) { const s2 = c.geometry.boundingSphere; c.renderOrder = Math.floor(Math.max(0, Math.hypot(s2.center.x - p.x, s2.center.z - p.z) - s2.radius) / 4); } };
   // roofs over buildings (look only: walls are too tall to climb)
-  const roofM = worldMat('roof');
+  const roofM = worldMat('roof'), ceilM = quality >= 1 ? worldMat('plaster') : null;   // Medium and up: the underside of a tiled roof is a plaster ceiling (it was roof tiles from inside too)
   for (const [x0, z0, x1, z1, rh, rm] of B.roofs || []) {
-    const ov = rm ? 0 : 0.6, rw = x1 - x0 + ov, rd = z1 - z0 + ov, rg = new THREE.BoxGeometry(rw, 0.3, rd), r = new THREE.Mesh(rg, rm ? own[own.push(worldMat(rm)) - 1] : roofM);
+    const ov = rm ? 0 : 0.6, rw = x1 - x0 + ov, rd = z1 - z0 + ov, rg = new THREE.BoxGeometry(rw, 0.3, rd), r = new THREE.Mesh(rg, rm && rm !== 'roof' ? own[own.push(worldMat(rm)) - 1] : roofM);   // (a roof named 'roof' is the plain one: maps lay it over a house's own roof, and the two must look the same from below)
     // the texture repeats at its real size (it was one copy stretched over the whole roof: a 60 m ceiling showed one giant blurred crack)
     { const uv = rg.attributes.uv, k = 1 / tileOf2(rm || 'roof'), su = [rd, rd, rw, rw, rw, rw], sv = [0.3, 0.3, rd, rd, 0.3, 0.3]; for (let i = 0; i < uv.count; i++) { const f = i >> 2; uv.setXY(i, uv.getX(i) * su[f] * k, uv.getY(i) * sv[f] * k); } }
+    if ((!rm || rm === 'roof') && ceilM) { rg.clearGroups(); rg.addGroup(0, 18, 0); rg.addGroup(18, 6, 1); rg.addGroup(24, 12, 0); r.material = [roofM, ceilM]; }   // +x -x +y | -y | +z -z
     r.position.set((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2); group.add(r);
   }
 
@@ -772,6 +779,6 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     // (photo textures are shared between maps and pruned by the caller; placed models keep their shared materials)
     dispose() { if (gone) return 0; gone = true; let n = 0; const free = (o) => { if (o && o.dispose) { o.dispose(); n++; } };
       free(bakeTex); free(probeTex); for (const t of Object.values(texCache)) { free(t.map); free(t.bump); }
-      for (const m of matCache.values()) free(m); free(roofM); free(boardM); for (const o of own) free(o); own.length = 0; return n; },
+      for (const m of matCache.values()) free(m); free(roofM); if (ceilM) free(ceilM); free(boardM); for (const o of own) free(o); own.length = 0; return n; },
     topAt, cellTop, sunAt, probeAt, roofAt, useLight, bakeOut, chunks, sortChunks, density: (m) => MATS[MAT_LIST[m]]?.d ?? 6, matName: (m) => MAT_LIST[m], matTex: (k) => matTex(k).map };
 }
