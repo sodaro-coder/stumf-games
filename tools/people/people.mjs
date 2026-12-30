@@ -24,3 +24,29 @@ export const PEOPLE = [
   { name: 'woman_office', shape: shape('female', 'caucasian', 'young', 'average', 'max'), skin: 'middleage_caucasian_female', wear: [...face('blue', 'eyebrow010', 'eyelashes02'), hair('bob01'), top('namuhekam_male_polo_shirt'), legs('toigo_wool_pants'), shoes('toigo_ankle_boots_female')] },
   { name: 'woman_old_dress', shape: shape('female', 'caucasian', 'old'), skin: 'old_caucasian_female', wear: [...face('grey', 'eyebrow011', 'eyelashes02'), hair('bob02'), { item: 'toigo_dress_with_tiered_skirt', as: 'dress' }, shoes('toigo_ankle_boots_female')] },
 ];
+
+// ---- a face of their own for each body: MakeHuman's face shapes (targets/<part>/<name>), mild values so nobody is a
+// caricature; '*' stands for both sides (l- and r-). No one here is modelled on a real person.
+const F = (o) => Object.entries(o).flatMap(([t, w]) => (t.includes('*') ? [[t.replace('*', 'l'), w], [t.replace('*', 'r'), w]] : [[t, w]]));
+export const FACES = {
+  // the gamer: young, lean, a narrow nose turned up a little, ears that stand out
+  man_tee: F({ 'head/head-oval': 0.5, 'nose/nose-scale-horiz-decr': 0.3, 'nose/nose-point-up': 0.3, 'chin/chin-prominent-incr': 0.2, 'cheek/*-cheek-volume-decr': 0.4, 'mouth/mouth-scale-horiz-decr': 0.2, 'eyes/*-eye-height2-incr': 0.25, 'ears/*-ear-wing-incr': 0.3 }),
+  // the mime and the cone: a long face, a long nose with a bump, high cheekbones
+  man_gloves: F({ 'head/head-rectangular': 0.5, 'nose/nose-scale-vert-incr': 0.4, 'nose/nose-hump-incr': 0.4, 'chin/chin-height-incr': 0.4, 'cheek/*-cheek-bones-incr': 0.4, 'eyebrows/eyebrows-angle-up': 0.3, 'mouth/mouth-scale-horiz-incr': 0.2 }),
+  // the chef: square and heavy, a broad nose, a scowl
+  man_polo: F({ 'head/head-square': 0.6, 'head/head-fat-incr': 0.3, 'nose/nose-volume-incr': 0.5, 'nose/nose-scale-horiz-incr': 0.4, 'chin/chin-width-incr': 0.5, 'chin/chin-bones-incr': 0.4, 'neck/neck-double-incr': 0.3, 'cheek/*-cheek-volume-incr': 0.4, 'eyebrows/eyebrows-angle-down': 0.4, 'mouth/mouth-angles-down': 0.4 }),
+  // an old man: a longer, drooping nose, larger ears, bags under the eyes, hollow cheeks, thin lips
+  man_sweater: F({ 'head/head-age-incr': 0.5, 'head/head-diamond': 0.3, 'nose/nose-scale-vert-incr': 0.4, 'nose/nose-point-down': 0.4, 'ears/*-ear-scale-incr': 0.4, 'ears/*-ear-lobe-incr': 0.4, 'eyes/*-eye-bag-incr': 0.5, 'cheek/*-cheek-volume-decr': 0.4, 'mouth/mouth-upperlip-volume-decr': 0.4, 'chin/chin-jaw-drop-incr': 0.2 }),
+  man_work: F({ 'head/head-round': 0.3, 'head/head-scale-depth-incr': 0.2, 'nose/nose-flaring-incr': 0.2, 'chin/chin-prominent-incr': 0.3, 'cheek/*-cheek-bones-incr': 0.3, 'mouth/mouth-lowerlip-volume-incr': 0.2, 'eyes/*-eye-height2-decr': 0.2 }),
+  // the suit: a narrow jaw under wide cheekbones, a cleft chin, low brows
+  man_suit: F({ 'head/head-invertedtriangular': 0.5, 'nose/nose-greek-incr': 0.3, 'nose/nose-width3-decr': 0.3, 'chin/chin-cleft-incr': 0.5, 'chin/chin-prominent-incr': 0.3, 'cheek/*-cheek-bones-incr': 0.5, 'eyes/*-eye-corner2-up': 0.2, 'mouth/mouth-scale-horiz-incr': 0.3, 'eyebrows/eyebrows-trans-down': 0.3 }),
+  man_trunks: F({ 'head/head-triangular': 0.4, 'nose/nose-scale-vert-decr': 0.3, 'nose/nose-point-up': 0.4, 'ears/*-ear-wing-incr': 0.6, 'chin/chin-prognathism-decr': 0.4, 'chin/chin-width-decr': 0.3, 'mouth/mouth-scale-horiz-decr': 0.2, 'cheek/*-cheek-volume-decr': 0.2, 'neck/neck-scale-horiz-decr': 0.3 }),
+  man_trunks_big: F({ 'head/head-round': 0.6, 'head/head-fat-incr': 0.6, 'neck/neck-double-incr': 0.6, 'nose/nose-volume-incr': 0.4, 'nose/nose-scale-horiz-incr': 0.3, 'cheek/*-cheek-volume-incr': 0.6, 'chin/chin-width-incr': 0.3, 'mouth/mouth-scale-horiz-incr': 0.2, 'eyes/*-eye-bag-incr': 0.3, 'eyes/*-eye-height2-decr': 0.3 }),
+  // Florida Man: a man's face under the mullet. A wide, heavy jaw and chin, a nose with a bump, low straight brows, thin lips, a thick neck
+  man_shorts: F({ 'head/head-square': 0.55, 'chin/chin-width-incr': 0.55, 'chin/chin-bones-incr': 0.5, 'chin/chin-prominent-incr': 0.4, 'chin/chin-jaw-drop-incr': 0.3, 'nose/nose-hump-incr': 0.5, 'nose/nose-scale-horiz-incr': 0.3, 'nose/nose-volume-incr': 0.3, 'cheek/*-cheek-bones-incr': 0.4, 'eyebrows/eyebrows-trans-down': 0.5, 'eyebrows/eyebrows-angle-down': 0.3, 'mouth/mouth-upperlip-volume-decr': 0.4, 'mouth/mouth-lowerlip-volume-decr': 0.2, 'mouth/mouth-angles-down': 0.2, 'eyes/*-eye-height2-decr': 0.3, 'neck/neck-scale-horiz-incr': 0.4 }),
+  woman_tee: F({ 'head/head-oval': 0.4, 'nose/nose-scale-horiz-decr': 0.3, 'nose/nose-point-up': 0.3, 'nose/nose-scale-vert-decr': 0.2, 'chin/chin-width-decr': 0.3, 'cheek/*-cheek-bones-incr': 0.3, 'eyes/*-eye-height2-incr': 0.3, 'eyes/*-eye-corner2-up': 0.2, 'mouth/mouth-lowerlip-volume-incr': 0.3, 'mouth/mouth-cupidsbow-incr': 0.3 }),
+  // the manager: a round face, a tight mouth turned down, brows drawn together
+  woman_office: F({ 'head/head-round': 0.3, 'nose/nose-scale-vert-incr': 0.2, 'nose/nose-point-down': 0.2, 'chin/chin-prominent-incr': 0.3, 'mouth/mouth-scale-horiz-incr': 0.3, 'mouth/mouth-angles-down': 0.5, 'mouth/mouth-upperlip-volume-decr': 0.4, 'eyebrows/eyebrows-angle-down': 0.4, 'cheek/*-cheek-volume-incr': 0.3, 'neck/neck-double-incr': 0.3, 'eyes/*-eye-corner2-down': 0.2 }),
+  // grandma: age in the nose, ears, eyes and cheeks; a mouth that still smiles
+  woman_old_dress: F({ 'head/head-age-incr': 0.5, 'nose/nose-scale-vert-incr': 0.3, 'nose/nose-point-down': 0.3, 'ears/*-ear-lobe-incr': 0.4, 'ears/*-ear-scale-incr': 0.3, 'eyes/*-eye-bag-incr': 0.6, 'cheek/*-cheek-volume-decr': 0.3, 'cheek/*-cheek-trans-down': 0.4, 'mouth/mouth-upperlip-volume-decr': 0.5, 'mouth/mouth-lowerlip-volume-decr': 0.3, 'mouth/mouth-angles-up': 0.3, 'chin/chin-jaw-drop-incr': 0.2, 'neck/neck-double-incr': 0.4 }),
+};

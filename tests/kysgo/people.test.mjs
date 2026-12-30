@@ -33,6 +33,8 @@ export default async function people() {
     check('every person has teeth and a tongue behind the lips, pupils located in the eye texture, blended brows and lashes', !bad, bad);
     PP.setPeopleTier('high'); const ms = PP.personMeshes('man_tee', bones(metas.man_tee), { hq: true }), eye = ms.find((m) => m.userData.part.name === 'eyes').material, brow = ms.find((m) => m.userData.part.name === 'brows').material, sh = compile(eye);
     check('eyes: limbus, lid shade and catch-light are in the shader; brows are blended without writing depth', /pIris/.test(sh.fragmentShader) && /outgoingLight \+= vec3\(1\.0, 0\.98/.test(sh.fragmentShader) && sh.uniforms.pIris && brow.transparent && !brow.depthWrite); }
+  { const T = await import(new URL('../../tools/people/people.mjs', import.meta.url)), keys = T.PEOPLE.map((p) => JSON.stringify(T.FACES[p.name] || null)), w = Object.values(T.FACES).flat().map((x) => x[1]);
+    check('each of the twelve bodies has a face recipe of its own, every shape between 0 and 0.6 (no caricatures)', T.PEOPLE.length === 12 && new Set(keys).size === 12 && !keys.includes('null') && w.every((x) => x > 0 && x <= 0.6), new Set(keys).size + ' recipes, max ' + Math.max(...w)); }
   // dyes: the gamer's green tee, dark hair, and a skin of another name
   PP.setPeopleTier('ultra'); const g = S.AGENT_BY_ID.a_t_gamer.look.person, ms = PP.personMeshes(g.n, bones(metas[g.n]), { hq: true, look: g }), by = (k) => ms.find((m) => m.userData.part.name === k).material;
   const hex = (c) => '#' + c.getHexString(); check('dyes colour the cloth and the hair, skin stays undyed', hex(by('top').color) === g.tint.top && hex(by('hair').color) === g.tint.hair && hex(by('body').color) === '#ffffff', hex(by('top').color) + ' ' + hex(by('hair').color));

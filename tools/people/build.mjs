@@ -4,7 +4,7 @@
 // own bind matrices, so the game's animations move it with no retargeting at run time. Needs @napi-rs/canvas (dev
 // only, for resizing textures), resolved from the folder the tool is run in.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, statSync } from 'node:fs'; import { join, basename } from 'node:path'; import { createRequire } from 'node:module';
-import { M, V, loadObj, loadTarget, applyTarget, loadMhmat, loadMhclo, fit } from './mh.mjs'; import { PEOPLE, SKINS } from './people.mjs';
+import { M, V, loadObj, loadTarget, applyTarget, loadMhmat, loadMhclo, fit } from './mh.mjs'; import { PEOPLE, SKINS, FACES } from './people.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const MPFB = arg('mpfb'), ASSETS = arg('assets'), GAME = arg('game', 'kysgo'), OUT = arg('out', join(GAME, 'models/people')), ONLY = arg('only', '');
 const { createCanvas, loadImage } = createRequire(process.cwd() + '/')('@napi-rs/canvas');
@@ -122,7 +122,7 @@ function part(obj, pos, skin, keep, puff = 0) {
 async function build(spec) {
   // 1. the body's shape
   const v = Float64Array.from(base.v);
-  for (const [t, w] of spec.shape) applyTarget(v, loadTarget(join(MPFB, 'targets', t + '.target.gz')), w);
+  for (const [t, w] of [...spec.shape, ...(FACES[spec.name] || [])]) applyTarget(v, loadTarget(join(MPFB, 'targets', t + '.target.gz')), w);
   const gv = new Float64Array(v.length); for (let i = 0; i < NV; i++) toGame(v, gv, i);
   // 2. its joints, and for each game bone the matrix that carries this body's bone onto the game's bone at rest
   const J = {}; for (const [name, b] of Object.entries(rig)) { const n = name.replace('mixamorig:', ''), h = jointAt(b.head, v), t = jointAt(b.tail, v), o = new Float64Array(6); toGame(Float64Array.from([...h, ...t]), o, 0); toGame(Float64Array.from([...h, ...t]), o, 1); J[n] = { head: [o[0], o[1], o[2]], tail: [o[3], o[4], o[5]] }; }
