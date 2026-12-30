@@ -9,6 +9,7 @@ import { litPatch } from './world.js';
 import { glowMask, glowify, gunSurface } from './models.js';
 import { loadGLB, modelManifest, modelFile, texTierKey } from './glb.js';
 import { personReady, personMeshes } from './people.js';
+import { tpRecoilStep } from './vmanim.js';
 
 let D = null, P = null;
 // the real soldiers (models/, assetbuild.py): photographed-texture operators on a Mixamo skeleton, so the game's own
@@ -724,7 +725,7 @@ export function staggerTick(s, dt, planted = true) {
   return true;
 }
 export function soldierEvent(r, kind) {   // one-shot upper-body moves: 'fire' | 'reload' | 'throw' | 'hit'
-  if (kind === 'reload') r.reloadT = 1.6;   // the left hand leaves the gun to swap the mag
+  if (kind === 'reload') r.reloadT = r.reloadD = (r.reloadS && r.reloadS.t) || 1.6;   // the left hand leaves the gun to swap the mag (how long and where to: vmanim.js tpReloadOf, set by the caller as r.reloadS)
   if (kind === 'throw' && r.human !== undefined) { r.throwT = THROW_T; return; }   // the real soldiers throw by IK (heldPose); the clip is for the simple rigs
   const a = r.act[kind + 'Up']; if (!a || r.dead) return;
   const speed = { fire: 1.6, reload: 1.1, throw: 2.2, hit: 1.4 }[kind] || 1;
@@ -1155,12 +1156,16 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
       if (!prone) leanTo(r, rt, STANCE[r.base] ?? 0.2);
       const aimWant = !(r.reloadT > 0) && (aim > 0 || (r.aimK || 0) > 0.01 || prone > 0.5) ? 1 : 0, runWant = !aimWant && /^run/.test(r.base) && !(crouch > 0.5) ? 1 : 0;
       const kS = 1 - Math.exp(-dt / 0.065); r.hA = (r.hA ?? aimWant) + (aimWant - (r.hA ?? aimWant)) * kS; r.hR = (r.hR ?? runWant) + (runWant - (r.hR ?? runWant)) * kS;
-      const hA = r.hA, hR = r.hR, pa = Math.max(-1.2, Math.min(1.2, pitch));
+      const RK = tpRecoilStep(r, dt), RS = r.reloadT > 0 ? (r.reloadS || RS0) : null, rOut = RS ? Math.sin(Math.min(1, (1 - r.reloadT / (r.reloadD || 1.6)) * 1.25) * Math.PI) : 0;   // the shot's kick (vmanim.js tpKick) and how far into a reload the hands are
+      if (RK && RK.sh && (B.Spine2 || B.Spine1)) turnWorld(B.Spine2 || B.Spine1, up, -RK.sh);   // the butt drives the right shoulder back; the gun (placed from the shoulder pocket below) goes with it
+      const hA = r.hA, hR = r.hR, pa = Math.max(-1.2, Math.min(1.2, pitch)) + (RK ? RK.rise : 0);
       const S = gm.userData.sock || {}, s = gm.scale.x, R0 = S.R ? S.R.position : (gm.userData.grip || V().set(0, 0, 0));
       const dirOf = (a, side, o) => o.copy(fwv).multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a)).addScaledVector(rt, side).normalize();
       const dirA = dirOf(pa, 0, V()), dirRd = dirOf(Math.min(pa, 0.5) - (pistol ? 0.55 : 0.33), pistol ? 0 : -0.06, V()), dirRn = dirOf(pistol ? -0.95 : -0.6, pistol ? -0.05 : -0.3, V());
       const dir = V().copy(dirRd).lerp(dirA, hA).lerp(dirRn, hR * (1 - hA)).normalize();
+      if (RS) dir.addScaledVector(up, -Math.sin(RS.dip * rOut)).normalize();   // a reload: the muzzle drops (a pistol or revolver comes up) while the hand works
       const zA = V().copy(dir).negate(), yA = V().copy(up).addScaledVector(zA, -zA.y).normalize(), xA = V().crossVectors(yA, zA);
+      if (RS) { yA.addScaledVector(xA, RS.cant * rOut).normalize(); xA.crossVectors(yA, zA); }   // and the gun rolls its magazine well in toward the hand
       _m.makeBasis(xA, yA, zA); _q.setFromRotationMatrix(_m);
       const eye = B.Head.getWorldPosition(V()).addScaledVector(up, 0.075).addScaledVector(fwv, 0.08);
       const off = (P, o) => o.copy(P).sub(R0).multiplyScalar(s).applyQuaternion(_q);   // a socket's offset from grip_R in the world, at this orientation
@@ -1172,6 +1177,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
         const chest = (B.Spine2 || B.Spine1).getWorldPosition(V()), gR = V().copy(chest).addScaledVector(fwv, 0.27).addScaledVector(up, 0.0).addScaledVector(rt, 0.03);   // compressed ready: the gun in close at the sternum
         const gRn = V().copy(chest).addScaledVector(fwv, 0.22).addScaledVector(up, -0.08).addScaledVector(rt, 0.06);
         grip = gR.lerp(gA, hA).lerp(gRn, hR * (1 - hA));
+        if (RK) grip.addScaledVector(dirA, -RK.back);   // a pistol's kick comes back through the wrists and elbows
       } else {
         const Bk = S.B ? S.B.position : V().copy(R0).setZ(R0.z + 0.25), Ek = S.E && S.E.visible !== false ? S.E.position : V().copy(R0).setY(R0.y + 0.09), stock = (Bk.z - R0.z) * s > 0.12;
         const pocket = B.RightArm.getWorldPosition(V()).addScaledVector(rt, -0.075).addScaledVector(fwv, 0.05).addScaledVector(up, -0.035);   // the shoulder pocket: inboard of the joint, on the chest
@@ -1183,6 +1189,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
         const butRd = V().copy(butA).addScaledVector(up, -0.03), butRn = V().copy(pocket).addScaledVector(up, -0.09).addScaledVector(rt, -0.03).addScaledVector(fwv, stock ? 0.02 : 0.12);
         const but = butRd.lerp(butA, hA).lerp(butRn, hR * (1 - hA));
         grip = V().copy(but).sub(off(Bk, V()));
+        if (RK && !stock) grip.addScaledVector(dirA, -RK.back);   // nothing on the shoulder: the arms take it
       }
       tg.quaternion.copy(_gq2.copy(gq).invert().multiply(_q));
       tg.position.copy(grip); r.g.worldToLocal(tg.position);
@@ -1202,11 +1209,11 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
         const reach = 0.92 * (B.LeftArm.getWorldPosition(_t1).distanceTo(B.LeftForeArm.getWorldPosition(_t2)) + B.LeftForeArm.getWorldPosition(_t1).distanceTo(B.LeftHand.getWorldPosition(_t2)) + 0.07);
         for (let k = 0; k < 12 && fore.distanceTo(shL) > reach; k++) fore.addScaledVector(dir, -0.025);   // out of reach: the hand slides back along the handguard (a shorter, C-clamp style hold)
       }
-      if (!pistol && r.reloadT > 0 && B.Hips) {   // reload: the left hand drops to the mag pouch and brings a fresh one up
-        const k = 1 - r.reloadT / 1.6, out = Math.sin(Math.min(1, k * 1.25) * Math.PI), pouch = B.Hips.getWorldPosition(V()).addScaledVector(rt, -0.18).addScaledVector(up, 0.05);
-        fore.lerp(pouch, out);
+      if (RS && B.Hips) {   // reload, by class of weapon: the left hand goes to the mag pouch and brings a fresh one up; a shotgun's hand feeds the port under the receiver; a belt-fed's goes over the feed cover
+        const to = RS.to === 'port' ? V().copy(grip).addScaledVector(dir, 0.1).addScaledVector(yA, -0.07).addScaledVector(xA, -0.03) : RS.to === 'top' ? V().copy(grip).addScaledVector(dir, 0.12).addScaledVector(yA, 0.11).addScaledVector(xA, -0.04) : B.Hips.getWorldPosition(V()).addScaledVector(rt, -0.18).addScaledVector(up, 0.05);
+        fore.lerp(to, RS.to === 'pouch' ? rOut : Math.min(1, rOut * 1.6));
       }
-      r.wrapL = pistol ? { p: V().copy(grip), d: V().copy(r.wrapR.d), rad: 0.042 } : r.reloadT > 0 ? null : { p: V().copy(fore).addScaledVector(yA, 0.058), d: V().copy(dir), rad: 0.024 };   // pistol: round the firing hand
+      r.wrapL = r.reloadT > 0 ? null : pistol ? { p: V().copy(grip), d: V().copy(r.wrapR.d), rad: 0.042 } : { p: V().copy(fore).addScaledVector(yA, 0.058), d: V().copy(dir), rad: 0.024 };   // pistol: round the firing hand
       reachPalm(r, 'Left', fore, pistol ? V().copy(dir).addScaledVector(yA, -0.3) : V().copy(xA).addScaledVector(dir, 0.35).addScaledVector(yA, 0.2), pistol ? V().copy(xA) : V().copy(yA),
         V().copy(shL).addScaledVector(up, -0.7).addScaledVector(xA, -0.25).addScaledVector(dir, 0.15));   // elbow down under the gun
     } else if (armed && r.human !== undefined && B.RightForeArm && B.LeftForeArm) heldPose(r, cat, ap, dt, tg, gm);   // knife, grenade, bomb: up in the hand, readable
@@ -1330,14 +1337,15 @@ function kneelHands(r, cat, tg, gm, plantK, defuseK) {
 // a reload seen from outside: the left hand brings a fresh magazine up from the pouch and seats it (the empty one has
 // already dropped to the floor: game.js fx). One small box, only while it is in the hand.
 let magGeoTP = null, magMatTP = null;
+const RS0 = { cls: 'rifle', t: 1.6, dip: 0, cant: 0, mag: true, to: 'pouch' };   // the reload before per-class reloads (anything that sets no r.reloadS)
 function reloadMag(r, cat) {
-  const on = r.reloadT > 0 && !r.dead && ['rifle', 'smg', 'heavy', 'sniper'].includes(cat) && r.bones.LeftHand;
+  const RS = r.reloadS || RS0, on = r.reloadT > 0 && !r.dead && RS.mag && ['rifle', 'smg', 'heavy', 'sniper', 'pistol'].includes(cat) && r.bones.LeftHand;
   if (!on) { if (r.tpMag) r.tpMag.visible = false; return; }
   if (!r.tpMag) {
     if (!magGeoTP) { magGeoTP = new THREE.BoxGeometry(0.03, 0.13, 0.065); magGeoTP.translate(0, -0.03, 0); magMatTP = new THREE.MeshStandardMaterial({ color: 0x23231f, roughness: 0.55, metalness: 0.35 }); }
     r.tpMag = new THREE.Mesh(magGeoTP, magMatTP); r.tpMag.castShadow = false; r.g.add(r.tpMag);
   }
-  const k = 1 - r.reloadT / 1.6; r.tpMag.visible = k > 0.25 && k < 0.78;
+  const k = 1 - r.reloadT / (r.reloadD || 1.6); r.tpMag.visible = k > 0.25 && k < 0.78; r.tpMag.scale.setScalar(cat === 'pistol' ? 0.7 : RS.cls === 'belt' ? 1.5 : 1);   // a pistol magazine, a rifle's, an ammunition box
   if (!r.tpMag.visible) return;
   const B = r.bones, h = B.LeftHand.getWorldPosition(V()), m = B.LeftHandMiddle1 ? B.LeftHandMiddle1.getWorldPosition(V()) : V().copy(h);
   r.tpMag.position.copy(h.lerp(m, 0.5)); r.g.worldToLocal(r.tpMag.position);

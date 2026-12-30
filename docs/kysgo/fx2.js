@@ -2,15 +2,16 @@
 // meshes and sprites, the oldest reused), textures are painted once on small canvases, and no light is ever added or
 // removed at runtime (one muzzle light and one blast light live in the scene from the start, so no shader recompiles).
 //
-//   bullet holes per material (concrete crater + cracks, splintered wood, bright dented metal, a dust mark on soft
-//   ground) with dust and chips that match; sparks that ricochet off metal; blood that sprays in the shot's direction
+//   bullet holes per material (concrete crater + cracks, flaked plaster, brick, splintered wood, bright dented metal,
+//   starred glass, chipped tile, a hole in cloth, a divot in soil or sand: SURFACE below) with the dust, the pieces and
+//   the sound that match, all marks one draw call; sparks that ricochet off metal; blood that sprays in the shot's direction
 //   and splats on whatever is behind the victim (drying darker over a minute); a pool spreading under the dead; HE
 //   shrapnel sparks that bounce off the floor, a flash and a scorch mark; smoke that fills the room it lands in (it
 //   floods the floor cells around it and stops at walls), that bullets punch holes through and blasts push away; fire
 //   that runs over the ground and down slopes; ripples in water; barrel smoke after a burst; dropped magazines; knife
 //   gouges on walls.
 import * as THREE from '../sdk/three.module.min.js';
-import { litPatch, LIGHT } from './world.js';
+import { litPatch, LIGHT, MATS } from './world.js';
 import { loadGLB, modelManifest } from './glb.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -19,28 +20,75 @@ function canvasTex(size, paint) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 // ---- painted textures ----
-const holeTex = {
-  concrete: () => canvasTex(128, (g, s) => {
-    const c = s / 2, gr = g.createRadialGradient(c, c, 2, c, c, c * 0.95);
-    gr.addColorStop(0, 'rgba(10,9,8,1)'); gr.addColorStop(0.16, 'rgba(25,23,20,.95)'); gr.addColorStop(0.3, 'rgba(90,86,80,.75)'); gr.addColorStop(0.55, 'rgba(150,146,138,.35)'); gr.addColorStop(1, 'rgba(160,156,150,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, s, s);
-    g.strokeStyle = 'rgba(30,28,25,.7)'; g.lineWidth = 1.2;
-    for (let k = 0; k < 7; k++) { let a = Math.random() * 6.28, x = c, y = c; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 5; j++) { a += rnd(-0.5, 0.5); x += Math.cos(a) * rnd(5, 11); y += Math.sin(a) * rnd(5, 11); g.lineTo(x, y); } g.stroke(); }
-  }),
-  wood: () => canvasTex(128, (g, s) => {
+// What a round, a blade or a blast leaves on a surface. Each is painted into its own cell of ONE atlas (4 x 4 cells of
+// 128 px, the scorch mark a 2 x 2 block), so every mark in the game is one instanced draw call whatever it landed on.
+// All of them fade to nothing before the cell's edge: a far-off mip never shows the neighbour.
+const radial = (g, s, r, stops) => { const c = s / 2, gr = g.createRadialGradient(c, c, 1, c, c, r); for (const [k, col] of stops) gr.addColorStop(k, col); g.fillStyle = gr; g.fillRect(0, 0, s, s); };
+const cracksOut = (g, c, n, r0, steps, lo, hi, wob = 0.5) => { for (let k = 0; k < n; k++) { let a = Math.random() * 6.28, x = c + Math.cos(a) * r0, y = c + Math.sin(a) * r0; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < steps; j++) { a += rnd(-wob, wob); x += Math.cos(a) * rnd(lo, hi); y += Math.sin(a) * rnd(lo, hi); g.lineTo(x, y); } g.stroke(); } };
+const paintMark = {
+  concrete(g, s) {   // a crater: dark core, a paler ring of broken stone, hairline cracks running out
+    radial(g, s, s / 2 * 0.95, [[0, 'rgba(10,9,8,1)'], [0.16, 'rgba(25,23,20,.95)'], [0.3, 'rgba(90,86,80,.75)'], [0.55, 'rgba(150,146,138,.35)'], [1, 'rgba(160,156,150,0)']]);
+    g.strokeStyle = 'rgba(30,28,25,.7)'; g.lineWidth = 1.2; cracksOut(g, s / 2, 7, 0, 5, 5, 11);
+  },
+  plaster(g, s) {   // the skin knocked off in a flake: a ragged pale edge of fresh plaster round the darker wall under it, a small hole
+    const c = s / 2; g.fillStyle = 'rgba(236,228,206,.9)'; blob(g, c, c, 33, 0.3, 7); g.fillStyle = 'rgba(120,112,98,.95)'; blob(g, c + 1, c + 1, 26, 0.34, 7);
+    g.fillStyle = 'rgba(92,86,76,.9)'; blob(g, c, c, 15, 0.3, 6); g.fillStyle = 'rgba(14,12,10,1)'; blob(g, c, c, 6, 0.25, 5);
+    g.strokeStyle = 'rgba(60,54,46,.55)'; g.lineWidth = 1; cracksOut(g, c, 4, 30, 3, 4, 8, 0.4);
+  },
+  brick(g, s) {   // fired clay: a red-brown crater with a dusting of brick powder round it
+    radial(g, s, s / 2 * 0.9, [[0, 'rgba(14,8,6,1)'], [0.17, 'rgba(48,22,16,.95)'], [0.33, 'rgba(150,74,52,.8)'], [0.6, 'rgba(186,112,86,.35)'], [1, 'rgba(190,120,96,0)']]);
+    g.strokeStyle = 'rgba(52,24,18,.65)'; g.lineWidth = 1.3; cracksOut(g, s / 2, 5, 3, 4, 4, 9);
+    for (let k = 0; k < 26; k++) { const a = rnd(0, 6.28), d = rnd(18, 46); g.fillStyle = `rgba(${rnd(150, 200) | 0},${rnd(80, 120) | 0},${rnd(60, 90) | 0},${rnd(0.3, 0.7)})`; g.fillRect(s / 2 + Math.cos(a) * d, s / 2 + Math.sin(a) * d, rnd(1, 3), rnd(1, 3)); }
+  },
+  metal(g, s) {   // a dent: the paint gone in a bright ring round a dark dimple
+    radial(g, s, s / 2 * 0.6, [[0, 'rgba(20,20,22,1)'], [0.25, 'rgba(40,40,44,.9)'], [0.32, 'rgba(235,235,230,.95)'], [0.55, 'rgba(200,200,195,.5)'], [1, 'rgba(180,180,175,0)']]);
+  },
+  wood(g, s) {   // a dark hole with the grain torn up round it: pale splinters and dark splits, longer along the grain
     const c = s / 2; g.fillStyle = 'rgba(18,10,4,1)'; g.beginPath(); g.ellipse(c, c, 9, 7, 0, 0, 6.28); g.fill();
     for (let k = 0; k < 14; k++) { const a = Math.random() * 6.28, L = rnd(12, 30); g.strokeStyle = k % 2 ? 'rgba(220,180,120,.85)' : 'rgba(60,35,15,.8)'; g.lineWidth = rnd(1, 3); g.beginPath(); g.moveTo(c + Math.cos(a) * 6, c + Math.sin(a) * 6); g.lineTo(c + Math.cos(a) * L, c + Math.sin(a) * L * 0.6); g.stroke(); }
-  }),
-  metal: () => canvasTex(128, (g, s) => {
-    const c = s / 2, gr = g.createRadialGradient(c, c, 1, c, c, c * 0.6);
-    gr.addColorStop(0, 'rgba(20,20,22,1)'); gr.addColorStop(0.25, 'rgba(40,40,44,.9)'); gr.addColorStop(0.32, 'rgba(235,235,230,.95)'); gr.addColorStop(0.55, 'rgba(200,200,195,.5)'); gr.addColorStop(1, 'rgba(180,180,175,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, s, s);
-  }),
-  soft: () => canvasTex(64, (g, s) => {
-    const c = s / 2, gr = g.createRadialGradient(c, c, 1, c, c, c);
-    gr.addColorStop(0, 'rgba(40,32,22,.8)'); gr.addColorStop(0.4, 'rgba(70,58,40,.45)'); gr.addColorStop(1, 'rgba(80,66,46,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s);
-  }),
+  },
+  glass(g, s) {   // a bullet hole in a pane: a clean hole, a frosted crushed ring, straight cracks running out, a few rings joining them
+    const c = s / 2; radial(g, s, 22, [[0, 'rgba(8,10,12,.95)'], [0.2, 'rgba(8,10,12,.9)'], [0.27, 'rgba(244,250,255,.95)'], [0.6, 'rgba(226,240,250,.5)'], [1, 'rgba(226,240,250,0)']]);
+    // every crack is drawn twice, a dark line with a bright one beside it: a crack catches the light on one edge and
+    // shades the other, so it shows against a bright room as well as a dark one (white alone vanished on a pale wall)
+    const ang = []; for (let k = 0; k < 11; k++) ang.push(k / 11 * 6.28 + rnd(-0.2, 0.2));
+    const ray = (a, L) => { const b = a + rnd(-0.06, 0.06); for (const [col, w, o] of [['rgba(18,26,32,.7)', 1.6, 0.9], ['rgba(244,250,255,.95)', 1.0, 0]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(c + Math.cos(a) * 6 + o, c + Math.sin(a) * 6 + o); g.lineTo(c + Math.cos(b) * L + o, c + Math.sin(b) * L + o); g.stroke(); } };
+    for (const a of ang) ray(a, rnd(30, 58));
+    for (const rr of [16, 27, 40]) for (let k = 0; k < ang.length; k++) { if (Math.random() < 0.45) continue; const a0 = ang[k], a1 = ang[(k + 1) % ang.length] + (k === ang.length - 1 ? 6.28 : 0), r1 = rr + rnd(-3, 3);
+      for (const [col, w, o] of [['rgba(18,26,32,.55)', 1.3, 0.8], ['rgba(244,250,255,.75)', 0.8, 0]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(c + Math.cos(a0) * r1 + o, c + Math.sin(a0) * r1 + o); g.lineTo(c + Math.cos(a1) * r1 + o, c + Math.sin(a1) * r1 + o); g.stroke(); } }
+  },
+  crack(g, s) {   // a pane that has taken several rounds: long cracks from edge to edge, no hole of its own (laid over the whole pane)
+    const c = s / 2, paths = [];
+    for (let k = 0; k < 9; k++) { let a = k / 9 * 6.28 + rnd(-0.3, 0.3), x = c + rnd(-8, 8), y = c + rnd(-8, 8); const p = [[x, y]]; for (let j = 0; j < 6; j++) { a += rnd(-0.35, 0.35); x += Math.cos(a) * rnd(7, 11); y += Math.sin(a) * rnd(7, 11); p.push([x, y]); if (j === 2 && Math.random() < 0.6) { const b = a + rnd(0.5, 0.9) * (Math.random() < 0.5 ? -1 : 1); paths.push([[x, y], [x + Math.cos(b) * rnd(8, 16), y + Math.sin(b) * rnd(8, 16)]]); } } paths.push(p); }
+    for (const [col, w, o] of [['rgba(18,26,32,.6)', 1.5, 0.9], ['rgba(244,250,255,.85)', 0.9, 0]]) { g.strokeStyle = col; g.lineWidth = w; for (const p of paths) { g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x + o, y + o) : g.moveTo(x + o, y + o))); g.stroke(); } }   // (dark beside bright, as the bullet hole's cracks)
+    radial(g, s, s / 2, [[0, 'rgba(230,242,250,.16)'], [0.7, 'rgba(230,242,250,.08)'], [1, 'rgba(230,242,250,0)']]);
+  },
+  dirt(g, s) {   // a divot in soil: dark turned earth, clods thrown round it
+    radial(g, s, s / 2 * 0.9, [[0, 'rgba(24,17,11,.9)'], [0.35, 'rgba(52,38,25,.6)'], [0.7, 'rgba(70,52,36,.25)'], [1, 'rgba(70,52,36,0)']]);
+    for (let k = 0; k < 22; k++) { const a = rnd(0, 6.28), d = rnd(10, 44); g.fillStyle = `rgba(${rnd(30, 60) | 0},${rnd(22, 42) | 0},${rnd(14, 26) | 0},${rnd(0.4, 0.8)})`; g.beginPath(); g.arc(s / 2 + Math.cos(a) * d, s / 2 + Math.sin(a) * d, rnd(1, 3.2), 0, 6.28); g.fill(); }
+  },
+  sand(g, s) { radial(g, s, s / 2, [[0, 'rgba(40,32,22,.8)'], [0.4, 'rgba(70,58,40,.45)'], [1, 'rgba(80,66,46,0)']]); },   // a soft pock that the grains have half filled again
+  cloth(g, s) {   // a small hole punched through fabric: frayed threads, the pile pressed dark round it
+    const c = s / 2; radial(g, s, 30, [[0, 'rgba(6,5,5,1)'], [0.3, 'rgba(10,8,8,.9)'], [0.5, 'rgba(26,20,20,.45)'], [1, 'rgba(26,20,20,0)']]);
+    g.lineWidth = 0.9; for (let k = 0; k < 16; k++) { const a = rnd(0, 6.28); g.strokeStyle = k % 2 ? 'rgba(210,200,190,.55)' : 'rgba(20,16,16,.7)'; g.beginPath(); g.moveTo(c + Math.cos(a) * 8, c + Math.sin(a) * 8); g.quadraticCurveTo(c + Math.cos(a + 0.3) * 14, c + Math.sin(a + 0.3) * 14, c + Math.cos(a + rnd(-0.3, 0.3)) * rnd(15, 24), c + Math.sin(a + rnd(-0.3, 0.3)) * rnd(15, 24)); g.stroke(); }
+  },
+  tile(g, s) {   // glazed ceramic: the glaze spalled off in a pale chip, a dark hole, a few long straight cracks
+    const c = s / 2; g.fillStyle = 'rgba(232,230,222,.85)'; blob(g, c, c, 24, 0.22, 6); g.fillStyle = 'rgba(150,140,128,.9)'; blob(g, c, c, 17, 0.3, 6); g.fillStyle = 'rgba(14,12,11,1)'; blob(g, c, c, 7, 0.25, 5);
+    g.strokeStyle = 'rgba(32,30,28,.75)'; g.lineWidth = 1.1; for (let k = 0; k < 4; k++) { const a = rnd(0, 6.28), L = rnd(34, 58); g.beginPath(); g.moveTo(c + Math.cos(a) * 14, c + Math.sin(a) * 14); g.lineTo(c + Math.cos(a) * L, c + Math.sin(a) * L); g.stroke(); }
+  },
+  gouge(g, s) {   // a knife scrape: a long bright-edged groove
+    g.fillStyle = 'rgba(25,22,20,.9)'; g.beginPath(); g.ellipse(s / 2, s / 2, s * 0.46, 3, 0, 0, 6.28); g.fill();
+    g.fillStyle = 'rgba(210,205,195,.7)'; g.beginPath(); g.ellipse(s / 2, s / 2 - 3, s * 0.42, 1.2, 0, 0, 6.28); g.fill();
+  },
+  scorch(g, s) {   // where a grenade went off: soot, darkest in the middle, streaked outwards
+    const c = s / 2; radial(g, s, c, [[0, 'rgba(8,7,6,.95)'], [0.35, 'rgba(20,18,15,.75)'], [0.7, 'rgba(30,26,22,.3)'], [1, 'rgba(30,26,22,0)']]);
+    g.strokeStyle = 'rgba(10,9,8,.6)'; for (let k = 0; k < 24; k++) { const a = Math.random() * 6.28; g.lineWidth = rnd(1, 3); g.beginPath(); g.moveTo(c + Math.cos(a) * 30, c + Math.sin(a) * 30); g.lineTo(c + Math.cos(a) * rnd(70, 120), c + Math.sin(a) * rnd(70, 120)); g.stroke(); }
+  },
 };
+// [column, row, cells across]; MARK_UV: the same as [u0, v0, size] in texture space (canvas row 0 is the top of the texture)
+const MARK_CELL = { concrete: [0, 0, 1], plaster: [1, 0, 1], brick: [2, 0, 1], metal: [3, 0, 1], wood: [0, 1, 1], glass: [1, 1, 1], dirt: [2, 1, 1], sand: [3, 1, 1], cloth: [0, 2, 1], tile: [1, 2, 1], gouge: [0, 3, 1], crack: [1, 3, 1], scorch: [2, 2, 2] };
+export const MARK_UV = Object.fromEntries(Object.entries(MARK_CELL).map(([k, [cx, cy, n]]) => [k, [cx / 4, 1 - (cy + n) / 4, n / 4]]));
+const markAtlas = () => canvasTex(512, (g) => { for (const [k, [cx, cy, n]] of Object.entries(MARK_CELL)) { g.save(); g.translate(cx * 128, cy * 128); g.beginPath(); g.rect(0, 0, n * 128, n * 128); g.clip(); paintMark[k](g, n * 128); g.restore(); } });
 const splatTex = () => canvasTex(256, (g, s) => {   // a high-velocity spatter: a dense centre, droplets and streaks outwards
   const c = s / 2; g.fillStyle = 'rgba(255,255,255,1)';
   for (let k = 0; k < 9; k++) { g.beginPath(); g.ellipse(c + rnd(-14, 14), c + rnd(-10, 10), rnd(10, 26), rnd(8, 18), rnd(0, 3), 0, 6.28); g.fill(); }
@@ -94,28 +142,51 @@ const woundTex = () => canvasTex(128, (g, s) => {   // an entry wound in cloth: 
   g.fillStyle = 'rgba(8,1,1,1)'; blob(g, c, c, 5, 0.3, 5);   // the hole
   g.strokeStyle = 'rgba(30,26,22,.9)'; g.lineWidth = 1.2; for (let k = 0; k < 10; k++) { const a = rnd(0, 6.28); g.beginPath(); g.moveTo(c + Math.cos(a) * 13, c + Math.sin(a) * 13); g.lineTo(c + Math.cos(a) * rnd(16, 22), c + Math.sin(a) * rnd(16, 22)); g.stroke(); }   // torn threads
 });
-const scorchTex = () => canvasTex(256, (g, s) => {
-  const c = s / 2, gr = g.createRadialGradient(c, c, 4, c, c, c);
-  gr.addColorStop(0, 'rgba(8,7,6,.95)'); gr.addColorStop(0.35, 'rgba(20,18,15,.75)'); gr.addColorStop(0.7, 'rgba(30,26,22,.3)'); gr.addColorStop(1, 'rgba(30,26,22,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s);
-  g.strokeStyle = 'rgba(10,9,8,.6)'; for (let k = 0; k < 24; k++) { const a = Math.random() * 6.28; g.lineWidth = rnd(1, 3); g.beginPath(); g.moveTo(c + Math.cos(a) * 30, c + Math.sin(a) * 30); g.lineTo(c + Math.cos(a) * rnd(70, 120), c + Math.sin(a) * rnd(70, 120)); g.stroke(); }
-});
-const gougeTex = () => canvasTex(128, (g, s) => {   // a knife scrape: a long bright-edged groove
-  g.fillStyle = 'rgba(25,22,20,.9)'; g.beginPath(); g.ellipse(s / 2, s / 2, s * 0.46, 3, 0, 0, 6.28); g.fill();
-  g.fillStyle = 'rgba(210,205,195,.7)'; g.beginPath(); g.ellipse(s / 2, s / 2 - 3, s * 0.42, 1.2, 0, 0, 6.28); g.fill();
-});
 const softTex = () => canvasTex(64, (g, s) => { const c = s / 2, gr = g.createRadialGradient(c, c, 1, c, c, c); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); });
 const ringTex = () => canvasTex(128, (g, s) => { const c = s / 2; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 5; g.beginPath(); g.arc(c, c, c - 6, 0, 6.28); g.stroke(); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 10; g.beginPath(); g.arc(c, c, c - 14, 0, 6.28); g.stroke(); });
 
-const MAT_CLASS = { metal: 'metal', cred: 'metal', cblue: 'metal', cgreen: 'metal', corange: 'metal', bus: 'metal', potty: 'metal', steel: 'metal',
-  wood: 'wood', crate: 'wood', darkwood: 'wood', fence: 'wood', sand: 'soft', dirt: 'soft', grass: 'soft', snow: 'soft', carpet: 'soft', water: 'water' };
+// ---- what a round does to each kind of surface --------------------------------------------------------------------
+// Every map material belongs to one class (one nobody listed is concrete); the class decides the mark left behind, the
+// dust knocked out, the pieces that fly (how many, how fast, what shape), the sparks, and the sound. Bodies are 'flesh'
+// (blood(), below) and never get a hole of this kind.
+const MAT_CLASS = { concrete: 'concrete', asphalt: 'concrete', rock: 'concrete', trim: 'concrete', sill: 'concrete',
+  plaster: 'plaster', sandwall: 'plaster', yellow: 'plaster', green: 'plaster', brick: 'brick', roof: 'brick',
+  metal: 'metal', cred: 'metal', cblue: 'metal', cgreen: 'metal', corange: 'metal', bus: 'metal', potty: 'metal', steel: 'metal',
+  wood: 'wood', crate: 'wood', darkwood: 'wood', fence: 'wood', tile: 'tile', glass: 'glass', neon: 'glass',
+  dirt: 'dirt', grass: 'dirt', sand: 'sand', snow: 'sand', carpet: 'cloth', velvet: 'cloth', cloth: 'cloth', water: 'water', lava: 'water', flesh: 'flesh' };
 export const matClass = (m) => MAT_CLASS[m] || 'concrete';
+export const softGround = (m) => { const c = matClass(m); return c === 'sand' || c === 'dirt' || c === 'cloth'; };   // blood soaks in instead of pooling
+// size: the mark's width in metres; dust: the puff's colour (none: nothing powdery comes off) and size; chips: the
+// pieces' colours, n how many, v their speed, chip their size, stretch their shape (5 a splinter, 0.3 a flake), glow:
+// they are sparks; sparks: streaks thrown off the face; tint: take the wall's own colour for the dust and the first chip
+export const SURFACE = {
+  concrete: { size: [0.08, 0.12], dust: '#a9a69e', puff: 0.14, chips: ['#9a9a96', '#c8c8c0', '#6a6a66'], n: 6, v: 1.6, chip: 0.018, sparks: 1, tint: 1, snd: 'stone' },
+  plaster: { size: [0.12, 0.17], dust: '#ddd3bd', puff: 0.2, chips: ['#e6dcc4', '#cbbf9f', '#8a8272'], n: 7, v: 1.4, chip: 0.022, stretch: 0.3, sparks: 0, tint: 1, snd: 'stone' },
+  brick: { size: [0.09, 0.13], dust: '#b46a4c', puff: 0.17, chips: ['#9a4f38', '#c0745a', '#6e3626'], n: 6, v: 1.7, chip: 0.02, sparks: 0, tint: 1, snd: 'stone' },
+  metal: { size: [0.05, 0.07], dust: null, chips: ['#fff3c0', '#ffd27a', '#ffffff'], n: 5, v: 3.2, chip: 0.011, glow: true, life: 0.22, sparks: 10, snd: 'metal' },
+  wood: { size: [0.1, 0.14], dust: '#c9a878', puff: 0.09, chips: ['#d8b07a', '#8a5a2a', '#5a3a1a'], n: 7, v: 2.0, chip: 0.011, stretch: 5, sparks: 0, snd: 'wood' },
+  glass: { size: [0.18, 0.26], dust: null, chips: ['#e6f6ff', '#a8c8d8', '#ffffff'], n: 8, v: 2.4, chip: 0.016, stretch: 0.25, sparks: 0, snd: 'glass' },
+  tile: { size: [0.11, 0.15], dust: '#e2e2de', puff: 0.1, chips: ['#f0f0ec', '#c8c8c4', '#8c8c88'], n: 6, v: 2.2, chip: 0.016, stretch: 0.3, sparks: 1, tint: 1, snd: 'tile' },
+  dirt: { size: [0.16, 0.22], dust: '#7a5e44', puff: 0.2, chips: ['#6e5238', '#8a6a4a', '#4a3828'], n: 6, v: 1.3, up: 1.2, chip: 0.022, sparks: 0, tint: 2, snd: 'dirt' },
+  sand: { size: [0.16, 0.24], dust: '#d8c49a', puff: 0.26, chips: ['#d8c49a', '#c8b07a', '#e8d8b0'], n: 5, v: 1.0, up: 1.1, chip: 0.014, sparks: 0, tint: 1, snd: 'dirt' },
+  cloth: { size: [0.045, 0.065], dust: '#8a7f78', puff: 0.08, chips: ['#6a5a58', '#9a8a86'], n: 3, v: 0.8, chip: 0.012, g: 0.25, stretch: 3, sparks: 0, tint: 1, snd: 'soft' },
+};
+// the wall's own colour in what comes off it (a yellow wall sheds yellow flakes, snow white powder, asphalt dark grit); made once per material
+const tints = new Map(), hex2 = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+function tintOf(mat, cls) {
+  const key = mat + '|' + cls; let t = tints.get(key); if (t) return t;
+  const S0 = SURFACE[cls] || SURFACE.concrete, c = (MATS[mat] || {}).c;
+  if (!S0.tint || !c) t = { dust: S0.dust, chips: S0.chips };
+  else { const own = '#' + hex2(c[0]) + hex2(c[1]) + hex2(c[2]), pale = '#' + hex2(c[0] * 0.6 + 96) + hex2(c[1] * 0.6 + 94) + hex2(c[2] * 0.6 + 88);
+    t = { dust: S0.tint === 1 && S0.dust ? pale : S0.dust, chips: [own, ...S0.chips.slice(1)] }; }
+  tints.set(key, t); return t;
+}
 
 export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ultra = false }) {
   let W = W0;
   const root = new THREE.Group(); root.name = 'combatfx'; scene.add(root);
-  const T = { concrete: holeTex.concrete(), wood: holeTex.wood(), metal: holeTex.metal(), soft: holeTex.soft(), splat: liquidTex(256, 256, (g, sz) => { const t0 = splatTex(); g.drawImage(t0.image, 0, 0); t0.dispose(); }, 4), pool: poolLiquid(), spray: sprayLiquid(), drip: dripLiquid(), wound: woundTex(), scorch: scorchTex(), gouge: gougeTex(), soft2: softTex(), ring: ringTex() };
+  const T = { marks: markAtlas(), splat: liquidTex(256, 256, (g, sz) => { const t0 = splatTex(); g.drawImage(t0.image, 0, 0); t0.dispose(); }, 4), pool: poolLiquid(), spray: sprayLiquid(), drip: dripLiquid(), wound: woundTex(), soft2: softTex(), ring: ringTex() };
   const plane = new THREE.PlaneGeometry(1, 1);
-  const decalMat = (map, color = 0xffffff, opacity = 1) => new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   // blood (Medium and up): lit like everything else (dark in the shade, never glowing), wet and glossy while fresh so it
   // catches the sky and the sun, then duller and browner as it dries
   // the liquid textures: shape in G (alphaMap), thickness in R (bumpMap). Fresh blood is near-black red with a mirror
@@ -158,7 +229,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     const im = new THREE.InstancedMesh(geo, mat, n); im.count = 0; im.renderOrder = 2; im.frustumCulled = false; im.visible = false; root.add(im);
     im.setColorAt(0, base); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
     const _c = new THREE.Color();
-    let dirty = false, dryAcc = 0;   // the instance buffers are only rebuilt and sent to the GPU on frames where a decal changed (they were rebuilt every frame, and once per added decal)
+    let dirty = false, dryAcc = 0, lim = n;   // lim: how many are kept at once (the density setting, never more than the buffer holds)   // the instance buffers are only rebuilt and sent to the GPU on frames where a decal changed (they were rebuilt every frame, and once per added decal)
     function flush() {
       im.count = list.length; im.visible = list.length > 0; if (!list.length) return;
       for (let i = 0; i < list.length; i++) { const d = list[i]; d.m.updateMatrix(); im.setMatrixAt(i, d.m.matrix); im.setColorAt(i, d.own ? d.col : base); iOR.setXY(i, d.alpha, d.rough); }
@@ -166,17 +237,17 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     }
     return {
       add(p, nrm, size, spin = Math.random() * 6.28, stretch = 1, opts = {}) {
-        let d = list.length >= n ? list.shift() : null;
+        let d = null; while (list.length >= lim) d = list.shift();
         if (!d) d = { m: new THREE.Object3D(), col: new THREE.Color() };
         const m = d.m; m.position.set(p.x + nrm.x * 0.012, p.y + nrm.y * 0.012, p.z + nrm.z * 0.012); m.quaternion.identity(); m.rotation.set(0, 0, 0);
         if (opts.along && nrm.y > 0.9) m.rotation.set(-Math.PI / 2, 0, Math.atan2(-opts.along.z, opts.along.x));   // on the floor: the streaks point the way the blood flew
         else { m.lookAt(p.x + nrm.x, p.y + nrm.y, p.z + nrm.z); m.rotateZ(opts.along ? Math.atan2(opts.along.y, opts.along.x * nrm.z - opts.along.z * nrm.x) : spin); }   // on a wall: along the shot's path across it
         m.scale.set(size * stretch, size, 1);
-        d.t = 0; d.life = opts.life ?? life; d.grow = opts.grow || 0; d.size = size; d.max = opts.max || size; d.dry = opts.dry || 0; d.op = (opts.opacity ?? 1) * (opts.own ? 1 : baseOp); d.stretch = stretch;
+        d.t = 0; d.life = (opts.life ?? life) * lifeK(); d.grow = opts.grow || 0; d.size = size; d.max = opts.max || size; d.dry = opts.dry || 0; d.op = (opts.opacity ?? 1) * (opts.own ? 1 : baseOp); d.stretch = stretch;
         d.r0 = opts.soak ? 0.75 : 0.12; d.r1 = opts.soak ? 0.95 : 0.7; d.c0 = opts.soak ? SOAK : FRESH; d.drip = opts.drip || 0; d.len = 0.02; d.own = !!opts.own;
         if (d.drip) { d.top = d.top || new THREE.Vector3(); d.top.set(p.x + nrm.x * 0.013, p.y, p.z + nrm.z * 0.013); d.floor = opts.floor ?? -1e9; m.scale.set(size, d.len, 1); }
-        d.alpha = d.op; d.rough = d.own && std ? d.r0 : baseR;
-        if (d.own) d.col.copy(std ? d.c0 : LOWF);
+        d.alpha = d.op; d.rough = d.own && std ? d.r0 : baseR; d.lk = std ? 1 : lightAt(p.x + nrm.x * 0.05, p.y + nrm.y * 0.05, p.z + nrm.z * 0.05);   // (the plain low-tier blood has no lighting of its own: it takes the light of where it lies, once)
+        if (d.own) { d.col.copy(std ? d.c0 : LOWF); if (!std) d.col.multiplyScalar(d.lk); }
         d.dried = false; list.push(d); dirty = true; return d;
       },
       tick(dt) {
@@ -188,26 +259,75 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
           if (d.drip && d.len < d.drip) {   // a run down a wall: grows downward from where it landed, stops at the floor
             const l0 = d.len; d.len = Math.min(d.drip, d.len + dt * 0.35 * (1 - d.len / d.drip * 0.85), Math.max(0.02, d.top.y - d.floor)); if (d.len !== l0) { d.m.scale.y = d.len; d.m.position.set(d.top.x, d.top.y - d.len / 2, d.top.z); dirty = true; }
           }
-          if (dryStep && d.dry && d.own && !d.dried) { const k = Math.min(1, d.t / d.dry); if (std) { d.col.copy(d.c0).lerp(DRY, k); d.rough = d.r0 + (d.r1 - d.r0) * k * k; } else d.col.copy(LOWF).lerp(LOWD, k); if (k >= 1) d.dried = true; dirty = true; }
+          if (dryStep && d.dry && d.own && !d.dried) { const k = Math.min(1, d.t / d.dry); if (std) { d.col.copy(d.c0).lerp(DRY, k); d.rough = d.r0 + (d.r1 - d.r0) * k * k; } else d.col.copy(LOWF).lerp(LOWD, k).multiplyScalar(d.lk); if (k >= 1) d.dried = true; dirty = true; }
           if (d.t > d.life) { const f = Math.max(0, 1 - (d.t - d.life) / 3); d.alpha = d.op * f; if (f <= 0) list.splice(i, 1); dirty = true; }
         }
         if (dirty) { dirty = false; flush(); }
       },
       clear() { list.length = 0; dirty = false; flush(); },
-      get count() { return list.length; },
+      setCap(k) { lim = Math.max(4, Math.min(n, Math.round(n * k))); while (list.length > lim) { list.shift(); dirty = true; } },
+      get count() { return list.length; }, get cap() { return lim; }, size: n, mesh: im,
     };
   }
-  const holes = { concrete: ring(70, decalMat(T.concrete)), wood: ring(40, decalMat(T.wood)), metal: ring(40, decalMat(T.metal)), soft: ring(40, decalMat(T.soft, 0xffffff, 0.8)) };
-  const splats = ring(ultra ? 160 : hq ? 96 : 48, bloodMat(T.splat), 70), sprays = ring(ultra ? 64 : hq ? 40 : 16, bloodMat(T.spray), 90), drips = ring(ultra ? 48 : hq ? 28 : 10, bloodMat(T.drip), 120), pools = ring(ultra ? 32 : 24, bloodMat(T.pool, 0, 0.97), 90), scorches = ring(10, decalMat(T.scorch), 120), gouges = ring(24, decalMat(T.gouge), 120);
+  // ---- settings: how much of everything (effects density) and how long marks stay (decal persistence) ----
+  // density scales what is thrown (chips, sparks, dust, drops) and how many marks are kept at once; markLife is how
+  // long a bullet hole stays (seconds; blood and soot stay in proportion: at the default 30 they keep their old times)
+  let density = 1, markLife = 30;
+  const dn = (n) => (n <= 0 ? 0 : Math.max(1, Math.round(n * density))), lifeK = () => markLife / 30;
+  // how bright the scene is at a point (about 0.12 in a dark room at night, 1 in the noon sun): the baked sun shadow and
+  // the light probes the world already holds, read once when something is made, never per frame
+  const _pr = [1, 1, 1], lum = (c) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+  function lightAt(x, y, z) {
+    if (!W || !W.sunAt || !LIGHT.sunCol) return 1;
+    const a = W.probeAt ? W.probeAt(x, z, _pr) : _pr, amb = (a[0] + a[1] + a[2]) / 3;
+    return Math.max(0.12, Math.min(1.15, 0.45 * amb * lum(LIGHT.skyCol.value) / 0.5 + 0.6 * W.sunAt(x, y + 0.05, z) * lum(LIGHT.sunCol.value) / 0.76));
+  }
+  // ---- every mark on a surface (a bullet hole in each material, knife gouges, scorch marks, cracks in glass): ONE
+  // instanced draw call off one atlas. A fixed buffer of MARKS slots used as a ring (the oldest is written over), of
+  // which the density setting opens 16..MARKS; each mark carries its atlas cell, its opacity and the light where it lies.
+  const MARKS = 256;
+  const marks = (() => {
+    const geo = plane.clone(), iUV = new THREE.InstancedBufferAttribute(new Float32Array(MARKS * 4), 4), iA = new THREE.InstancedBufferAttribute(new Float32Array(MARKS), 1);
+    iUV.setUsage(THREE.DynamicDrawUsage); iA.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('iUV', iUV); geo.setAttribute('iA', iA);
+    const mat = new THREE.MeshBasicMaterial({ map: T.marks, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });   // two-sided: a cracked pane is seen from both rooms
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 iUV; attribute float iA; varying float vMA;').replace('#include <uv_vertex>', '#include <uv_vertex>\n\tvMapUv = iUV.xy + vMapUv * iUV.zw; vMA = iA;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMA;').replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.a *= vMA;'); };
+    mat.customProgramCacheKey = () => 'marks-atlas';
+    const im = new THREE.InstancedMesh(geo, mat, MARKS); im.count = 0; im.renderOrder = 2; im.frustumCulled = false; im.visible = false; im.name = 'marks'; root.add(im);
+    const _c = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0, 0, 0), age = new Float32Array(MARKS), life = new Float32Array(MARKS), alive = new Uint8Array(MARKS), tag = new Int16Array(MARKS);
+    im.setColorAt(0, _c.setScalar(1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    let head = -1, live = 0, cap = 120;
+    const drop = (i) => { alive[i] = 0; live--; iA.setX(i, 0); iA.needsUpdate = true; im.setMatrixAt(i, zero); im.instanceMatrix.needsUpdate = true; if (!live) im.visible = false; };
+    return {
+      // p: the point; n: the surface normal; cell: MARK_UV entry; key: marks made with the same key can be taken away together (a pane's cracks when it falls)
+      add(p, n, size, cell, spin = Math.random() * 6.28, stretch = 1, lifeS = markLife, key = 0) {
+        const i = head = (head + 1) % cap; _o.position.set(p.x + n.x * 0.012, p.y + n.y * 0.012, p.z + n.z * 0.012); _o.quaternion.identity(); _o.rotation.set(0, 0, 0); _o.lookAt(p.x + n.x, p.y + n.y, p.z + n.z); _o.rotateZ(spin);
+        _o.scale.set(size * stretch, size, 1); _o.updateMatrix(); im.setMatrixAt(i, _o.matrix); im.setColorAt(i, _c.setScalar(lightAt(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05)));
+        iUV.setXYZW(i, cell[0], cell[1], cell[2], cell[2]); iA.setX(i, 1); age[i] = 0; life[i] = lifeS; tag[i] = key; if (!alive[i]) { alive[i] = 1; live++; }
+        if (i >= im.count) im.count = i + 1; im.visible = true; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; iUV.needsUpdate = true; iA.needsUpdate = true; return i;
+      },
+      tick(dt) {
+        if (!live) return;
+        for (let i = 0; i < im.count; i++) { if (!alive[i]) continue; age[i] += dt; if (age[i] <= life[i]) continue; const f = 1 - (age[i] - life[i]) / 2; if (f <= 0) drop(i); else { iA.setX(i, f); iA.needsUpdate = true; } }   // two seconds to fade out, then the slot is free
+      },
+      removeKey(key) { for (let i = 0; i < im.count; i++) if (alive[i] && tag[i] === key) drop(i); },
+      setCap(n) { n = Math.max(16, Math.min(MARKS, Math.round(n))); if (n === cap) return; if (n < cap) this.clear(); cap = n; },
+      clear() { for (let i = 0; i < im.count; i++) if (alive[i]) { iA.setX(i, 0); im.setMatrixAt(i, zero); alive[i] = 0; } live = 0; head = -1; im.count = 0; im.visible = false; iA.needsUpdate = true; im.instanceMatrix.needsUpdate = true; },
+      get count() { return live; }, get cap() { return cap; }, mesh: im,
+    };
+  })();
+  const splats = ring(ultra ? 160 : hq ? 96 : 48, bloodMat(T.splat), 70), sprays = ring(ultra ? 64 : hq ? 40 : 16, bloodMat(T.spray), 90), drips = ring(ultra ? 48 : hq ? 28 : 10, bloodMat(T.drip), 120), pools = ring(ultra ? 32 : 24, bloodMat(T.pool, 0, 0.97), 90);
+  splats.mesh.name = 'splats'; sprays.mesh.name = 'sprays'; drips.mesh.name = 'drips'; pools.mesh.name = 'pools';
 
   // ---- glowing sparks: additive, gravity, bounce off the floor, cool from white-yellow to orange and die ----
   const SPK = hq ? 260 : 120, spGeo = new THREE.BufferGeometry(), spPos = new Float32Array(SPK * 6), spCol = new Float32Array(SPK * 6);
   spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3)); spGeo.setAttribute('color', new THREE.BufferAttribute(spCol, 3));
   const sparkLines = new THREE.LineSegments(spGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  sparkLines.frustumCulled = false; root.add(sparkLines);
+  sparkLines.frustumCulled = false; sparkLines.visible = false; root.add(sparkLines);   // (drawn only while a spark is alive)
   const sp = Array.from({ length: SPK }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 0 })); let spi = 0, spBusy = false;   // spBusy: some spark is alive (with none, the pool is not walked or uploaded)
   function sparks(x, y, z, n, { dir = null, speed = 6, up = 2, life = 0.45, cone = 1 } = {}) {
-    if (n > 0) spBusy = true;
+    if (n > 0) { spBusy = true; sparkLines.visible = true; }
     for (let k = 0; k < n; k++) {
       const s = sp[spi = (spi + 1) % SPK], a = Math.random() * 6.28, el = rnd(-1, 1), sv = speed * rnd(0.4, 1.2);
       let vx = Math.cos(a) * Math.sqrt(1 - el * el), vy = el, vz = Math.sin(a) * Math.sqrt(1 - el * el);
@@ -229,7 +349,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       const r = 1.6 * k, gC = (0.5 + 0.6 * k) * k, b = 0.35 * k * k; spCol[o] = r; spCol[o + 1] = gC; spCol[o + 2] = b; spCol[o + 3] = r * 0.4; spCol[o + 4] = gC * 0.3; spCol[o + 5] = 0;
     }
     spGeo.attributes.position.needsUpdate = true; spGeo.attributes.color.needsUpdate = true;
-    if (!alive) spBusy = false;   // this pass cleared the last one: nothing more to do until the next spark
+    if (!alive) { spBusy = false; sparkLines.visible = false; }   // this pass cleared the last one: nothing more to do (or draw) until the next spark
   }
 
   // ---- lights that already exist: the muzzle flash and the blast light only change intensity ----
@@ -246,17 +366,17 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
   // and lit by the map's sun and sky. They fall, and the ones that land leave a small spot.
   const DN = ultra ? 900 : hq ? 600 : 260, dGeo = new THREE.InstancedBufferGeometry();
   dGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); dGeo.setIndex([0, 1, 2, 0, 2, 3]);
-  const dP = new Float32Array(DN * 3), dV = new Float32Array(DN * 3), dSA = new Float32Array(DN * 2), dT = new Float32Array(DN);
-  dGeo.setAttribute('iP', new THREE.InstancedBufferAttribute(dP, 3)); dGeo.setAttribute('iV', new THREE.InstancedBufferAttribute(dV, 3)); dGeo.setAttribute('iSA', new THREE.InstancedBufferAttribute(dSA, 2));
+  const dP = new Float32Array(DN * 3), dV = new Float32Array(DN * 3), dSA = new Float32Array(DN * 2), dT = new Float32Array(DN), dL = new Float32Array(DN).fill(1);   // dL: the scene's light where the drop was thrown (blood in a dark room is dark)
+  dGeo.setAttribute('iP', new THREE.InstancedBufferAttribute(dP, 3)); dGeo.setAttribute('iV', new THREE.InstancedBufferAttribute(dV, 3)); dGeo.setAttribute('iSA', new THREE.InstancedBufferAttribute(dSA, 2)); dGeo.setAttribute('iL', new THREE.InstancedBufferAttribute(dL, 1));
   dGeo.instanceCount = DN;
   const dMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { sunCol: LIGHT.sunCol, skyCol: LIGHT.skyCol },
-    vertexShader: `attribute vec3 iP; attribute vec3 iV; attribute vec2 iSA; varying vec2 vC; varying float vA;
-      void main() { vec4 c = viewMatrix * vec4(iP, 1.0); vec2 d = (viewMatrix * vec4(iV, 0.0)).xy; float sp = length(d);
+    vertexShader: `attribute vec3 iP; attribute vec3 iV; attribute vec2 iSA; attribute float iL; varying vec2 vC; varying float vA; varying float vL;
+      void main() { vL = iL; vec4 c = viewMatrix * vec4(iP, 1.0); vec2 d = (viewMatrix * vec4(iV, 0.0)).xy; float sp = length(d);
         vec2 ax = sp > 1e-4 ? d / sp : vec2(0.0, 1.0), ay = vec2(-ax.y, ax.x); float L = iSA.x + sp * 0.012;
         c.xy += ax * position.y * L + ay * position.x * iSA.x; vC = position.xy; vA = iSA.y; gl_Position = projectionMatrix * c; }`,
-    fragmentShader: `uniform vec3 sunCol; uniform vec3 skyCol; varying vec2 vC; varying float vA;
+    fragmentShader: `uniform vec3 sunCol; uniform vec3 skyCol; varying vec2 vC; varying float vA; varying float vL;
       void main() { float r = length(vC); if (r > 1.0 || vA <= 0.0) discard;
-        vec3 lit = sunCol * 2.2 + skyCol * 1.2;
+        vec3 lit = (sunCol * 2.2 + skyCol * 1.2) * vL;
         vec3 col = mix(vec3(0.16, 0.008, 0.005), vec3(0.055, 0.002, 0.0015), r * r) * lit;                // thick in the middle, darker at the rim
         col += lit * 0.35 * smoothstep(0.42, 0.0, length(vC - vec2(-0.32, 0.38)));                        // the wet highlight
         gl_FragColor = vec4(col, vA * smoothstep(1.0, 0.72, r));
@@ -265,12 +385,13 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       }` });
   const drops = new THREE.Mesh(dGeo, dMat); drops.frustumCulled = false; drops.renderOrder = 3; root.add(drops); let dI = 0;
   function dropEmit(x, y, z, { n = 8, speed = 2.5, up = 0.4, size = 0.012, life = 1.2, dir = null, spread = 0.5 } = {}) {
+    const lit = lightAt(x, y, z); if (n > 0) dGeo.attributes.iL.needsUpdate = true;
     for (let k = 0; k < n; k++) {
       const i = dI = (dI + 1) % DN, a = Math.random() * 6.28, sv = speed * rnd(0.35, 1.25);
       let vx = Math.cos(a) * spread, vz = Math.sin(a) * spread, vy = rnd(-0.3, 1) * up; if (dir) { vx += dir.x; vy += dir.y; vz += dir.z; }
       dP[i * 3] = x + rnd(-0.03, 0.03); dP[i * 3 + 1] = y + rnd(-0.03, 0.03); dP[i * 3 + 2] = z + rnd(-0.03, 0.03);
       dV[i * 3] = vx * sv; dV[i * 3 + 1] = vy * sv + up * rnd(0.2, 1.4); dV[i * 3 + 2] = vz * sv;
-      dSA[i * 2] = size * rnd(0.45, 1.6); dSA[i * 2 + 1] = 1; dT[i] = life * rnd(0.6, 1.3);
+      dSA[i * 2] = size * rnd(0.45, 1.6); dSA[i * 2 + 1] = 1; dT[i] = life * rnd(0.6, 1.3); dL[i] = lit;
     }
   }
   function tickDrops(dt) {
@@ -281,7 +402,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       dP[o] += dV[o] * dt; dP[o + 1] += dV[o + 1] * dt; dP[o + 2] += dV[o + 2] * dt;
       const gy = W ? W.groundAt(dP[o], dP[o + 2], dP[o + 1] + 0.3) : -1e9;
       if (dP[o + 1] <= gy || dT[i] <= 0) {
-        if (dP[o + 1] <= gy && gore > 0 && Math.random() < 0.18) splats.add({ x: dP[o], y: gy, z: dP[o + 2] }, _up, rnd(0.03, 0.07) * (dSA[i * 2] / 0.012), Math.random() * 6.28, 1, { own: true, dry: 40, life: 70 });
+        if (dP[o + 1] <= gy && gore > 0 && Math.random() < 0.18 && floorAt(dP[o], dP[o + 2], gy + 0.1, 0.05)) splats.add({ x: dP[o], y: gy, z: dP[o + 2] }, _up, rnd(0.03, 0.07) * (dSA[i * 2] / 0.012), Math.random() * 6.28, 1, { own: true, dry: 40, life: 70 });
         dSA[i * 2 + 1] = 0;
       }
     }
@@ -423,6 +544,15 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     fountains.push({ pos: () => (L.g.visible && L.t < 3 ? _lp.copy(L.cap.position).applyMatrix4(L.g.matrixWorld) : null), dur: 1.4, dir: { x: 0, y: -0.2, z: 0 }, t: 0, acc: 0, drip: 2 });
   }
   const _lp = new THREE.Vector3(), _sd = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), pending = [];
+  const NONE = Object.freeze({}), _ro = { x: 0, y: 0, z: 0 }, _hp = { x: 0, y: 0, z: 0, side: true }, _hp0 = new THREE.Vector3();
+  // how a hit bleeds by where it landed: n drops, sp speed, up lift, fan spread, mist, reach of the spray behind him,
+  // down: how far the spray is tipped at the floor, run: it runs down him
+  const HIT = { head: { n: 1.4, sp: 1.2, up: 0.9, fan: 1.25, mist: 1.5, reach: 1.15, down: 0 }, chest: { n: 1, sp: 1, up: 0.6, fan: 1, mist: 1, reach: 1, down: 0 },
+    stomach: { n: 0.9, sp: 0.75, up: 0.3, fan: 0.9, mist: 0.6, reach: 0.75, down: 0.12, run: true }, legs: { n: 0.7, sp: 0.6, up: 0.1, fan: 0.8, mist: 0.35, reach: 0.5, down: 0.4 } };
+  const _bd = { x: 0, y: 0, z: 0 }, _bb = { x: 0, y: 0, z: 0 };
+  // the sound of a round landing, by what it landed on: at most one every 50 ms (a shotgun's pellets are one thud, not nine)
+  let clock = 0, thudAt = -1;
+  function thud(kind, x, y, z) { if (!audio || !kind || clock - thudAt < 0.05) return; thudAt = clock; audio.at('impact', x, y, z, cam, 26, kind); }
   function tickLimbs(dt) {
     for (const L of limbs) {
       if (!L.g.visible) continue; L.t += dt; if (L.t > 40) { L.g.visible = false; continue; }
@@ -519,8 +649,8 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       const pulse = 0.55 + 0.45 * Math.max(0, Math.sin(f.t * 9));
       while (f.acc > 0.04) {
         f.acc -= 0.04;
-        dropEmit(p.x, p.y, p.z, { n: Math.round(6 * k * pulse * GK()) + 1, speed: 2.8 * k * pulse + 0.4, up: 2.6 * k + 0.4, size: 0.011, life: 1.1, dir: f.dir, spread: 0.4 });
-        if (Math.random() < 0.5 * k) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(p.x, p.y, p.z); m.s.visible = true; m.t = 0; m.life = 0.5; m.v.set(f.dir.x * 1.2 + rnd(-0.4, 0.4), 1.6 * k + 0.3, f.dir.z * 1.2 + rnd(-0.4, 0.4)); m.s.scale.setScalar(rnd(0.12, 0.22)); }
+        dropEmit(p.x, p.y, p.z, { n: dn(6 * k * pulse * GK() + 1), speed: 2.8 * k * pulse + 0.4, up: 2.6 * k + 0.4, size: 0.011, life: 1.1, dir: f.dir, spread: 0.4 });
+        if (Math.random() < 0.5 * k) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(p.x, p.y, p.z); m.s.visible = true; m.s.material.color.setHex(0x4a0404).multiplyScalar(lightAt(p.x, p.y, p.z)); m.t = 0; m.life = 0.5; m.v.set(f.dir.x * 1.2 + rnd(-0.4, 0.4), 1.6 * k + 0.3, f.dir.z * 1.2 + rnd(-0.4, 0.4)); m.s.scale.setScalar(rnd(0.12, 0.22)); }
         if (W && Math.random() < 0.25 * k) { const gx = p.x + f.dir.x * rnd(0.3, 1.2) + rnd(-0.3, 0.3), gz = p.z + f.dir.z * rnd(0.3, 1.2) + rnd(-0.3, 0.3); splats.add({ x: gx, y: W.groundAt(gx, gz, p.y), z: gz }, { x: 0, y: 1, z: 0 }, rnd(0.15, 0.3), Math.random() * 6.28, 1.3, { own: true, color: 0x6a0505, dry: 40, life: 80 }); }
       }
     }
@@ -535,10 +665,43 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
   function rayAt(o, d, L) { const h = W.ray(o, d, L); return h ? { x: o.x + d.x * h.t, y: o.y + d.y * h.t, z: o.z + d.z * h.t, t: h.t, side: h.side, m: h.m } : null; }
   // a surface normal from a grid hit: walls face back along the shot (axis-aligned), floors face up
   function normalOf(hit, d) {
-    if (!hit.side) return _n.set(0, 1, 0);
+    if (!hit.side) {   // a floor: flat, or the ramp's own slope (a mark lying level on a ramp half sank into it)
+      const B = W && W.B, i = B && B.rid && W.idx ? W.idx(Math.floor(hit.x), Math.floor(hit.z)) : -1, R = i >= 0 && B.rid[i] >= 0 ? B.ramps[B.rid[i]] : null;
+      if (!R) return _n.set(0, 1, 0);
+      const s = (R.h1 - R.h0) / R.n; return (R.dir === 'x' ? _n.set(-s, 1, 0) : R.dir === '-x' ? _n.set(s, 1, 0) : R.dir === 'z' ? _n.set(0, 1, -s) : _n.set(0, 1, s)).normalize();
+    }
     const fx = hit.x - Math.floor(hit.x), fz = hit.z - Math.floor(hit.z);
     const ex = Math.min(fx, 1 - fx), ez = Math.min(fz, 1 - fz);
     return ex < ez ? _n.set(d.x > 0 ? -1 : 1, 0, 0) : _n.set(0, 0, d.z > 0 ? -1 : 1);
+  }
+
+  // ---- where blood may lie: on a floor or a wall that is really there, never on water or lava, never hanging in the air ----
+  // a flat mark of this size on the floor at (x, z) near height y: its height and how much of the size fits (it is
+  // made smaller beside an edge it would hang over); null where nothing can take it (water, lava, a wall's footprint)
+  const _fl = { y: 0, k: 1 };
+  function floorAt(x, z, y, size) {
+    if (!W) return null; const i = W.idx ? W.idx(Math.floor(x), Math.floor(z)) : 0; if (i < 0 || (W.flag && W.flag[i] === 3)) return null;
+    const gy = W.groundAt(x, z, y, 0.05); if (gy < -40 || (W.topAt && W.topAt(x, z) > gy + 0.3)) return null;
+    _fl.y = gy; _fl.k = 1; if (!W.topAt || (W.B && W.B.rid && W.B.rid[i] >= 0)) return _fl;   // (a ramp is all slope: left whole)
+    const r = size * 0.4; if (Math.abs(W.topAt(x + r, z) - gy) > 0.12 || Math.abs(W.topAt(x - r, z) - gy) > 0.12 || Math.abs(W.topAt(x, z + r) - gy) > 0.12 || Math.abs(W.topAt(x, z - r) - gy) > 0.12) _fl.k = 0.4;
+    return _fl;
+  }
+  // a mark of this size on a wall face at h (n points out of the wall): moved to sit between the floor in front and the
+  // wall's top, made smaller if the face is lower than the mark; 0 when there is no face to take it. (A spray on a
+  // crate's side used to stand half a metre above its lid.)
+  function wallFit(h, n, size) {
+    if (!W || !W.topAt) return size; const top = W.topAt(h.x - n.x * 0.05, h.z - n.z * 0.05), bot = W.topAt(h.x + n.x * 0.05, h.z + n.z * 0.05), room = top - bot; if (room < 0.12) return 0;
+    let s = Math.min(size, room); const tx = n.z * s * 0.45, tz = -n.x * s * 0.45;   // along the face: not past its end
+    if (W.topAt(h.x - n.x * 0.05 + tx, h.z - n.z * 0.05 + tz) < h.y || W.topAt(h.x - n.x * 0.05 - tx, h.z - n.z * 0.05 - tz) < h.y) s *= 0.5;
+    h.y = Math.max(bot + s / 2, Math.min(top - s / 2, h.y)); return s;
+  }
+  // nothing soft and see-through may sit on the crosshair: a puff within 3.5 m of the eye and within a few degrees of
+  // where it looks is thinned to 15% (1 further out). Read once per tick from the camera.
+  const _fw = new THREE.Vector3(); let fwOk = false;
+  function viewClear(p) {
+    if (!fwOk) return 1; const cp = cam.position, vx = p.x - cp.x, vy = p.y - cp.y, vz = p.z - cp.z, dep = vx * _fw.x + vy * _fw.y + vz * _fw.z; if (dep > 3.5 || dep < -0.3) return 1;
+    const off = Math.sqrt(Math.max(0, vx * vx + vy * vy + vz * vz - dep * dep)); if (dep < 0.25) return off < 0.5 ? 0.15 : 1;   // (right at the eye: only what is in front of the face)
+    return Math.max(0.15, Math.min(1, (off / dep - 0.04) / 0.14));
   }
 
   // ---- smoke that fills the space it's in: flood the open floor from the landing cell (walls stop it), stack billows ----
@@ -621,55 +784,101 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
   const api = {
     root,
     // a bullet hitting the world: a hole that matches the material, the debris, ricochet sparks off metal
-    impact(hit, d, mat) {
-      const cls = matClass(mat), n = normalOf(hit, d).clone(), p = { x: hit.x, y: hit.y, z: hit.z };
-      if (cls === 'water') { ripple(p.x, p.y, p.z, 0.8, 0.9); if (parts) parts.emit(p.x, p.y + 0.05, p.z, { n: 8, colors: ['#e8f4ff', '#cfe4f4'], speed: 1.2, up: 2.2, size: 0.03, life: 0.7 }); return; }
-      holes[cls].add(p, n, cls === 'soft' ? rnd(0.16, 0.24) : cls === 'metal' ? rnd(0.05, 0.07) : rnd(0.08, 0.12), undefined, 1);
-      if (cls === 'metal') {   // a ricochet: a fan of sparks thrown off the surface, mirrored about it
-        const dot = d.x * n.x + d.y * n.y + d.z * n.z; _d.set(d.x - 2 * dot * n.x, d.y - 2 * dot * n.y, d.z - 2 * dot * n.z);
-        sparks(p.x + n.x * 0.03, p.y + n.y * 0.03, p.z + n.z * 0.03, 10, { dir: _d, speed: 7, up: 0.5, life: 0.3, cone: 0.6 });
+    // Returns the class it was treated as. o.exit: the far side of a wall-bang (a bigger hole, the debris blown out the
+    // way the round was going); o.far: mark only (someone else's round a long way off); o.normal: a face that is not the
+    // grid's (a pane of glass, a prop); o.key: a tag to take the mark away with later; o.quiet: no sound
+    impact(hit, d, mat, o = NONE) {
+      const cls = matClass(mat), S0 = SURFACE[cls] || SURFACE.concrete, n = o.normal || normalOf(hit, d), x = hit.x, y = hit.y, z = hit.z;
+      const cp = cam ? cam.position : null, near = !o.far && (!cp || (cp.x - x) * (cp.x - x) + (cp.z - z) * (cp.z - z) < 45 * 45);
+      if (cls === 'water') { ripple(x, y, z, 0.8, 0.9); if (near && parts) parts.emit(x, y + 0.05, z, { n: 8, colors: ['#e8f4ff', '#cfe4f4'], speed: 1.2, up: 2.2, size: 0.03, life: 0.7 }); if (near && !o.quiet) thud('water', x, y, z); return cls; }
+      if (cls === 'flesh') return cls;
+      const big = o.exit ? 1.5 : 1;
+      marks.add(hit, n, rnd(S0.size[0], S0.size[1]) * big, MARK_UV[cls] || MARK_UV.concrete, undefined, 1, markLife, o.key || 0);
+      if (!near) return cls;
+      const T0 = tintOf(mat, cls), ox = x + n.x * 0.04, oy = y + n.y * 0.04, oz = z + n.z * 0.04;
+      // the pieces leave the face: off it for a hit, along the round where it came out the back
+      if (o.exit) _d.set(n.x * 0.3 - d.x * 0.8, n.y * 0.3 - d.y * 0.8, n.z * 0.3 - d.z * 0.8); else _d.set(n.x * 0.7, n.y * 0.7, n.z * 0.7);   // (for an exit d points back into the wall: the caller's way of getting the outward face)
+      if (parts) {
+        parts.emit(ox, oy, oz, { n: Math.round(S0.n * big), colors: T0.chips, speed: S0.v, up: S0.up ?? 0.6, size: S0.chip, life: S0.life ?? 0.6, g: S0.g ?? 1, spread: 0.55, dir: _d, stretch: S0.stretch || 1, glow: !!S0.glow });
+        if (T0.dust) parts.smoke(ox + n.x * 0.05, oy + n.y * 0.05, oz + n.z * 0.05, { n: dn(o.exit ? 3 : 2), color: T0.dust, size: S0.puff * big, life: 1.1, rise: 0.15, alpha: 0.5 });
       }
-      if (cls === 'wood' && parts) parts.emit(p.x + n.x * 0.05, p.y, p.z + n.z * 0.05, { n: 5, colors: ['#d8b07a', '#8a5a2a'], speed: 2, up: 0.8, size: 0.02, life: 0.7, dir: n });
+      if (S0.sparks) {   // metal throws a fan of sparks mirrored about the face; stone and tile only now and then
+        const k = S0.sparks >= 4 ? dn(S0.sparks) : Math.random() < 0.3 * density ? S0.sparks + 1 : 0;
+        if (k) { const dot = d.x * n.x + d.y * n.y + d.z * n.z; _d.set(d.x - 2 * dot * n.x, d.y - 2 * dot * n.y, d.z - 2 * dot * n.z); sparks(x + n.x * 0.03, y + n.y * 0.03, z + n.z * 0.03, k, { dir: _d, speed: 7, up: 0.5, life: 0.3, cone: 0.6 }); }
+      }
+      if (!o.quiet) thud(S0.snd, x, y, z);
+      return cls;
+    },
+    // someone else's round: the mark and the debris where their shot ended on a wall or the floor (their end point is all
+    // that is sent; the surface is found here, on this machine's copy of the map: nothing more goes over the network)
+    impactAlong(a, e) {
+      if (!W || !W.ray || !a || !e) return null;
+      const dx = e[0] - a[0], dy = e[1] - a[1], dz = e[2] - a[2], L = Math.hypot(dx, dy, dz); if (L < 0.2) return null;
+      _sd.set(dx / L, dy / L, dz / L); _ro.x = a[0]; _ro.y = a[1]; _ro.z = a[2];
+      const h = W.ray(_ro, _sd, L + 0.25, Math.max(0, L - 0.6)); if (!h) return null;   // only a surface AT the end counts (a round that stopped in a body ends in mid-air)
+      _hp.x = a[0] + _sd.x * h.t; _hp.y = a[1] + _sd.y * h.t; _hp.z = a[2] + _sd.z * h.t; _hp.side = h.side;
+      return api.impact(_hp, _sd, W.matName ? W.matName(h.m) : 'concrete');
     },
     // a knife meeting a wall: a scraped groove along the swing
-    gouge(hit, d, swing = 0) { const n = normalOf(hit, d).clone(); gouges.add(hit, n, rnd(0.18, 0.26), swing ? 0.1 * swing : Math.PI / 2, 1, { life: 120 }); sparks(hit.x + n.x * 0.03, hit.y, hit.z + n.z * 0.03, 5, { dir: n, speed: 3, life: 0.2, cone: 1 }); },
-    // a hit on a body: a burst of mist and droplets along the shot, and a splat on whatever is behind them
-    blood(x, y, z, d, heavy = false) {
-      if (noBlood) { for (let k = 0; k < (heavy ? 3 : 2); k++) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.2, 0.35); m.v.set(d.x * rnd(0.5, 1.2) + rnd(-0.3, 0.3), rnd(0.1, 0.5), d.z * rnd(0.5, 1.2) + rnd(-0.3, 0.3)); m.s.scale.setScalar(rnd(0.12, 0.2)); } return; }
+    gouge(hit, d, swing = 0) { const n = normalOf(hit, d); marks.add(hit, n, rnd(0.18, 0.26), MARK_UV.gouge, swing ? 0.1 * swing : Math.PI / 2, 1, markLife * 2); sparks(hit.x + n.x * 0.03, hit.y, hit.z + n.z * 0.03, dn(5), { dir: n, speed: 3, life: 0.2, cone: 1 }); },
+    // a mark of any kind on any face (destruct.js: cracks in a pane, a split in a crate)
+    mark(p, n, size, kind, key = 0, life = markLife, spin, stretch = 1) { return marks.add(p, n, size, MARK_UV[kind] || MARK_UV.concrete, spin, stretch, life, key); },
+    unmark(key) { marks.removeKey(key); },
+    sparks(x, y, z, n, o) { sparks(x, y, z, dn(n), o); },
+    lightAt,
+    // settings: effects density (0.25 sparse .. 2 dense, default 1) and how long marks stay (seconds, default 30; 0 = none are left)
+    setFx({ density: k = density, decalLife: s = markLife } = {}) {
+      density = Math.max(0.25, Math.min(2, +k || 1)); markLife = Math.max(0, Math.min(600, Number.isFinite(+s) ? +s : 30));
+      marks.setCap(120 * density); for (const r of [splats, sprays, drips, pools]) r.setCap(Math.min(1, density)); if (parts) parts.density = density;
+    },
+    get density() { return density; }, get decalLife() { return markLife; },
+    counts() { return { marks: marks.count, markCap: marks.cap, splats: splats.count, sprays: sprays.count, drips: drips.count, pools: pools.count, bloodCap: splats.cap + sprays.cap + drips.cap + pools.cap, sparks: SPK, drops: DN, gibs: GN }; },
+    // a hit on a body: a burst of mist and droplets along the shot, and a splat on whatever is behind them. Where it
+    // landed decides how it looks (group: the game's own hit groups; without one, heavy = a head hit as before):
+    //   head: a fine wide mist and the furthest, highest spray; chest: the standard burst straight through;
+    //   stomach: slower, darker, less mist, and it runs: drops falling at his feet; legs: a short low spray angled
+    //   at the floor, marks on the ground just behind him, nothing at wall height
+    blood(x, y, z, d, heavy = false, group = null) {
+      const H = HIT[group] || (heavy ? HIT.head : HIT.chest), lit = lightAt(x, y, z);
+      if (noBlood) { for (let k = 0; k < (heavy ? 3 : 2); k++) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.2, 0.35); m.v.set(d.x * rnd(0.5, 1.2) + rnd(-0.3, 0.3), rnd(0.1, 0.5), d.z * rnd(0.5, 1.2) + rnd(-0.3, 0.3)); m.s.scale.setScalar(rnd(0.12, 0.2)); m.s.material.color.setHex(0xcfc8bc); } return; }
       const G = GK();
-      for (let k = 0; k < Math.round((heavy ? 8 : 4) * G); k++) {
-        const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.35, 0.6);
-        m.v.set(d.x * rnd(1.5, 3) + rnd(-0.6, 0.6), d.y * 2 + rnd(-0.2, 0.6), d.z * rnd(1.5, 3) + rnd(-0.6, 0.6)); m.s.scale.setScalar(rnd(0.15, 0.28));
+      for (let k = 0, nm = dn((heavy ? 8 : 4) * G * H.mist); k < nm; k++) {
+        const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.35, 0.6); m.s.material.color.setHex(0x4a0404).multiplyScalar(lit);   // the mist takes the light of the room it is in
+        m.v.set((d.x * rnd(1.5, 3) + rnd(-0.6, 0.6)) * H.sp, d.y * 2 + rnd(-0.2, 0.6) - H.down * 2, (d.z * rnd(1.5, 3) + rnd(-0.6, 0.6)) * H.sp); m.s.scale.setScalar(rnd(0.15, 0.28) * (group === 'head' ? 1.2 : 1));
       }
-      dropEmit(x, y, z, { n: Math.round((heavy ? 26 : 14) * G), speed: 2.6 + (gore > 1 ? 1.4 : 0), up: 0.6, size: 0.01, life: 1.0, dir: d, spread: 0.45 + (gore > 1 ? 0.2 : 0) });   // the spray: beads and streaks along the shot
-      if (gore > 0) dropEmit(x, y, z, { n: Math.round(10 * G), speed: 0.8, up: 0.3, size: 0.006, life: 0.5, dir: { x: -d.x * 0.6, y: 0.1, z: -d.z * 0.6 }, spread: 0.8 });   // back spatter toward the shooter
+      _bd.x = d.x; _bd.y = d.y - H.down; _bd.z = d.z;
+      dropEmit(x, y, z, { n: dn((heavy ? 26 : 14) * G * H.n), speed: (2.6 + (gore > 1 ? 1.4 : 0)) * H.sp, up: H.up, size: 0.01, life: 1.0, dir: _bd, spread: (0.45 + (gore > 1 ? 0.2 : 0)) * H.fan });   // the spray: beads and streaks along the shot
+      if (gore > 0) { _bb.x = -d.x * 0.6; _bb.y = 0.1; _bb.z = -d.z * 0.6; dropEmit(x, y, z, { n: dn(10 * G * H.n), speed: 0.8, up: 0.3, size: 0.006, life: 0.5, dir: _bb, spread: 0.8 }); }   // back spatter toward the shooter
+      if (H.run && gore > 0) { _bb.x = 0; _bb.y = -0.4; _bb.z = 0; dropEmit(x, y - 0.05, z, { n: dn(8 * G), speed: 0.5, up: 0.05, size: 0.011, life: 1.2, dir: _bb, spread: 0.35 }); }   // a gut wound runs: heavy drops straight down
       if (!W) return;
       // the spray follows the shot: streaked droplets fanned out behind the victim, on the wall (running down it) or the floor
-      const fan = gore > 1 ? (heavy ? 4 : 3) : gore > 0 ? 2 : 1;
+      const fan = Math.max(1, Math.round((gore > 1 ? (heavy ? 4 : 3) : gore > 0 ? 2 : 1) * Math.min(1.5, density)));
       for (let k = 0; k < fan; k++) {
-        const a = k ? rnd(-0.35, 0.35) : rnd(-0.08, 0.08), dd = _sd.set(d.x * Math.cos(a) - d.z * Math.sin(a), d.y - 0.12 + (k ? rnd(-0.2, 0.15) : 0), d.x * Math.sin(a) + d.z * Math.cos(a));
-        const h2 = rayAt({ x, y, z }, dd, k ? 4.5 : 3.2);
-        if (h2) {
-          const n = normalOf(h2, dd).clone(), along = Math.abs(dd.x * n.x + dd.y * n.y + dd.z * n.z), big = (heavy ? 1.3 : 1) * (1 - Math.min(0.5, Math.hypot(h2.x - x, h2.z - z) / 9));
-          sprays.add({ x: h2.x, y: h2.y, z: h2.z }, n, rnd(0.45, 0.8) * big, 0, 1 + (1 - along) * 1.4, { own: true, dry: 45, life: 100, along: dd });
-          if (Math.abs(n.y) < 0.5 && gore > 0) for (let j = 0; j < (heavy ? 3 : 1 + (gore > 1 ? 1 : 0)); j++) {   // what hits a wall runs down it
-            const sx = h2.x + n.z * rnd(-0.2, 0.2), sz = h2.z - n.x * rnd(-0.2, 0.2), sy = h2.y + rnd(-0.1, 0.12);
-            drips.add({ x: sx, y: sy, z: sz }, n, rnd(0.08, 0.14), 0, 1, { own: true, drip: rnd(0.35, 1.2) * (heavy ? 1.3 : 1), floor: W.groundAt(sx - n.x * 0.1, sz - n.z * 0.1, sy) + 0.02, dry: 50, life: 120 });
+        const a = k ? rnd(-0.35, 0.35) * H.fan : rnd(-0.08, 0.08), dd = _sd.set(d.x * Math.cos(a) - d.z * Math.sin(a), d.y - 0.12 - H.down + (k ? rnd(-0.2, 0.15) : 0), d.x * Math.sin(a) + d.z * Math.cos(a));
+        const h2 = rayAt({ x, y, z }, dd, (k ? 4.5 : 3.2) * H.reach);
+        if (h2 && h2.side) {   // a wall behind him: on its face, fitted to it, and what hits it runs down
+          const n = normalOf(h2, dd).clone(), along = Math.abs(dd.x * n.x + dd.y * n.y + dd.z * n.z), big = (heavy ? 1.3 : 1) * (1 - Math.min(0.5, Math.hypot(h2.x - x, h2.z - z) / 9)), sz = wallFit(h2, n, rnd(0.45, 0.8) * big);
+          if (sz <= 0) continue;
+          sprays.add({ x: h2.x, y: h2.y, z: h2.z }, n, sz, 0, 1 + (1 - along) * 1.4 * Math.min(1, sz / 0.45), { own: true, dry: 45, life: 100, along: dd });
+          if (gore > 0) for (let j = 0; j < (heavy ? 3 : 1 + (gore > 1 ? 1 : 0)); j++) {
+            const sx = h2.x + n.z * rnd(-0.2, 0.2) * sz, sz2 = h2.z - n.x * rnd(-0.2, 0.2) * sz, sy = h2.y + rnd(-0.1, 0.12) * sz, fl = W.groundAt(sx + n.x * 0.1, sz2 + n.z * 0.1, sy) + 0.02;
+            if (sy - fl > 0.1) drips.add({ x: sx, y: sy, z: sz2 }, n, rnd(0.08, 0.14), 0, 1, { own: true, drip: rnd(0.35, 1.2) * (heavy ? 1.3 : 1), floor: fl, dry: 50, life: 120 });
           }
-        } else {
-          const gx = x + dd.x * rnd(0.8, 2.2), gz = z + dd.z * rnd(0.8, 2.2);
-          sprays.add({ x: gx, y: W.groundAt(gx, gz, y), z: gz }, _up, rnd(0.4, 0.7) * (heavy ? 1.3 : 1), 0, rnd(1.4, 2.2), { own: true, dry: 45, life: 100, along: dd });
+        } else {   // open ground (or the floor itself): where the spray comes down, if there is a floor there to take it
+          const gx = h2 ? h2.x : x + dd.x * rnd(0.8, 2.2) * H.reach, gz = h2 ? h2.z : z + dd.z * rnd(0.8, 2.2) * H.reach, sz = rnd(0.4, 0.7) * (heavy ? 1.3 : 1), F = floorAt(gx, gz, h2 ? h2.y + 0.1 : y, sz);
+          if (F) sprays.add({ x: gx, y: F.y, z: gz }, _up, sz * F.k, 0, rnd(1.4, 2.2), { own: true, dry: 45, life: 100, along: dd });
         }
       }
-      if (gore > 0) { const gx = x + d.x * 0.3, gz = z + d.z * 0.3; splats.add({ x: gx, y: W.groundAt(gx, gz, y), z: gz }, _up, rnd(0.15, 0.3), Math.random() * 6.28, 1, { own: true, dry: 40, life: 80 }); }   // drops straight down under the wound
+      if (gore > 0) { const gx = x + d.x * 0.3, gz = z + d.z * 0.3, F = floorAt(gx, gz, y, 0.25); if (F) splats.add({ x: gx, y: F.y, z: gz }, _up, rnd(0.15, 0.3) * F.k, Math.random() * 6.28, 1, { own: true, dry: 40, life: 80 }); }   // drops straight down under the wound
     },
     // the dead: a pool that spreads out underneath and darkens
     // the dead: a pool that creeps out from under them (a lobe runs downhill after a few seconds); on sand, dirt and
     // grass it soaks in: a dull, wider wet stain round a smaller glossy middle that dries sooner
     pool(x, y, z) {
       if (noBlood) return;
-      const gy = W ? W.groundAt(x, z, y + 1) : y, big = [0.7, 1.3, 2][gore] || 1, px = x + rnd(-0.2, 0.2), pz = z + rnd(-0.2, 0.2);
-      const soft = W && W.matName && matClass(W.matName(W.mat[W.idx(Math.floor(px), Math.floor(pz))])) === 'soft';
+      if (W && !floorAt(x, z, y + 1, 1)) return;   // (he died in water or lava, or on no floor at all: nothing to pool on)
+      const gy = W ? W.groundAt(x, z, y + 1) : y, big = ([0.7, 1.3, 2][gore] || 1) * (W ? 0.5 + 0.5 * _fl.k : 1), px = x + rnd(-0.2, 0.2), pz = z + rnd(-0.2, 0.2);
+      const soft = W && W.matName && softGround(W.matName(W.mat[W.idx(Math.floor(px), Math.floor(pz))]));
       if (soft) pools.add({ x: px, y: gy - 0.002, z: pz }, _up, 0.2, Math.random() * 6.28, 1, { own: true, soak: true, grow: 0.09 * big, max: rnd(1.4, 1.9) * big, dry: 90, life: 140, opacity: 0.8 });
       pools.add({ x: px, y: gy, z: pz }, _up, 0.15, Math.random() * 6.28, 1, { own: true, grow: 0.12 * big, max: rnd(1.0, 1.5) * big * (soft ? 0.8 : 1), dry: soft ? 35 : 70, life: 140, opacity: 0.97 });
       if (W && pending.length < 16) {   // the creep: the lowest way out, a few seconds later
@@ -679,7 +888,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       }
     },
     // gore: chunks flying from a body (explosions, a head that came off), and a wound that pumps (pos() follows the body)
-    gibs(x, y, z, n, dir = null, force = 1) { if (noBlood) return; if (gore > 0) gibBurst(x, y, z, Math.round(n * (gore > 1 ? 1 : 0.5)), dir, force); if (gore > 1 && n >= 20) organ(x, y, z, dir, force); },
+    gibs(x, y, z, n, dir = null, force = 1) { if (noBlood) return; if (gore > 0) gibBurst(x, y, z, Math.round(n * (gore > 1 ? 1 : 0.5) * Math.min(1, density)), dir, force); if (gore > 1 && n >= 20) organ(x, y, z, dir, force); },
     // a hit that stays: entry (and exit) wound on the bone, and the wound keeps bleeding: drops run off it to the floor
     wound(bone, p, dir, size = 0.04, exit = false, bleed = 0) { if (noBlood || (gore < 1 && exit)) return null; const m = wound(bone, p, dir, size, exit);
       if (m && bleed > 0 && gore > 0) { const wp = new THREE.Vector3(); fountains.push({ pos: () => (m.parent && m.visible ? m.getWorldPosition(wp) : null), dur: 0.01, dir: { x: 0, y: -1, z: 0 }, t: 0, acc: 0, drip: bleed }); }
@@ -700,9 +909,9 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     get gore() { return gore; },
     // an HE grenade: shrapnel sparks bouncing everywhere, a flash that lights the room, a scorch mark, the smoke blown back
     he(x, y, z) {
-      sparks(x, y + 0.2, z, hq ? 160 : 80, { speed: 11, up: 3, life: 0.7 });
+      sparks(x, y + 0.2, z, dn(hq ? 160 : 80), { speed: 11, up: 3, life: 0.7 });
       blast.position.set(x, y + 0.8, z); blast.intensity = 60; blastT = 0.18;
-      const gy = W ? W.groundAt(x, z, y + 1) : y; scorches.add({ x, y: gy, z }, { x: 0, y: 1, z: 0 }, rnd(2.2, 2.8), Math.random() * 6.28, 1, { life: 120 });
+      const gy = W ? W.groundAt(x, z, y + 1) : y; marks.add(_hp0.set(x, gy, z), _up, rnd(2.2, 2.8), MARK_UV.scorch, undefined, 1, markLife * 4);
       smokePush(x, y, z, 5);
       if (parts) for (let k = 0; k < 6; k++) parts.smoke(x + rnd(-0.8, 0.8), y + rnd(0.2, 1.2), z + rnd(-0.8, 0.8), { color: '#3a342c', size: 0.8, grow: 3, life: 2.4, rise: 0.6, alpha: 0.55 });
     },
@@ -725,7 +934,8 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       tickSparks(dt);
       if (muzzleT > 0) { muzzleT -= dt; if (muzzleT <= 0) muzzle.intensity = 0; }
       if (blastT > 0) { blastT -= dt; blast.intensity = Math.max(0, 60 * blastT / 0.18); }
-      for (const m of mist) { if (!m.s.visible) continue; m.t += dt; const k = m.t / m.life; if (k >= 1) { m.s.visible = false; continue; } m.v.y -= 3 * dt; m.s.position.addScaledVector(m.v, dt); m.s.scale.multiplyScalar(1 + dt * 1.8); m.s.material.opacity = 0.75 * (1 - k); }
+      fwOk = !!(cam && cam.getWorldDirection); if (fwOk) cam.getWorldDirection(_fw);
+      for (const m of mist) { if (!m.s.visible) continue; m.t += dt; const k = m.t / m.life; if (k >= 1) { m.s.visible = false; continue; } m.v.y -= 3 * dt; m.s.position.addScaledVector(m.v, dt); m.s.scale.multiplyScalar(1 + dt * 1.8); m.s.material.opacity = 0.75 * (1 - k) * viewClear(m.s.position); }
       for (const r of rips) { if (!r.m.visible) continue; r.t += dt; const k = r.t / r.life; if (k >= 1) { r.m.visible = false; continue; } r.m.scale.setScalar(0.1 + r.max * k); r.m.material.opacity = 0.6 * (1 - k); }
       for (const m of mags) {
         m.t += dt; if (m.t > 25) { m.o.visible = false; continue; } m.o.visible = true; if (m.b > 1) continue;
@@ -733,13 +943,13 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
         const gy = W ? W.groundAt(m.o.position.x, m.o.position.z, m.o.position.y + 0.2) : 0;
         if (m.o.position.y < gy + 0.03) { m.o.position.y = gy + 0.03; m.v.y *= -0.25; m.v.x *= 0.4; m.v.z *= 0.4; m.spin *= 0.3; m.b++; m.o.rotation.x = Math.PI / 2 * (m.b > 1 ? 1 : 0.8); if (m.b === 1 && audio) audio.at('shell', m.o.position.x, m.o.position.y, m.o.position.z, cam, 10); }
       }
-      for (const r of [holes.concrete, holes.wood, holes.metal, holes.soft, splats, sprays, drips, pools, scorches, gouges]) r.tick(dt);
+      clock += dt; marks.tick(dt); splats.tick(dt); sprays.tick(dt); drips.tick(dt); pools.tick(dt);
       for (let i = pending.length - 1; i >= 0; i--) { const q = pending[i]; q.t -= dt; if (q.t > 0) continue; pending.splice(i, 1); if (!W) continue; const gy = W.groundAt(q.x, q.z, 50); pools.add({ x: q.x, y: gy, z: q.z }, _up, 0.1, Math.random() * 6.28, 1.4, { own: true, grow: 0.06 * q.big, max: rnd(0.6, 0.9) * q.big, dry: q.soft ? 35 : 70, life: 130, opacity: 0.95 }); }
       smokeTick(dt); fireTick(dt); tickDrops(dt); tickGibs(dt); tickLimbs(dt); tickFountains(dt);
     },
     setWorld(w) { W = w; api.clear(); },
     clear() {
-      for (const r of [holes.concrete, holes.wood, holes.metal, holes.soft, splats, sprays, drips, pools, scorches, gouges]) r.clear();
+      marks.clear(); splats.clear(); sprays.clear(); drips.clear(); pools.clear();
       for (const k of [...smokes.keys()]) api.smoke.remove(k); for (const k of [...fires.keys()]) api.fire.remove(k);
       for (const m of mags) root.remove(m.o); mags.length = 0;
       for (const g of gibs) g.m.visible = false; flushGibs(); for (const o of organs) o.m.visible = false; dSA.fill(0); fountains.length = 0; pending.length = 0; for (const m of wounds) if (m.parent) m.parent.remove(m); for (const L of limbs) L.g.visible = false; for (const c of caps) { if (c.parent) c.parent.remove(c); c.visible = false; }

@@ -4,7 +4,7 @@
 // and A* paths. That's what keeps it smooth on weak machines.
 import * as THREE from '../sdk/three.module.min.js';
 import { PHYS } from './data.js';
-import { surface, macroCanvas } from './textures.js';
+import { surface, weatherData } from './textures.js';
 import { raiseBuildings, dressWorld, mergeGeos } from './dress.js';
 import { PVS_TILE, mapHash } from './pvs.js';
 import { bakeLight, bakeKey } from './lightbake.js';
@@ -27,6 +27,38 @@ export const MATS = {  // surfaces (painted in textures.js): base colour (radar,
   neon: { c: [255, 70, 200], s: 1, d: 1, glow: true }, velvet: { c: [74, 22, 64], s: 2, d: 6 },   // the club
 };
 export const MAT_LIST = Object.keys(MATS);
+// how each surface weathers (the shader's wx): [stains, rain streaks down walls, hairline cracks, darkens and pools when wet]
+const WX_DEF = [0.6, 0.5, 0.3, 1], WX = { plaster: [1, 1, 0.8, 1], yellow: [1, 1, 0.8, 1], green: [1, 1, 0.8, 1], trim: [0.8, 0.8, 0.5, 1], sandwall: [0.9, 0.9, 0.6, 1], concrete: [1, 0.9, 1, 1], sill: [0.9, 0.8, 0.6, 1],
+  brick: [0.7, 0.8, 0.2, 1], rock: [0.6, 0.6, 0.4, 1], roof: [0.6, 0.5, 0, 1], asphalt: [0.8, 0, 0.9, 1], tile: [0.5, 0.2, 0.3, 1], metal: [0.5, 1, 0, 1], cred: [0.4, 0.9, 0, 1], cblue: [0.4, 0.9, 0, 1], cgreen: [0.4, 0.9, 0, 1],
+  corange: [0.4, 0.9, 0, 1], bus: [0.4, 0.8, 0, 1], potty: [0.4, 0.8, 0, 1], wood: [0.6, 0.4, 0, 1], darkwood: [0.5, 0.3, 0, 1], crate: [0.5, 0.3, 0, 1], fence: [0.6, 0.6, 0, 1], dirt: [0.3, 0, 0, 0.9], sand: [0.3, 0, 0, 0.8],
+  grass: [0.3, 0, 0, 0.6], snow: [0, 0, 0, 0], carpet: [0.3, 0, 0, 0], velvet: [0.2, 0, 0, 0], water: [0, 0, 0, 0] };
+// the game's own painted sets (tools/env/paint.py), in textures/ as WebP at 1024, 512 and 256 px: colour, and normal +
+// roughness with cavity AO in alpha. A map names them in B.photos; every older set is tx_<name>_<size>[n].jpg
+export const SETS = new Set(['plaster2', 'concrete2', 'metal2', 'snow2', 'vinyl', 'marble', 'ceiling']);
+export const txFile = (set, size, n = false) => (SETS.has(set) ? `textures/${set}_${size}${n ? 'n' : ''}.webp` : `tx_${set}_${size}${n ? 'n' : ''}.jpg`);
+const TX_BYTES = (px) => px * px * 4 * 4 / 3;   // RGBA8 with mipmaps (browsers keep JPEG / WebP uncompressed on the GPU)
+// Which size every photo set of a map loads: sets = { name: { area m2, hero } }. Big surfaces take the tier's full size,
+// middling ones half, scraps (a dresser's flower pot, 4 m2 of kerb) 256 px and no normal map; then, while the estimated
+// GPU memory is over the budget, the halving that costs least is taken: the one freeing the most memory per square
+// metre it blurs, a normal map counting half as much as a colour map. Returns { name: [colour px, normal px (0 = none)] }.
+// Measured before this rule: Medium+ put ~40 full-size maps (130-240 MB estimated) on the GPU for every map, most of
+// them covering a few square metres.
+export function txPlan(sets, { texSize = 512, nmSize = 512, normalMaps = false, budget = 40, phone = false } = {}) {
+  const cap = phone ? Math.min(512, texSize) : texSize, names = Object.keys(sets), total = names.reduce((a, k) => a + sets[k].area, 0) || 1, plan = {};
+  for (const k of names) {
+    const a = sets[k].area, sh = a / total, c = sh >= 0.06 || a >= 400 ? cap : sh >= 0.012 || a >= 60 ? Math.max(256, cap / 2) : 256;
+    plan[k] = [c, normalMaps && (sh >= 0.003 || a >= 15) ? (sets[k].hero ? c : Math.min(c, Math.max(256, nmSize))) : 0];
+  }
+  const gpu = () => names.reduce((a, k) => a + TX_BYTES(plan[k][0]) + TX_BYTES(plan[k][1]), 0) / 1048576;
+  for (let guard = 0; gpu() > budget && guard < 400; guard++) {
+    let best = null, bestV = Infinity;
+    for (const k of names) for (const n of [1, 0]) { const px = plan[k][n]; if (px <= 256) continue; const v = (sets[k].area + 1) * (n ? 0.5 : 1) / (px * px); if (v < bestV) { bestV = v; best = [k, n]; } }
+    if (!best) break;
+    plan[best[0]][best[1]] /= 2;
+  }
+  plan._gpuMB = gpu();
+  return plan;
+}
 const MAT_ID = Object.fromEntries(MAT_LIST.map((k, i) => [k, i]));
 
 // ---- the builder maps are written with ----------------------------------------------------------------------------
@@ -98,8 +130,29 @@ export const LIGHT = { shTex: { value: null }, shInfo: { value: new THREE.Vector
 const grey1 = () => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); t.needsUpdate = true; return t; };
 Object.assign(LIGHT, { mipBias: { value: 0 }, dsTex0: { value: null }, dsTex1: { value: null }, dsMat0: { value: new THREE.Matrix4() }, dsMat1: { value: new THREE.Matrix4() },
   dsInfo: { value: new THREE.Vector4(0, 0, 0, 1) }, prTex: { value: grey1() }, prInfo: { value: new THREE.Vector4(0, 0, 0, 0) } });
+// players, guns and props under the same light as the ground they stand on (litPatch): dsDyn = the player shadow map read on
+// the bodies themselves [offset along the normal (m), depth bias, how much sun a shadow leaves, 0]; ambK = sky light for
+// three-lit objects so it matches the surface shader's [hemisphere gain where a reflection map adds its own, that map's
+// diffuse share, hemisphere gain without one, 0] (set per map in buildWorld)
+Object.assign(LIGHT, { dsDyn: { value: new THREE.Vector4(0.02, 0.0002, 0.25, 0) }, ambK: { value: new THREE.Vector4(1, 1, 1, 0) } });
+// the layer every surface shares (textures.js weatherData): large-scale variation, stains, cracks, puddle mask. 64 px is
+// enough for the variation alone (Performance tiers); tiers that draw the weathering take 256 px with mipmaps
 let macroT = null;
-export const macroTex = () => { if (!macroT) { macroT = new THREE.CanvasTexture(macroCanvas(64)); macroT.wrapS = macroT.wrapT = THREE.RepeatWrapping; } return macroT; };
+export const macroTex = (size = 64) => {
+  if (macroT && macroT.image.width < size) { macroT.dispose(); macroT = null; }
+  if (!macroT) { macroT = new THREE.DataTexture(weatherData(size), size, size, THREE.RGBAFormat, THREE.UnsignedByteType); macroT.wrapS = macroT.wrapT = THREE.RepeatWrapping; macroT.magFilter = THREE.LinearFilter; macroT.minFilter = THREE.LinearMipmapLinearFilter; macroT.generateMipmaps = true; macroT.needsUpdate = true; }
+  return macroT;
+};
+// weathering and wetness for the map on screen: [how weathered 0..1.5, how wet 0..1, puddle level (lower = more water), 0]
+LIGHT.wxG = { value: new THREE.Vector4(0.6, 0, 0.6, 0) };
+// the air over the map on screen: [how much the haze brightens towards the sun, how much it thins with height, the height it thins from, 0]
+LIGHT.fogX = { value: new THREE.Vector4(0, 0, 0, 0) };
+THREE.ShaderChunk.kys_fog = `#ifdef USE_FOG
+  {
+    float ff = smoothstep(fogNear, fogFar, vFogDepth) * (1.0 - fogX.y * smoothstep(1.5, 12.0, vWP.y - fogX.z));   // haze lies on the ground: rooftops stand clear of it
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * (1.0 + fogX.x * pow(max(dot(-Vd, sunDir), 0.0), 5.0)), ff);   // and glows where you look towards the sun
+  }
+#endif`;
 // ---- the world's surface shader: a lean custom one (texture, sky + sun light, baked shadow/AO, fog, tone mapping).
 // Map surfaces cover most of the screen, so this is what decides the frame rate on weak machines: ~3 texture reads
 // and a few multiplies per pixel, versus three's general lighting shader. Bump detail is added on High only.
@@ -115,8 +168,12 @@ void main() {
 const FAST_FS = `varying vec2 vUv; varying vec3 vWP; varying vec3 vWN;
 uniform sampler2D map; uniform sampler2D shTex; uniform sampler2D macroTex; uniform vec4 shInfo; uniform float bakeOn;
 uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyCol; uniform vec3 gndCol; uniform vec3 tint; uniform float mipBias;
+uniform vec4 fogX;
+#ifdef WEATHER
+uniform vec4 wx; uniform vec4 wxG;   // this material's [stains, rain streaks, cracks, takes water]; the map's (LIGHT.wxG)
+#endif
 #ifdef DSHADOW
-uniform sampler2D dsTex0; uniform sampler2D dsTex1; uniform mat4 dsMat0; uniform mat4 dsMat1; uniform vec4 dsInfo;
+uniform sampler2D dsTex0; uniform sampler2D dsTex1; uniform mat4 dsMat0; uniform mat4 dsMat1; uniform vec4 dsInfo; uniform vec4 dsDyn;
 // 1 = lit, 0 = in a player's shadow. Cascade 0 (sharp, near) first, cascade 1 (wider) beyond it; fades out at the edge
 float dsTap(sampler2D t, vec2 uv, float z) { return step(z - 0.0015, texture2D(t, uv).r); }
 float dsCascade(sampler2D t, mat4 m, float texel) {
@@ -153,6 +210,23 @@ void main() {
   mac = texture2D(macroTex, vWP.xz * 0.037 + vec2(vWP.y * 0.029, vWP.y * 0.013)).r;
   alb *= 0.8 + 0.4 * mac;
   #endif
+  float texAO = 1.0;
+  #ifdef WEATHER
+  // weathering by world position (never in step with the surface's own tile): walls are read along their length and
+  // height, floors from above. Stains and a warm/cool drift, rain streaks down walls, hairline cracks in patches.
+  float flatK = step(0.5, abs(vWN.y));
+  vec2 wuv = mix(vec2(dot(vWP.xz, vec2(-vWN.z, vWN.x)), vWP.y), vWP.xz, flatK);
+  vec4 wt = texture2D(macroTex, wuv * 0.083 + vec2(0.31, 0.57));
+  {
+    float stain = smoothstep(0.6, 0.92, wt.g) * wx.x * wxG.x;
+    float streak = (1.0 - flatK) * smoothstep(0.58, 0.9, texture2D(macroTex, vec2(wuv.x * 0.61, wuv.y * 0.045 + 0.2)).g) * smoothstep(0.3, 0.6, mac) * wx.y * wxG.x;
+    float crack = texture2D(macroTex, wuv * 0.29).b * smoothstep(0.4, 0.62, wt.r) * wx.z * wxG.x;
+    alb *= mix(vec3(0.95, 0.98, 1.03), vec3(1.05, 1.01, 0.95), wt.r);
+    alb *= mix(vec3(1.0), vec3(0.70, 0.66, 0.58), min(1.0, stain * 0.75));
+    alb *= mix(vec3(1.0), vec3(0.60, 0.58, 0.54), min(1.0, streak * 0.8));
+    alb *= 1.0 - min(1.0, crack) * 0.5;
+  }
+  #endif
   vec3 N = normalize(vWN);
   if (!gl_FrontFacing) N = -N;
   vec3 Vd = cameraPosition - vWP; float dist = length(Vd); Vd /= max(dist, 1e-4);
@@ -169,7 +243,7 @@ void main() {
   {   // painted normal + roughness map; tangent frame from screen derivatives (no tangents needed on the merged geometry)
     vec4 nm = texture2D(nMap, vUv, mipBias);
     vec2 txy = (nm.rg * 2.0 - 1.0) * nOn;
-    rough = mix(0.85, nm.b, nOn);
+    rough = mix(0.85, nm.b, nOn); texAO = mix(1.0, nm.a, nOn);   // (alpha: the set's own cavity shading; 1 in the older JPEG sets)
     #ifdef DETAIL
     float df = 1.0 - smoothstep(3.0, 12.0, dist);   // close up: fine grit and pores on everything
     if (df > 0.0) txy += (texture2D(dMap, vUv * 7.0).rg * 2.0 - 1.0) * 0.55 * df;
@@ -190,9 +264,18 @@ void main() {
     alb *= mix(0.62, 1.0, smoothstep(0.0, 0.5 + mac * 1.1, vWP.y - floorY) * bakeOn + (1.0 - bakeOn));   // dirt splashed up the foot of walls
     #endif
   }
-  vis = mix(1.0, vis, bakeOn); ao = mix(1.0, ao, bakeOn);
+  vis = mix(1.0, vis, bakeOn); ao = mix(1.0, ao, bakeOn) * texAO;
+  #ifdef WEATHER
+  if (wxG.y > 0.0) {   // rain: everything under open sky darkens and shines; water stands in the low spots of floors
+    float wet = wxG.y * wx.w * mix(1.0, smoothstep(0.3, 0.42, bk.a), bakeOn), pud = 0.0;
+    if (vWN.y > 0.9) pud = smoothstep(wxG.z, wxG.z + 0.06, wt.a + (mac - 0.5) * 0.2) * wet;
+    alb *= 1.0 - 0.28 * wet - 0.22 * pud;
+    rough = mix(rough * (1.0 - 0.45 * wet), 0.04, pud);
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), pud * 0.96));
+  }
+  #endif
   #ifdef DSHADOW
-  if (vis > 0.01) vis *= mix(0.25, 1.0, dynShadow());   // players' shadows (they only fall where the sun reaches)
+  if (vis > 0.01) vis *= mix(dsDyn.z, 1.0, dynShadow());   // players' shadows (they only fall where the sun reaches); dsDyn.z: the sun a shadow leaves (graphics.js)
   #endif
   float ndl = max(dot(N, sunDir), 0.0);
   float gi = mix(1.0, bk.a * 2.0, bakeOn);   // baked sky visibility + bounced sunlight (0.5 in the texture = unchanged)
@@ -217,30 +300,35 @@ void main() {
   gl_FragColor = vec4(col, 1.0 - smoothK * 0.98);   // alpha carries it (1 = matte, as every other material writes)
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
+  #include <kys_fog>
 }`;
 let whiteT = null, flatN = null;
-export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0 } = {}) {
+export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null } = {}) {
   if (!map) { if (!whiteT) { whiteT = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); whiteT.needsUpdate = true; } map = whiteT; }
   const m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsLib.fog, map: { value: map }, bumpMap: { value: bump }, tint: { value: new THREE.Color(color) }, shTex: LIGHT.shTex, shInfo: LIGHT.shInfo, macroTex: LIGHT.macro, bakeOn: LIGHT.bake,
       sunDir: LIGHT.sunDir, sunCol: LIGHT.sunCol, skyCol: LIGHT.skyCol, gndCol: LIGHT.gndCol, nMap: { value: nmap }, nOn: { value: nmap ? 1 : 0 }, dMap: { value: detail }, mipBias: LIGHT.mipBias,
-      dsTex0: LIGHT.dsTex0, dsTex1: LIGHT.dsTex1, dsMat0: LIGHT.dsMat0, dsMat1: LIGHT.dsMat1, dsInfo: LIGHT.dsInfo },
+      dsTex0: LIGHT.dsTex0, dsTex1: LIGHT.dsTex1, dsMat0: LIGHT.dsMat0, dsMat1: LIGHT.dsMat1, dsInfo: LIGHT.dsInfo, dsDyn: LIGHT.dsDyn, wx: { value: new THREE.Vector4(...(weather || [0, 0, 0, 0])) }, wxG: LIGHT.wxG, fogX: LIGHT.fogX },
     vertexShader: FAST_VS, fragmentShader: FAST_FS, fog: true, side, defines: {},
   });
-  if (bump) m.defines.BUMP = ''; if (macro) m.defines.MACRO = ''; if (shadows) m.defines.DSHADOW = '';
+  if (bump) m.defines.BUMP = ''; if (macro) m.defines.MACRO = ''; if (shadows) m.defines.DSHADOW = ''; if (weather && macro && nmap) m.defines.WEATHER = '';   // (needs the variation layer and the roughness path)
   if (nmap) { m.defines.NMAP = ''; if (detail) m.defines.DETAIL = ''; }
   if (bump || nmap) m.extensions = { derivatives: true };
   return m;
 }
 // the shipped surface photos, loaded once per file (and per filter quality) for every map that uses them
 const txCache = new Map(), worldTx = new Set();
+export const TX = { loader: null };   // tests put a stand-in loader here; the game leaves it empty (three's own loader)
+export const txCached = () => [...txCache.keys()], txReset = () => { txCache.clear(); worldTx.clear(); };   // (for tests)
+export const txKey = (file, aniso = 4, quality = 1) => file + '|' + aniso + '|' + (quality < 0.75 ? 0 : 1);
+// one picture leaves the GPU and the cache now (a 256 px stand-in once its full-size map is in)
+export function dropTx(key, used = null) { if (used) used.delete(key); worldTx.delete(key); const p = txCache.get(key); if (p) { txCache.delete(key); p.then((t) => t && t.dispose()); } }
 export function loadTx(file, srgb, aniso = 4, quality = 1, used = null) {
-  const key = file + '|' + aniso + '|' + (quality < 0.75 ? 0 : 1);
+  const key = txKey(file, aniso, quality);
   if (used) { used.add(key); worldTx.add(key); }
   if (!txCache.has(key)) {
     txCache.set(key, new Promise((res) => {
-      new THREE.TextureLoader().load(file, (t) => {
+      (TX.loader || new THREE.TextureLoader()).load(file, (t) => {
         t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
         if (quality < 0.75) t.minFilter = THREE.LinearMipmapNearestFilter;
         res(t);
@@ -280,31 +368,90 @@ vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDire
 // colour variation so tiling doesn't show); 'dyn': players and props (shadow at their own position); 'prop': model
 // files placed in the world (glb.js placeModels): like 'dyn', but the shadow is looked up just outside the surface, so
 // a crate standing on its own baked footprint isn't shaded by itself
+// The sun is the only directional light in a map's scene, so the baked shade and the players' shadow map are applied to
+// directional light inside three's own light loop: a muzzle flash or a blast (point lights) still lights a body that
+// stands in the shade or indoors, and the sun's highlight goes out with its light (it used to glint in full shade).
+const DIR_HOOK = 'getDirectionalLightInfo( directionalLight, directLight );';
+const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin.includes(DIR_HOOK) ? THREE.ShaderChunk.lights_fragment_begin.replace(DIR_HOOK, DIR_HOOK + '\n\t\tdirectLight.color *= litSun;') : null;
+// the players' sun-shadow map (graphics.js DynamicShadows) read on the bodies, guns and props themselves: an arm shades
+// the chest, a rifle the hands, one player the next. Cascade 0 only (every profile has one). The lookup is pushed out
+// along the normal (more at grazing angles) and fades at the terminator, where the light is already gone: no acne from
+// a 7-18 mm shadow texel on a curved limb. 1, 4 or 9 taps as the tier's filter says; skipped where no map is drawn.
+const DYN_PARS = `
+uniform sampler2D dsTex0; uniform mat4 dsMat0; uniform vec4 dsInfo; uniform vec4 dsDyn; uniform vec3 dsSun; uniform vec4 ambK; uniform vec3 litSunC;
+float dsTapD(sampler2D t, vec2 uv, float z) { return step(z, texture2D(t, uv).r); }
+float dynShadowD() {
+	vec3 n = normalize(vWN); if (!gl_FrontFacing) n = -n;
+	float ndl = dot(n, dsSun); if (ndl <= 0.02) return 1.0;
+	vec4 c = dsMat0 * vec4(vWP + n * dsDyn.x * (2.0 - ndl), 1.0); vec3 q = c.xyz * 0.5 + 0.5;
+	if (q.x <= 0.0 || q.y <= 0.0 || q.x >= 1.0 || q.y >= 1.0 || q.z >= 1.0) return 1.0;
+	float z = q.z - dsDyn.y, tx = dsInfo.y, s;
+	if (dsInfo.w > 4.5) { s = 0.0; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += dsTapD(dsTex0, q.xy + vec2(float(i), float(j)) * tx * 1.2, z); s /= 9.0; }
+	else if (dsInfo.w > 1.5) s = (dsTapD(dsTex0, q.xy + vec2(-0.5, -0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(0.5, -0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(-0.5, 0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(0.5, 0.5) * tx, z)) * 0.25;
+	else s = dsTapD(dsTex0, q.xy, z);
+	vec2 e = min(q.xy, 1.0 - q.xy); return mix(1.0, s, smoothstep(0.0, 0.08, min(e.x, e.y)) * smoothstep(0.02, 0.2, ndl));
+}`;
 export function litPatch(mat, kind = 'dyn') {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.shTex = LIGHT.shTex; sh.uniforms.shInfo = LIGHT.shInfo; sh.uniforms.macroTex = LIGHT.macro; sh.uniforms.bakeOn = LIGHT.bake; sh.uniforms.prTex = LIGHT.prTex; sh.uniforms.prInfo = LIGHT.prInfo;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\nvWP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);\n#else\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\n#endif');
-    let f = sh.fragmentShader.replace('#include <bumpmap_pars_fragment>', BUMP_SAFE).replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform sampler2D shTex;\nuniform vec4 shInfo;\nuniform sampler2D macroTex;\nuniform float bakeOn;\nuniform sampler2D prTex;\nuniform vec4 prInfo;');
-    if (kind === 'world') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= mix(1.0, 0.8 + 0.4 * texture2D(macroTex, vWP.xz * 0.037 + vec2(vWP.y * 0.029, vWP.y * 0.013)).r, bakeOn);');
-    f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    let f = sh.fragmentShader.replace('#include <bumpmap_pars_fragment>', BUMP_SAFE).replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform sampler2D shTex;\nuniform vec4 shInfo;\nuniform sampler2D macroTex;\nuniform float bakeOn;\nuniform sampler2D prTex;\nuniform vec4 prInfo;' + (kind === 'world' ? '' : DYN_PARS));
+    if (kind === 'world') {
+      f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= mix(1.0, 0.8 + 0.4 * texture2D(macroTex, vWP.xz * 0.037 + vec2(vWP.y * 0.029, vWP.y * 0.013)).r, bakeOn);');
+      f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 	{
-		vec4 bk = texture2D(shTex, (vWP.xz + ${kind !== 'dyn' ? 'vWN.xz * 0.3' : 'vec2(0.0)'}) * shInfo.xy);
+		vec4 bk = texture2D(shTex, (vWP.xz + vWN.xz * 0.3) * shInfo.xy);
 		float shH = bk.r * 16.0 - 2.0;
 		float vis = smoothstep(shH - 0.05, shH + 0.16, vWP.y);
 		float ao = 1.0;
-		${kind === 'world' ? 'if (vWN.y > 0.5) ao = bk.g; else if (vWN.y > -0.5) ao = mix(0.45, 1.0, smoothstep(0.0, 1.4, vWP.y - (bk.b * 16.0 - 2.0)));' : 'ao = mix(0.7, 1.0, smoothstep(0.0, 0.9, vWP.y - (bk.b * 16.0 - 2.0)));'}
+		if (vWN.y > 0.5) ao = bk.g; else if (vWN.y > -0.5) ao = mix(0.45, 1.0, smoothstep(0.0, 1.4, vWP.y - (bk.b * 16.0 - 2.0)));
 		vis = mix(1.0, vis, bakeOn); ao = mix(1.0, ao, bakeOn);
 		reflectedLight.directDiffuse *= vis * mix(1.0, ao, 0.35);
 		reflectedLight.indirectDiffuse *= ao * mix(1.0, bk.a * 2.0, bakeOn);
-		${kind === 'world' ? '' : `if (prInfo.z > 0.5) {   // light probes: the baked sky openness + bounce colour around this point, interpolated
-			vec4 pr = texture2D(prTex, vWP.xz * prInfo.xy + 0.5 * prInfo.xy);
-			reflectedLight.indirectDiffuse *= mix(vec3(1.0), pr.rgb * 2.0, bakeOn);
-		}`}
 	}`);
+    } else {
+      sh.uniforms.dsTex0 = LIGHT.dsTex0; sh.uniforms.dsMat0 = LIGHT.dsMat0; sh.uniforms.dsInfo = LIGHT.dsInfo; sh.uniforms.dsDyn = LIGHT.dsDyn; sh.uniforms.dsSun = LIGHT.sunDir; sh.uniforms.ambK = LIGHT.ambK; sh.uniforms.litSunC = LIGHT.sunCol;
+      // before the lights: how much sun reaches this point (the baked shade, then the players' shadow map where the sun does reach)
+      f = f.replace('#include <lights_fragment_begin>', `
+	vec4 litBk = texture2D(shTex, (vWP.xz + ${kind !== 'dyn' ? 'vWN.xz * 0.3' : 'vec2(0.0)'}) * shInfo.xy);
+	float litVis = smoothstep(litBk.r * 16.0 - 2.05, litBk.r * 16.0 - 1.84, vWP.y);
+	float litAo = mix(0.7, 1.0, smoothstep(0.0, 0.9, vWP.y - (litBk.b * 16.0 - 2.0)));
+	litVis = mix(1.0, litVis, bakeOn); litAo = mix(1.0, litAo, bakeOn);
+	if (dsInfo.x > 0.5 && bakeOn > 0.5 && litVis > 0.01) litVis *= mix(dsDyn.z, 1.0, dynShadowD());
+	float litSun = litVis * mix(1.0, litAo, 0.35);
+	` + (LIGHTS_BEGIN || '#include <lights_fragment_begin>'));
+      // sky light: three's hemisphere light is 1/1.45 of what the surface shader gives the ground, and on Medium and up the
+      // reflection map added its whole irradiance on top (computed from the maps' own numbers: 1.8 to 2.9 times the
+      // ground's sky light in daylight, more on the soldiers' 1.8x reflection gain), so bodies read pale and flat beside
+      // sunlit walls. Both are scaled so the total is the ground's (ambK, world.js buildWorld); reflections keep their gain.
+      // The surface shader's warm bounce off the sunlit ground (onto faces that look sideways or down) is added the same way.
+      f = f.replace('#include <lights_fragment_end>', `
+	#if defined( RE_IndirectDiffuse )
+		#if defined( USE_ENVMAP ) && defined( STANDARD ) && defined( ENVMAP_TYPE_CUBE_UV )
+		iblIrradiance *= mix(1.0, ambK.y / max(envMapIntensity, 0.05), bakeOn); irradiance *= mix(1.0, ambK.x, bakeOn);
+		#else
+		irradiance *= mix(1.0, ambK.z, bakeOn);
+		#endif
+		irradiance += PI * litSunC * vec3(1.0, 0.92, 0.8) * (0.22 * bakeOn * (0.5 - 0.5 * normalize(vWN).y * (gl_FrontFacing ? 1.0 : -1.0)));
+	#endif
+	#include <lights_fragment_end>
+	{
+		${LIGHTS_BEGIN ? '' : 'reflectedLight.directDiffuse *= litSun; reflectedLight.directSpecular *= litVis;'}
+		reflectedLight.indirectDiffuse *= litAo * mix(1.0, litBk.a * 2.0, bakeOn);
+		float litOpen = 1.0;
+		if (prInfo.z > 0.5) {   // light probes: the baked sky openness + bounce colour around this point, interpolated
+			vec4 pr = texture2D(prTex, vWP.xz * prInfo.xy + 0.5 * prInfo.xy);
+			vec3 pk = mix(vec3(1.0), pr.rgb * 2.22, bakeOn);   // a probe under the open sky stores 0.9 (walled in: 0.45): out in the open a body gets the ground's sky light in full
+			reflectedLight.indirectDiffuse *= pk;
+			litOpen = clamp((dot(pk, vec3(0.2126, 0.7152, 0.0722)) - 0.45) * 1.9, 0.25, 1.0);
+		}
+		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
+	}`);
+    }
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'lit-' + kind;
+  mat.customProgramCacheKey = () => 'lit2-' + kind;
   return mat;
 }
 
@@ -333,8 +480,9 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // skipped, and near chunks draw first so hidden surfaces behind them are rejected cheaply
   // (merged in 2×2 PVS tiles: a quarter of the draw calls; a chunk shows when any of its tiles is visible)
   const T = PVS_TILE * (opt.chunkTiles || 2), tileOf = (x, z) => Math.max(0, Math.floor(x / T)) + Math.max(0, Math.floor(z / T)) * 64;
-  const geo = new Map();
+  const geo = new Map(), areaM = new Float64Array(MAT_LIST.length);   // areaM: m2 drawn per material (decides which photo sets get the full size)
   const quad = (m, a, b, c, dd, uvs) => {
+    areaM[m] += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * Math.hypot(dd[0] - a[0], dd[1] - a[1], dd[2] - a[2]);
     const key = m * 10000 + tileOf((a[0] + c[0]) / 2, (a[2] + c[2]) / 2);
     let g = geo.get(key); if (!g) geo.set(key, (g = { m, pos: [], uv: [], idx: [] }));
     const base = g.pos.length / 3;
@@ -453,7 +601,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // a bake made offline for this exact map and sun (browserdev/lightbake.mjs, see lightbake.js) replaces the quick one
   // as soon as it has downloaded; until then a coarse quick bake (2 texels per metre) keeps the load short
   const key = bakeKey(mapHash(B), sd), pre = opt.prebaked && opt.prebaked.key === key ? opt.prebaked : null;
-  const bctx = { w, d, K: opt.bakeFull ? (opt.bakeK || 6) : pre ? 2 : opt.bakeK || (quality >= 2 ? 8 : quality >= 1.5 ? 6 : quality >= 0.75 ? 4 : 2), topR, roofAt, occAt, maxH, sd, albedo };
+  const bctx = { w, d, K: opt.bakeFull ? (opt.bakeK || 6) : pre ? 2 : opt.bakeK || (quality >= 2 ? 8 : quality >= 1.5 ? 6 : quality >= 0.75 ? 4 : 2), topR, roofAt, occAt, maxH, sd, albedo, indoor: B.indoor };
   let { K, TW, TD, data: bake } = bakeLight(bctx, !!opt.bakeFull);
   const bakeOut = opt.bakeFull ? { key, K, TW, TD, data: bake } : null;
   let gone = false;   // set by dispose(): late downloads for this build are dropped
@@ -463,8 +611,15 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     const sl2 = Math.hypot(...sd); LIGHT.sunDir.value.set(sd[0] / sl2, sd[1] / sl2, sd[2] / sl2);
     LIGHT.sunCol.value.set(B.sunColor || 0xffffff).multiplyScalar((B.sunI || 2.4) / Math.PI);
     LIGHT.skyCol.value.set((B.amb || [])[0] || 0xffffff).multiplyScalar(1.45 * (B.ambI || 1.1) / Math.PI); LIGHT.gndCol.value.set((B.amb || [])[1] || 0x555555).multiplyScalar(1.45 * (B.ambI || 1.1) / Math.PI);
+    // objects under three's lights (litPatch): their sky light made equal to this shader's. hemi = what three's hemisphere
+    // light gives an upward face, env = the reflection map's mean sky (game.js setEnvHDR scales the photo to this)
+    const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, hemi = lum(new THREE.Color((B.amb || [])[0] || 0xffffff)) * (B.ambI || 1.1) / Math.PI, env = Math.max(0.03, lum(new THREE.Color(B.sky || 0x88aadd)) * 1.4);
+    const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, 0);
   }
-  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; if (!LIGHT.macro.value && !headless) LIGHT.macro.value = macroTex(); };
+  const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);   // the tiers that draw weathering (Medium and up)
+  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
+    LIGHT.wxG.value.set(B.weathering ?? 0.6, B.precip === 'rain' ? 1 : B.damp || 0, B.puddles ?? 0.6, 0);
+    const hz = B.haze || [0, 0, 0]; LIGHT.fogX.value.set(hz[0], hz[1], hz[2] || 0, 0); };
   // is the sun hitting this point? (CPU side of the same bake: the first-person arms darken in the shade)
   const sunAt = (x, y, z) => {
     const tx = Math.min(TW - 1, Math.max(0, Math.floor(x * K))), tz = Math.min(TD - 1, Math.max(0, Math.floor(z * K)));
@@ -550,23 +705,23 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     const sf = surface(k, 128, false), mk = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; if (txQ < 0.75) t.minFilter = THREE.LinearMipmapNearestFilter; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
     return (texCache[k] = { map: mk(sf.map, true), bump: null });
   };
-  // nmSize (graphics.js): the normal maps' size; a map's own scanned hero surfaces (PH: Dust's walls and ground) keep
-  // the full size, everything else on High and Medium takes the half-size normals (the fine detail layer covers it up close)
-  const photo = (mat, k) => {   // swap in the photo maps once they arrive (cached across map changes)
-    const hero = !!PH[k], nmS = hero ? texSize : Math.min(texSize, opt.nmSize || texSize);
-    if (PH[k]) k = PH[k][0];
-    loadTx(`tx_${k}_${texSize}.jpg`, true, aniso, txQ, txUsed).then((t) => { if (t) { mat.uniforms ? (mat.uniforms.map.value = t) : (mat.map = t, mat.needsUpdate = true); } });
-    if (nmOn && mat.uniforms && mat.uniforms.nMap) loadTx(`tx_${k}_${nmS}n.jpg`, false, aniso, txQ, txUsed).then((t) => { if (t) { mat.uniforms.nMap.value = t; mat.uniforms.nOn.value = 1; } });
+  // every material joins the slot of the photo set it shows (PH can rename the set, set its tile size and tint it; a
+  // ceiling asks under '^' + material first, so a map can put a different set overhead than underfoot). The pictures
+  // themselves stream in afterwards (startTx below).
+  const slots = new Map(), slotOf = (set) => { let sl = slots.get(set); if (!sl) slots.set(set, (sl = { set, area: 0, hero: false, mats: [] })); return sl; };
+  const phOf = (k, alt) => (alt && PH[alt]) || PH[k], setOf = (k, alt) => { const ph = phOf(k, alt); return ph ? ph[0] : k; };
+  const photo = (mat, k, alt) => {
+    const ph = phOf(k, alt), sl = slotOf(ph ? ph[0] : k); sl.mats.push(mat);
+    if (ph) { sl.hero = true; if (ph[2] != null && mat.uniforms) mat.uniforms.tint.value.set(ph[2]); }
   };
   const detailT = (opt.detail ?? quality >= 1.5) ? flatNormal() : null;
-  if (detailT && !headless) loadTx('tx_detail_512n.jpg', false, aniso, txQ, txUsed).then((t) => { if (t) for (const m of matCache.values()) if (m.uniforms && m.uniforms.dMap) m.uniforms.dMap.value = t; });
-  const worldMat = (k) => {
+  const worldMat = (k, alt) => {
     if (headless) return new THREE.MeshBasicMaterial();   // simulations without a browser: geometry only
     const M = MATS[k], t = matTex(k);
-    if (M.glow) { const m = new THREE.MeshBasicMaterial({ map: t.map }); photo(m, k); return m; }
-    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh });
+    if (M.glow) { const m = new THREE.MeshBasicMaterial({ map: t.map }); photo(m, k, alt); return m; }
+    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null });
     if (nmOn) m.uniforms.nOn.value = 0;
-    photo(m, k);
+    photo(m, k, alt);
     return m;
   };
   const matCache = new Map(), matFor = (k) => { if (!matCache.has(k)) matCache.set(k, k === 'glassdark' ? fastMat({ color: 0x1c2328, macro: false }) : worldMat(k)); return matCache.get(k); };
@@ -583,11 +738,15 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // near chunks first (call every frame with the camera): cheap, and it lets the GPU skip pixels hidden behind them
   const sortChunks = (cam) => { const p = cam.position; for (const c of chunks) { const s2 = c.geometry.boundingSphere; c.renderOrder = Math.floor(Math.max(0, Math.hypot(s2.center.x - p.x, s2.center.z - p.z) - s2.radius) / 4); } };
   // roofs over buildings (look only: walls are too tall to climb)
-  const roofM = worldMat('roof'), ceilM = quality >= 1 ? worldMat('plaster') : null;   // Medium and up: the underside of a tiled roof is a plaster ceiling (it was roof tiles from inside too)
-  for (const [x0, z0, x1, z1, rh, rm] of B.roofs || []) {
-    const ov = rm ? 0 : 0.6, rw = x1 - x0 + ov, rd = z1 - z0 + ov, rg = new THREE.BoxGeometry(rw, 0.3, rd), r = new THREE.Mesh(rg, rm && rm !== 'roof' ? own[own.push(worldMat(rm)) - 1] : roofM);   // (a roof named 'roof' is the plain one: maps lay it over a house's own roof, and the two must look the same from below)
+  const roofM = worldMat('roof'), ceilM = quality >= 1 ? worldMat('plaster', '^plaster') : null;   // Medium and up: the underside of a tiled roof is a plaster ceiling (it was roof tiles from inside too)
+  const roofs = B.roofs || [], covered = (r) => !r[5] && roofs.some((o) => o[5] && o[5] !== 'roof' && o[0] === r[0] && o[1] === r[1] && o[2] === r[2] && o[3] === r[3] && o[4] === r[4]);
+  for (const R of roofs) {
+    if (covered(R)) continue;   // a house's own tiled roof with a metal or concrete one laid exactly over it: only the named one is drawn (the two flickered through each other)
+    const [x0, z0, x1, z1, rh, rm] = R;
+    const ov = rm ? 0 : 0.6, rw = x1 - x0 + ov, rd = z1 - z0 + ov, rg = new THREE.BoxGeometry(rw, 0.3, rd), r = new THREE.Mesh(rg, rm && rm !== 'roof' ? own[own.push(worldMat(rm, '^' + rm)) - 1] : roofM);   // (a roof named 'roof' is the plain one: maps lay it over a house's own roof, and the two must look the same from below)
     // the texture repeats at its real size (it was one copy stretched over the whole roof: a 60 m ceiling showed one giant blurred crack)
-    { const uv = rg.attributes.uv, k = 1 / tileOf2(rm || 'roof'), su = [rd, rd, rw, rw, rw, rw], sv = [0.3, 0.3, rd, rd, 0.3, 0.3]; for (let i = 0; i < uv.count; i++) { const f = i >> 2; uv.setXY(i, uv.getX(i) * su[f] * k, uv.getY(i) * sv[f] * k); } }
+    { const uv = rg.attributes.uv, k = 1 / (PH['^' + rm] ? PH['^' + rm][1] : tileOf2(rm || 'roof')), su = [rd, rd, rw, rw, rw, rw], sv = [0.3, 0.3, rd, rd, 0.3, 0.3]; for (let i = 0; i < uv.count; i++) { const f = i >> 2; uv.setXY(i, uv.getX(i) * su[f] * k, uv.getY(i) * sv[f] * k); } }
+    if (!headless) { const plain = !rm || rm === 'roof'; slotOf(plain ? 'roof' : setOf(rm, '^' + rm)).area += rw * rd; if (plain && ceilM) slotOf(setOf('plaster', '^plaster')).area += rw * rd; }
     if ((!rm || rm === 'roof') && ceilM) { rg.clearGroups(); rg.addGroup(0, 18, 0); rg.addGroup(18, 6, 1); rg.addGroup(24, 12, 0); r.material = [roofM, ceilM]; }   // +x -x +y | -y | +z -z
     r.position.set((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2); group.add(r);
   }
@@ -779,7 +938,40 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
       });
     }
   }
-  return { B, w, d, h, mat, flag, H, idx, group, placements, txUsed, groundAt, move, lavaAt, ray, thickness, los, path, walkLine, randomIn, zoneAt, siteAt, inRect,
+  // --- texture streaming: every set shows its 256 px picture first (a few kB each: the map is textured as it appears),
+  // then, once the map is up, the sizes this tier and this map's surfaces call for (txPlan) arrive two at a time, biggest
+  // surface first, and each stand-in leaves the GPU as its full-size map lands. A phone is capped at 512 px.
+  let txPlanned = null, streamFull = () => {};
+  if (!headless) {
+    for (let m = 0; m < MAT_LIST.length; m++) if (areaM[m] > 0 && slots.has(setOf(MAT_LIST[m]))) slots.get(setOf(MAT_LIST[m])).area += areaM[m];
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '', phone = opt.phone ?? /Android|iPhone|iPad|iPod|Mobile/i.test(ua), xbox = /Xbox/i.test(ua);
+    const budget = opt.texBudget ?? (phone ? 24 : quality >= 2 && !xbox ? 72 : quality >= 1 ? 40 : 12) - (detailT ? 1.4 : 0);
+    const sets = {}; for (const sl of slots.values()) sets[sl.set] = { area: sl.area, hero: sl.hero };
+    const plan = txPlanned = txPlan(sets, { texSize, nmSize: opt.nmSize || texSize, normalMaps: nmOn, budget, phone });
+    const put = (sl, t, n) => { for (const m of sl.mats) { if (n) { if (m.uniforms && m.uniforms.nMap) { m.uniforms.nMap.value = t; m.uniforms.nOn.value = 1; } } else if (m.uniforms) m.uniforms.map.value = t; else { m.map = t; m.needsUpdate = true; } } };
+    const jobs = [];
+    for (const sl of [...slots.values()].sort((a, b) => b.area - a.area)) for (const n of [false, true]) {
+      const px = plan[sl.set][n ? 1 : 0]; if (!px) continue;
+      const file = txFile(sl.set, px, n), key = txKey(file, aniso, txQ), have = txCache.has(key);
+      txUsed.add(key); worldTx.add(key);   // the full-size map counts as in use from now (the caller's pruneTx must not free it between maps)
+      if (px === 256 || have) { loadTx(file, !n, aniso, txQ, txUsed).then((t) => { if (t && !gone) put(sl, t, n); }); continue; }
+      const low = txFile(sl.set, 256, n), lowKey = txKey(low, aniso, txQ); let full = false;
+      loadTx(low, !n, aniso, txQ, txUsed).then((t) => { if (t && !gone && !full) put(sl, t, n); });
+      jobs.push(() => loadTx(file, !n, aniso, txQ, txUsed).then((t) => { if (t && !gone) { full = true; put(sl, t, n); dropTx(lowKey, txUsed); } }));
+    }
+    if (detailT) {   // the close-up grit layer (147 kB): last in the queue, nobody is nose to a wall in the first second
+      const dKey = txKey('tx_detail_512n.jpg', aniso, txQ), grit = () => loadTx('tx_detail_512n.jpg', false, aniso, txQ, txUsed).then((t) => { if (t && !gone) for (const m of [...matCache.values(), roofM, ceilM, boardM, ...own]) if (m && m.uniforms && m.uniforms.dMap) m.uniforms.dMap.value = t; });
+      txUsed.add(dKey); worldTx.add(dKey); if (txCache.has(dKey)) grit(); else jobs.push(grit);
+    }
+    let running = 0, started = false;
+    const pump = () => { while (running < 2 && jobs.length && !gone) { running++; jobs.shift()().then(() => { running--; pump(); }); } };
+    streamFull = () => { if (!started) { started = true; pump(); } };
+    // "once the map is up" = a quarter of a second after the first frame that draws any of it (a map built for a menu
+    // picture and never shown full-screen streams nothing more); a caller can also give a plain delay or call streamFull()
+    if (opt.streamDelay != null) { if (opt.streamDelay < 1e8) setTimeout(streamFull, opt.streamDelay); }
+    else { const idle = THREE.Object3D.prototype.onBeforeRender, drawn = () => { for (const c of chunks) c.onBeforeRender = idle; setTimeout(streamFull, 250); }; for (const c of chunks) c.onBeforeRender = drawn; }
+  }
+  return { B, w, d, h, mat, flag, H, idx, group, placements, txUsed, txPlan: txPlanned, streamFull, groundAt, move, lavaAt, ray, thickness, los, path, walkLine, randomIn, zoneAt, siteAt, inRect,
     // leaving this map: the light bake, the probe grid, the placeholder pictures, sign pictures and this build's own materials leave the GPU
     // (photo textures are shared between maps and pruned by the caller; placed models keep their shared materials)
     dispose() { if (gone) return 0; gone = true; let n = 0; const free = (o) => { if (o && o.dispose) { o.dispose(); n++; } };

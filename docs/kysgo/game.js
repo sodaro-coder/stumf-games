@@ -3,18 +3,18 @@
 // rounds and the bomb, then sends 20 snapshots a second. Rendering is one merged mesh per material plus simple
 // box-built players, so it holds 60 fps on weak integrated graphics.
 import * as THREE from '../sdk/three.module.min.js';
-import { WEAPONS, W_BY_ID, G_BY_ID, MODES, PHYS, BOMB, U, slotOf, itemName, forTeam, RANKS, rankOf, RANKED_BOTS, PLACEMENTS, BOT_LEVELS, myRegion } from './data.js';
+import { WEAPONS, W_BY_ID, G_BY_ID, MODES, PHYS, BOMB, U, slotOf, itemName, forTeam, RANKS, rankOf, RANKED_BOTS, PLACEMENTS, BOT_LEVELS, myRegion, RADIO } from './data.js';
 import { buildWorld, LIGHT, pruneTx } from './world.js';
-import { WEATHER, applyWeather, Precip } from './weather.js';
+import { WEATHER, applyWeather, Precip, EnvFx } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
 import { KIT_BY_ID, playKit } from './musickits.js';
-import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash } from './graphics.js';
+import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate, FrameStats } from './graphics.js';
 import { PVSCuller, decodePVS, mapHash } from './pvs.js';
 import { PVS_DATA } from './pvs_data.js';
 import { BAKE } from './bake_data.js';
 import { MAPS } from './maps.js';
 import { mobileControls } from './mobile.js';
-import { gamepadControls } from './gamepad.js';
+import { gamepadControls, applyTv } from './gamepad.js';
 import { registerCustom, registerLocal } from './mapedit.js';
 import { Match, moveStep, traceShot, eyeHeight, eyePos, leanOff, LEAN, spreadOf, recoilAt, nadeStep, speedOf, aimDir, blastSeen, blastPush } from './sim.js';
 import { Bots, botNames } from './bots.js';
@@ -29,19 +29,21 @@ import { Menu, Hud, injectCss, esc, weaponIcon } from './ui.js';
 import { releaseThumbs } from './thumbs.js';
 import { line, sfxFor, hasLine } from './voices.js';
 import { createCombatFx } from './fx2.js';
+import { Destruct, createDestructFx } from './destruct.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
 import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
-import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow } from './models.js';
+import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
+import { createGunFx, portOf } from './gunfx.js';
 import { budgetCache } from './lru.js';
 // how much room a prop has under a roof (0 = open sky): tall plants are potted and sized to the room
 const roomAbove = (Wx, p) => { const y = Wx.H(Math.floor(p.x), Math.floor(p.z)), r = Wx.roofAt ? Wx.roofAt(p.x, p.z) : -99; return r > y + 1 ? r - y : 0; };
-import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT } from './vmanim.js';
+import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT, handlingOf, VmRecoil, lateK, tpKick, tpReloadOf } from './vmanim.js';
 let pmT = 0;
 
 const SET_KEY = 'cs:settings:v1';
@@ -62,7 +64,11 @@ function dressScene(sc, B, shadows, clouds = true, skySize = 2048) {
   return { sun, sky, dir: d };
 }
 const TOUCH_DEG = 0.15;   // phone look speed at sensitivity 1 (degrees per pixel of finger travel)
-const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
+const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, padDeadOut: 0.02, padSensX: 1, padSensY: 1, padCurve: 1.7, padTrigFire: 0.15, padTrigAim: 0.15, padVibe: 1, tvSafe: -1, tvText: -1, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
+// what the page has downloaded so far (the performance box shows it): added up as files arrive, where the browser
+// reports resource sizes. A file from another site without timing permission counts as a file of 0 bytes.
+const assetStat = { bytes: 0, files: 0 };
+try { if (typeof PerformanceObserver !== 'undefined') new PerformanceObserver((l) => { for (const e of l.getEntries()) { assetStat.files++; assetStat.bytes += e.encodedBodySize || e.transferSize || 0; } }).observe({ type: 'resource', buffered: true }); } catch (e) { /* not supported: the box says so */ assetStat.files = -1; }
 const loadSet = () => { try { return Object.assign({}, DEF_SET, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) { return { ...DEF_SET }; } };
 const saveSet = (s) => { try { localStorage.setItem(SET_KEY, JSON.stringify(s)); } catch (e) { /* private mode */ } };
 // which sound a shot makes: a joke skin's own sound, else the gun's (knives: hit or miss)
@@ -118,7 +124,10 @@ function makeAudio(getVol) {
     if (ctx.state !== 'running' && ctx.state !== 'closed') { try { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed yet */ } }   // 'suspended', and iOS's 'interrupted' after a call or an app switch
     master.gain.value = getVol(); voOut.gain.value = getVol(); loadSamples(); return ctx; };
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, ensure, { passive: true });   // a touch only counts as 'the player allowed sound' on release, so those events unlock too
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ensure(); });   // back from another app
+  // hidden (another tab, the console's home screen): the sound engine stops with the picture, unless an online match
+  // is on (a host's match runs on in the background and its players may be talking). Back in view it starts again.
+  let bgKeep = false;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ensure(); else if (document.hidden && !bgKeep && ctx && ctx.state === 'running' && ctx.suspend) { try { const r = ctx.suspend(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* closed */ } } });   // back from another app
   let noiseBuf = null;
   const noise = () => { if (!noiseBuf) { noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = ctx.createBufferSource(); s.buffer = noiseBuf; return s; };
   let far = 0;  // 0 near .. 1 far (set by at())
@@ -171,6 +180,15 @@ function makeAudio(getVol) {
   };
   const SND = {
     // story sounds
+    // a round landing, by what it landed on (fx2.js SURFACE.snd): stone cracks, metal rings, wood knocks, soil thumps, cloth and water barely speak
+    impact: (v, p, k) => { const r = 0.9 + Math.random() * 0.2;
+      if (k === 'metal') { tone('triangle', 2100 * r, 1500 * r, 0.09, v * 0.2, p); burst(0.03, 4200, v * 0.4, p, 4, 'bandpass'); }
+      else if (k === 'wood') { burst(0.05, 900 * r, v * 0.55, p, 2.2, 'bandpass'); tone('sine', 260 * r, 140, 0.06, v * 0.3, p); }
+      else if (k === 'glass' || k === 'tile') { burst(0.05, 5600 * r, v * 0.4, p, 3, 'highpass'); tone('triangle', 3200 * r, 2600, 0.05, v * 0.1, p, 0.01); }
+      else if (k === 'dirt') { burst(0.07, 420 * r, v * 0.55, p, 1); }
+      else if (k === 'soft') { burst(0.05, 700 * r, v * 0.3, p, 1); }
+      else if (k === 'water') { burst(0.12, 1800 * r, v * 0.4, p, 1.2, 'bandpass'); tone('sine', 520 * r, 240, 0.1, v * 0.15, p); }
+      else { burst(0.045, 2400 * r, v * 0.5, p, 1.6, 'bandpass'); burst(0.08, 700, v * 0.25, p, 1, 'lowpass', 0.01); } },
     glass: (v, p) => { burst(0.25, 5200, v * 0.5, p, 2, 'highpass'); for (let k = 0; k < 5; k++) tone('triangle', 2400 + k * 700, 1800 + k * 600, 0.12, v * 0.08, p, k * 0.03); },
     punch: (v, p) => { burst(0.12, 300, v * 0.9, p, 0.8); tone('sine', 110, 50, 0.16, v * 0.6, p); },
     heartbeat: (v) => { tone('sine', 70, 40, 0.18, v * 0.7, 0); tone('sine', 66, 38, 0.16, v * 0.5, 0, 0.26); },
@@ -263,6 +281,7 @@ function makeAudio(getVol) {
     speechSynthesis.speak(u);
   } catch (e) { /* no voices */ } };
   return {
+    background: (keep) => { bgKeep = !!keep; },
     wake: () => ensure(),   // the first controller press starts the sound (browsers only allow audio after an input)
     play(name, vol = 1, pan = 0, extra) { if (!ensure()) return; far = 0; try { const pp = Math.max(-1, Math.min(1, pan)); if (GUN_SND[name]) { if (!shotSample(name, vol, pp)) gun(GUN_SND[name], vol, pp); } else if (!foley(name, vol, pp, extra)) { const fb = SND[name] ? name : FOLEY_FB[name] || (name === 'case' ? 'shell' : null); if (fb && SND[fb]) SND[fb](vol, pp, extra); } } catch (e) { /* audio busy */ } },
     setTier(t) { sTier = t === 'lo' ? 'lo' : 'hi'; if (ctx) loadSamples(); },
@@ -317,6 +336,7 @@ export default function start({ cfg, E, N, smoke }) {
     addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__installPrompt = e; });
   }
   let S = loadSet();
+  applyTv(S);   // TV-safe margin and couch-distance text (consoles by default) from the first screen, not from the first match
   const profile = new Profile(cfg);
   if (profile.signedIn) profile.sync();
   const audio = makeAudio(() => S.vol);
@@ -356,7 +376,7 @@ export default function start({ cfg, E, N, smoke }) {
   const cmapOf = (id) => (MAPS[id] && MAPS[id].custom ? MAPS[id].def : undefined);
   try { registerLocal(); } catch (e) { /* no saved maps */ }
   let menu = null;
-  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); const fx = window.__cs && window.__cs.cfx; if (fx) fx.setGore(S.gore ?? 2); }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
+  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); applyTv(s); const fx = window.__cs && window.__cs.cfx; if (fx) { fx.setGore(S.gore ?? 2); fx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); } }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
   if (smoke) { let m = 'dust', md = '5v5'; try { const u = new URLSearchParams(location.search), q = u.get('map'), qm = u.get('mode'); if (MAPS[q]) m = q; if (MODES[qm] && !MODES[qm].hidden) md = qm; var wq = u.get('weather'), sm = u.get('story'), so = +u.get('obj') || 0; } catch (e) { /* no page */ }
     // ?smoke&story=<mission>: a story mission straight away (the scripted chapter checks use it)
     if (sm != null && sm !== '') runMatch({ story: { mission: +sm, obj: so, diff: 'normal', host: 'ricky' }, mode: md, map: m, bot: 'normal', host: true, solo: true, smoke: true });
@@ -366,10 +386,10 @@ export default function start({ cfg, E, N, smoke }) {
   // ====================================================================================================================
   function runMatch(opt) {
     const solo = !!opt.solo, isHost = !!opt.host;
-    const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || localStorage.getItem('bd:name') || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
+    const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || (() => { try { return localStorage.getItem('bd:name'); } catch (e) { return null; } })() || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
     let session = null, lobby = null, myId = 'me';
     if (!solo) {
-      session = N.session(cfg.id, { code: opt.code, host: isHost, name: myName });
+      session = N.session(cfg.id, { code: opt.code, host: isHost, name: myName }); audio.background(true);   // online: the sound engine stays up while the tab is hidden
       myId = session.id;
       history.replaceState(null, '', '#' + session.code);
       session.onVoice((stream, peer) => { const a = new Audio(); a.autoplay = true; a.srcObject = stream; voiceEls.set(peer, a); a.play().catch(() => {}); setTimeout(() => voiceMute(), 0); });
@@ -407,7 +427,7 @@ export default function start({ cfg, E, N, smoke }) {
     // graphics: one GraphicsSettingsManager decides every switch (graphics.js). A fixed tier, or Auto (setting 0): start
     // from what this device managed before (or a guess from its cores/memory), then step down whenever it can't hold
     // ~40 fps even at reduced resolution. Remembered per device.
-    const gfx = new GraphicsSettingsManager(S.quality), AUTO = gfx.auto;
+    const gfx = new GraphicsSettingsManager(S.quality, { overrides: S }), AUTO = gfx.auto;
     let Q = gfx.q, P = gfx.p;
     setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
     if (P.hqModels) loadArms('hi');   // the real first-person arms (Medium and up; Performance keeps the built ones)
@@ -421,7 +441,7 @@ export default function start({ cfg, E, N, smoke }) {
     const offs = [], on = (t, type, fn, o) => { t.addEventListener(type, fn, o); offs.push(() => t.removeEventListener(type, fn, o)); };
     gfx.probe(renderer);
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
-    renderer.domElement.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+    renderer.domElement.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; renderer.domElement.className = 'kc-full';   // on a TV the picture covers the whole screen, the HUD stays inside the safe margin
     document.body.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(74, 1, 0.05, 400); cam.rotation.order = 'YXZ'; scene.add(cam);
@@ -470,19 +490,27 @@ export default function start({ cfg, E, N, smoke }) {
         vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
         #if defined(SSAO) || defined(SSR)
         float lin(vec2 p) { float z = texture2D(depthTex, p).r * 2.0 - 1.0; return 2.0 * camNF.x * camNF.y / (camNF.y + camNF.x - z * (camNF.y - camNF.x)); }
-        // 8 taps on a rotated ring sized to ~0.45 m in the world: neighbours nearer than this pixel (within range) occlude it
+        // 8 taps on a rotated ring sized to ~0.45 m in the world. A tap occludes by how far it stands in front of THIS
+        // SURFACE'S OWN PLANE, within range: the plane through this pixel, from its one-pixel depth steps (1/depth is linear
+        // across the screen on a flat surface; the smaller step each way, so an edge next door is not taken for a slope).
+        // It compared raw depths before, so every floor seen at eye level and every wall seen at an angle counted half its
+        // ring as cover: measured in the picture rig (Fort Brisket yard, 1280x720) 69% of the frame was darkened, by 16
+        // levels of 255 on average, with noise on flat sunlit ground. 4 more depth reads; Ultra only, as before.
         float ssao() {
           float z = lin(vUv); if (z > 60.0) return 1.0;
+          vec2 px = 1.0 / res; float w = 1.0 / z, wl = 1.0 / lin(vUv - vec2(px.x, 0.0)), wr = 1.0 / lin(vUv + vec2(px.x, 0.0)), wd = 1.0 / lin(vUv - vec2(0.0, px.y)), wu = 1.0 / lin(vUv + vec2(0.0, px.y));
+          vec2 gw = vec2(abs(wr - w) < abs(w - wl) ? wr - w : w - wl, abs(wu - w) < abs(w - wd) ? wu - w : w - wd);
           float rad = 0.45 * res.y / (2.0 * camNF.z * z), rot = fract(sin(dot(vUv * res, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832, o = 0.0;
           rad = clamp(rad, 2.0, 40.0);
-          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot, r = rad * (0.35 + 0.65 * fract(float(k) * 0.618 + 0.3));
-            float d = z - lin(vUv + vec2(cos(a), sin(a)) * r / res); o += step(0.04, d) * (1.0 - smoothstep(0.35, 1.2, d)); }
+          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot, r = rad * (0.35 + 0.65 * fract(float(k) * 0.618 + 0.3)); vec2 q = vec2(cos(a), sin(a)) * r;
+            float d = 1.0 / max(w + dot(gw, q), 0.0025) - lin(vUv + q / res); o += step(0.04, d) * (1.0 - smoothstep(0.35, 1.2, d)); }
           #ifdef ULTRA_HQ
           // Ultra: 8 more taps on a small contact ring (~0.15 m: creases, feet on the floor, crates against walls) and a
           // second rotation from a 4x4 interleaved pattern so the noise averages out instead of crawling
           float rad2 = clamp(0.15 * res.y / (2.0 * camNF.z * z), 1.5, 14.0), o2 = 0.0; vec2 ip = mod(floor(vUv * res), 4.0); float rot2 = rot + (ip.x * 4.0 + ip.y) * 0.3927;
-          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot2, r = rad2 * (0.4 + 0.6 * fract(float(k) * 0.618 + 0.7));
-            float d = z - lin(vUv + vec2(cos(a), sin(a)) * r / res); o2 += step(0.012, d) * (1.0 - smoothstep(0.12, 0.45, d)); }
+          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot2, r = rad2 * (0.4 + 0.6 * fract(float(k) * 0.618 + 0.7)); vec2 q = vec2(cos(a), sin(a)) * r;
+            float d = 1.0 / max(w + dot(gw, q), 0.0025) - lin(vUv + q / res); o2 += step(0.012, d) * (1.0 - smoothstep(0.12, 0.45, d)); }
+          o2 *= 1.0 - smoothstep(25.0, 45.0, z);   // creases this fine are under a pixel out there, and the depth buffer's own steps reach the 12 mm threshold
           return (1.0 - o / 8.0 * 0.6) * (1.0 - o2 / 8.0 * 0.35);
           #else
           return 1.0 - o / 8.0 * 0.6;
@@ -631,31 +659,44 @@ export default function start({ cfg, E, N, smoke }) {
       }
       return post.rt;
     };
+    // the gun in your hands has its own lights (vmSun and the rest follow the map's sun and probes); the map's baked shade and
+    // the players' shadow map are looked up by world position, which means nothing in the gun's own little scene, so they
+    // are switched off for this draw (the gun files' materials carry them for the guns other players hold)
+    const drawVm = () => { const b = LIGHT.bake.value; LIGHT.bake.value = 0; renderer.render(vmScene, vmCam); LIGHT.bake.value = b; };
     const freePost = () => { if (post.rt) { if (post.rt.depthTexture) post.rt.depthTexture.dispose(); post.rt.dispose(); post.vt.dispose(); post.rt = post.vt = null; } if (post.bt) { post.bt.dispose(); post.bt = null; } post.w = post.h = 0; };
     // tier switches that live outside the map: post defines and target, models, the dynamic player shadows
     let dsh = null;
     const applyTier = () => {
-      Q = gfx.q; P = gfx.p; audio.setTier(gfx.tier === 'low' || gfx.tier === 'potato' ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
+      Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
       if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); }   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
       applyTier.done = true;
       if (P.chars) loadChars(P.hqModels ? true : undefined);   // a step down from Ultra swaps the 2K soldiers for the 1K ones
       post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0;
       if (!P.post) freePost();   // a tier that draws straight to the screen gives the full-size picture buffers back (about 50 MB at 1080p, estimated)
       if (dsh) { dsh.dispose(); dsh = null; }
-      if (P.shadows && renderer.capabilities.isWebGL2) dsh = new DynamicShadows(gfx.mobile && gfx.tier === 'ultra' ? { ...P.shadows, cascades: P.shadows.cascades.map((c) => ({ ...c, r: Math.min(c.r, 8), size: Math.min(c.size, 2048) })) } : P.shadows);   // Mobile Ultra: a 2K shadow map (48 MB less) drawn over a smaller area, so the shadows near you are sharper than desktop Ultra's (7.8 mm texels)
+      if (P.shadows && renderer.capabilities.isWebGL2) dsh = new DynamicShadows(gfx.mobile && gfx.tier === 'ultra' ? { ...P.shadows, cascades: P.shadows.cascades.map((c) => ({ ...c, r: Math.min(c.r, 8), size: Math.min(c.size, 2048) })) } : P.shadows, { lo: P.shadowLo });   // Mobile Ultra: a 2K shadow map (48 MB less) drawn over a smaller area, so the shadows near you are sharper than desktop Ultra's (7.8 mm texels)
     };
     applyTier();
     const resize = () => { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = vmCam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); vmCam.updateProjectionMatrix(); };
     addEventListener('resize', resize); resize();
     renderer.autoClear = false;
     let scale = gfx.pixelBand(devicePixelRatio || 1).start;
-    const mkGov = () => { const b = gfx.pixelBand(devicePixelRatio || 1); return E.qualityGovernor((s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); }, { start: b.start, max: b.max, min: b.min, targetMs: b.targetMs }); };
+    const mkGov = (from) => { const b = gfx.pixelBand(devicePixelRatio || 1); return E.qualityGovernor((s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); }, { start: from != null ? Math.max(b.min, Math.min(b.max, from)) : b.start, max: b.max, min: b.min, targetMs: b.targetMs }); };   // from: carry on at this scale (a console step that is not a new profile)
     let govMin = gfx.pixelBand(devicePixelRatio || 1).min;
-    let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0;
+    let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0, secT = 0, secN = 0, secLate = 0, playT = 0, capAcc = 0;
     on(window, 'pagehide', () => gfx.bootMark(false)); on(document, 'visibilitychange', () => { if (document.hidden) gfx.bootMark(false); });   // left normally: not a crash
+    // the console's Auto (graphics.js autoTick), once a second: an extra it added goes, pixels drop, or a profile down,
+    // within seconds of missed frames; an extra comes on only after 20 clean seconds at the top of the band
+    const autoAct = (act) => {
+      if (act === 'step') { applyTier(); buildMap(mapId); vmKey = ''; setViewModel(); toast('Graphics: ' + gfx.name + ' to keep it smooth'); }
+      else if (act === 'boost' || act === 'unboost') { P = gfx.p; post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0; }
+      govMin = gfx.pixelBand(devicePixelRatio || 1).min; gov = mkGov(act === 'step' ? null : gfx.wantScale ?? scale);
+    };
     // Auto: still under ~40 fps at the lowest resolution step -> one preset down (the map is rebuilt lighter)
     const autoCheck = (dt) => {
       if (!AUTO || !W || uiOpen || dt > 0.5) return;
+      if (gfx.xbox) { secT += dt; secN++; playT += dt; if (dt * 1000 > (P.targetMs || 16.7) * 1.4) secLate++;   // late: the frame missed its slot (1.4 x the profile's frame time: 23 ms at 60 fps)
+        if (secT >= 1) { const act = gfx.autoTick({ avg: secT / secN, late: secLate / secN, scale, band: gfx.pixelBand(devicePixelRatio || 1), dpr: devicePixelRatio || 1, t: playT }); secT = 0; secN = 0; secLate = 0; if (act) { autoAct(act); perfSum = 0; perfN = 0; return; } } }
       perfSum += dt; perfN++; if (perfSum < 4) return;
       const avg = perfSum / perfN; perfSum = 0; perfN = 0;
       if (bootT >= 0 && (bootT += 4) > 20) { bootT = -1; gfx.bootMark(false, true); }   // 20 s of play survived: the phone holds this tier
@@ -665,20 +706,40 @@ export default function start({ cfg, E, N, smoke }) {
         toast('Graphics: ' + gfx.name + ' to keep it smooth');
       } else if (gfx.headroom(avg, scale, gfx.pixelBand(devicePixelRatio || 1))) gfx.rememberHeadroom();   // headroom: next match one step up
     };
-    // Show FPS (settings): frames per second, the frame time, the render scale the governor picked, draw calls and
-    // triangles per frame, and the tier, for tuning on a real machine. Counted over every pass of the frame.
+    // Show FPS (settings). On: frames per second, frame time, the render scale the governor picked, draw calls,
+    // triangles and the profile. Detail: the performance dashboard, which adds the slowest 1% of frames, late frames,
+    // the picture's size, what the renderer holds in GPU memory (counts) with megabytes estimated from sizes, the JS
+    // heap where the browser reports one, how long the map took to build, and what the page has downloaded. Per frame
+    // it only adds numbers; the text is rebuilt once a second and the memory estimate every ten.
     const fpsM = S.fps ? (() => {
-      const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:6px;top:6px;font:12px/1.35 monospace;color:#bff;background:rgba(0,0,0,.45);padding:3px 6px;border-radius:4px;z-index:60;pointer-events:none;white-space:pre';
+      const box = document.createElement('div'); box.className = 'kc-perf'; box.style.cssText = 'position:fixed;left:6px;top:6px;font:12px/1.35 monospace;color:#bff;background:rgba(0,0,0,.45);padding:3px 6px;border-radius:4px;z-index:60;pointer-events:none;white-space:pre';
       document.body.appendChild(box); offs.push(() => box.remove()); renderer.info.autoReset = false;
-      let n = 0, t = 0, worst = 0, calls = 0, tris = 0;
-      return (dt) => { n++; t += dt; worst = Math.max(worst, dt); calls += renderer.info.render.calls; tris += renderer.info.render.triangles; renderer.info.reset();
-        if (t >= 1) { box.textContent = `${n} fps  ${(t / n * 1000).toFixed(1)} ms (worst ${(worst * 1000).toFixed(0)})\n${gfx.name}  scale ${scale.toFixed(2)}\n${Math.round(calls / n)} draws  ${Math.round(tris / n / 1000)}k tris`; n = 0; t = 0; worst = 0; calls = 0; tris = 0; } };
+      const fs = new FrameStats(600), detail = S.fps >= 2; let n = 0, t = 0, acc = 0, worst = 0, calls = 0, tris = 0, memAge = 99;
+      return (dt, drawn = true) => { t += dt; acc += dt; if (!drawn) return;   // a capped frame that drew nothing is part of the next drawn frame's time
+        n++; fs.push(acc * 1000); worst = Math.max(worst, acc); acc = 0; calls += renderer.info.render.calls; tris += renderer.info.render.triangles; renderer.info.reset();
+        if (t < 1) return;
+        let s = `${n} fps  ${(t / n * 1000).toFixed(1)} ms (worst ${(worst * 1000).toFixed(0)})\n${gfx.name}  scale ${scale.toFixed(2)}\n${Math.round(calls / n)} draws  ${Math.round(tris / n / 1000)}k tris`;
+        if (detail) {
+          const r = fs.read((P.targetMs || 16.7) * 1.4), v = renderer.getDrawingBufferSize(_dbs), im = renderer.info.memory, b = P.budget;
+          s += `\n1% worst ${r.low1.toFixed(1)} ms  late ${(r.late * 100).toFixed(1)}%  ${v.x | 0}x${v.y | 0}${P.fpsCap ? '  cap ' + P.fpsCap : ''}`;
+          s += `\nGPU: ${im.textures} textures  ${im.geometries} meshes  ${renderer.info.programs ? renderer.info.programs.length : 0} shaders`;
+          if ((memAge += t) >= 10) { memAge = 0; try { lastMem = memEstimate(scene, vmScene); } catch (e) { lastMem = null; } }
+          if (lastMem) s += `\nabout ${lastMem.texMB.toFixed(0)} MB textures${b ? ' of ' + b.texMB : ''}  ${lastMem.geoMB.toFixed(0)} MB meshes${lastMem.dup ? '  ' + lastMem.dup + ' loaded twice' : ''}`;
+          const pm = typeof performance !== 'undefined' && performance.memory; if (pm && pm.usedJSHeapSize) s += `\nJS heap ${(pm.usedJSHeapSize / 1048576).toFixed(0)} MB`;
+          s += `\nmap built in ${(loadMs / 1000).toFixed(2)} s  ` + (assetStat.files >= 0 ? `loaded ${(assetStat.bytes / 1048576).toFixed(1)} MB in ${assetStat.files} files` : 'download sizes not reported here');
+        }
+        box.textContent = s; n = 0; t = 0; worst = 0; calls = 0; tris = 0; };
     })() : () => {};
     const hud = new Hud(S);
 
     let culler = null, lobbyPanel = null, sunLight = null, sky = null, parts = null, cfx = null, sunDir = [0.6, 0.7, 0.4];
+    // destruction (destruct.js): the host's match decides what broke; this machine mirrors the state (and cover's collision)
+    // and plays the debris. brkOf: the state in force here; pendBrk: what a late joiner was sent before its map was up
+    let dfx = null, brkOwn = null, pendBrk = null;
+    const brkOf = () => (match && match.destruct && match.destruct.W === W ? match.destruct : brkOwn && brkOwn.W === W ? brkOwn : (brkOwn = new Destruct(W)));
+    const brkSync = () => { if (!W || !dfx) return; if (pendBrk && pendBrk.m === mapId) { brkOf().restore(pendBrk.s); pendBrk = null; } dfx.setWorld(W, brkOf, W.breakables); };
     let W = null, mode = opt.mode, mapId = opt.map, botLevel = opt.bot || 'normal', match = null, bots = null, ended = false, started = false;
-    let weather = WEATHER[opt.weather] ? opt.weather : 'day', precip = null; const sprays = [];
+    let weather = WEATHER[opt.weather] ? opt.weather : 'day', precip = null; const sprays = [], envFx = new EnvFx();
     // ranked: bots only on Normal or Hard, real players fill one team first, and that team must be all real to start
     let ranked = !!opt.ranked; if (ranked && !RANKED_BOTS.includes(botLevel)) botLevel = 'hard';
     const rankedReady = () => { if (!match) return false; const n = MODES[mode].size; return [...match.players.values()].filter((q) => !q.bot && q.team === 'T').length >= n || [...match.players.values()].filter((q) => !q.bot && q.team === 'CT').length >= n; };
@@ -735,7 +796,7 @@ export default function start({ cfg, E, N, smoke }) {
     function resetLevel() {   // the last level's leftovers: other players' bodies, smoke, drops, decals, grenades in the air
       for (const [id, r] of rigs) { if (id === myId) continue; dropRig(r); rigs.delete(id); }
       st.players.clear(); st.bomb = null; onFx([]); onDrops([]);
-      for (const d of decals) fx.remove(d); decals.length = 0; if (cfx) cfx.clear();
+      for (const d of decals) fx.remove(d); decals.length = 0; if (cfx) cfx.clear(); gunFx.clear();
       for (const [id, f] of flying) { fx.remove(f.m); flying.delete(id); }
       if (SC) SC.reset();
     }
@@ -751,7 +812,7 @@ export default function start({ cfg, E, N, smoke }) {
         resetLevel();
         const old = match, mine = people.find((p) => p.id === myId) || {};
         match = new StoryMatch({ W, mode, mapId, botLevel, send: (t, d, to) => { if (session) session.send(t, d, to); }, onLocal: local }, { mission: mi, diff: camp.diff, host: mine.char || myChar(), runId: camp.runId, obj: camp.resumeObj || 0 });
-        camp.resumeObj = 0; match.hostId = myId; match.killFx = old.killFx; bots = new Bots(match);
+        camp.resumeObj = 0; match.hostId = myId; match.killFx = old.killFx; bots = new Bots(match); brkSync();   // (this mission's own glass, props and cover: whole)
         const mp = match.add(myId, hostInfo()); mp.local = true; me.team = mp.team;
         for (const p of people) if (p.id !== myId) match.add(p.id, { ...(camp.info.get(p.id) || { name: 'Player' }), char: p.char || undefined });
         camp.party.clear();
@@ -853,10 +914,15 @@ export default function start({ cfg, E, N, smoke }) {
         let sum = 0, n = 0;
         for (let y = h / 2; y < h; y++) for (let x = 0; x < w; x += 4) { const i = (y * w + x) * 4, e = src[i + 3]; if (e) { const f = Math.pow(2, e - 136); sum += Math.min(40, 0.2126 * src[i] * f + 0.7152 * src[i + 1] * f + 0.0722 * src[i + 2] * f); n++; } }
         const k = n && sum > 0 ? target / (sum / n) : 1, toH = THREE.DataUtils.toHalfFloat;
+        // below the horizon the photo shows where it was taken (a meadow, a car park): steel and the undersides of everything
+        // reflected green grass in a fort yard. From 6 degrees under the horizon down it is this map's own ground: the
+        // hemisphere light's ground colour, as bright against the sky as that light has it
+        const gc = new THREE.Color((B.amb || [])[1] || 0x555555), ac = new THREE.Color((B.amb || [])[0] || 0xffffff), gk = target / Math.max(0.05, 0.2126 * ac.r + 0.7152 * ac.g + 0.0722 * ac.b);
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
           const i = (y * w + x) * 4, o = (y * w + ((x + shift) % w + w) % w) * 4, e = src[i + 3], f = e ? Math.pow(2, e - 136) * k : 0;
           let r = src[i] * f, g = src[i + 1] * f, b = src[i + 2] * f; const m = Math.max(r, g, b), cap = 60 * k;
           if (m > cap) { const s = cap / m; r *= s; g *= s; b *= s; }
+          if (y < h / 2) { const t = Math.min(1, (h / 2 - y) / (h / 30)); r += (gc.r * gk - r) * t; g += (gc.g * gk - g) * t; b += (gc.b * gk - b) * t; }
           out[o] = toH(r); out[o + 1] = toH(g); out[o + 2] = toH(b); out[o + 3] = toH(1);
         }
         const tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -888,8 +954,13 @@ export default function start({ cfg, E, N, smoke }) {
     }
     // a player model leaving the scene: its name tag picture and bone texture leave the GPU with it
     function dropRig(r) { scene.remove(r.g); if (r.blob) scene.remove(r.blob); if (r.tag) { r.tag.material.map.dispose(); r.tag.material.dispose(); r.tag = null; } r.g.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); }
+    // shaders for something new in the scene are built when it is made (a joining player, a rebuilt soldier), with the
+    // scene's own lights and reflections, instead of on the first frame that shows it
+    const warm = (obj) => { try { renderer.compile(obj, cam, scene); } catch (e) { /* built on first draw instead */ } };
+    let loadMs = 0, memT = -1, lastMem = null;
     function buildMap(id) {
-      gfx.bootMark(true); bootT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
+      const tLoad = performance.now();
+      gfx.bootMark(true); bootT = 0; playT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
       if (W) { scene.remove(W.group); if (W.dispose) W.dispose(); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }   // the placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
       mapId = id; const wx = weather && WEATHER[weather] && weather !== 'day' ? weather : null;
       W = buildWorld(E, wx ? { ...MAPS[id], build: () => applyWeather(MAPS[id].build(), wx) } : MAPS[id], scene, Q, { ...gfx.worldOpts(), dynShadows: dsh ? P.shadows.cascades.length : 0, prebaked: BAKE[id] });
@@ -897,7 +968,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (precip) { precip.dispose(); precip = null; }
       audio.occlude((x, y, z, L) => W.los({ x: L.x, y: L.y, z: L.z }, { x, y: y + 1.0, z }));
       audio.indoor(() => { const c = cam.position, r = W.roofAt ? W.roofAt(c.x, c.z) : -99; return r > c.y ? 1 : 0; });   // under a roof: shots ring in the room
-      if (W.B.precip && gfx.tier !== 'potato') precip = new Precip(scene, W.B.precip, gfx.tier === 'low' ? 1200 : 2600);
+      if (W.B.precip && P.precip) precip = new Precip(scene, W.B.precip, P.precip);
       const B = W.B;
       if (sky) { scene.remove(sky); if (sky.userData.dispose) sky.userData.dispose(); sky = null; }
       if (!P.env && envRT) { envRT.dispose(); envRT = null; envHdrOf = null; scene.environment = null; vmScene.environment = null; }   // a tier without reflections gives the old sky map back
@@ -915,14 +986,22 @@ export default function start({ cfg, E, N, smoke }) {
       W.spinners = []; W.breakables = []; for (const p of B.props) { const m = makeProp({ ...p, y: W.H(Math.floor(p.x), Math.floor(p.z)), fit: roomAbove(W, p) }); W.group.add(m); if (culler) culler.add(m, p.x, p.z); if (m.userData.spin) W.spinners.push(m.userData.spin); if (m.userData.breakable) W.breakables.push(m); }
       if (W.placements && W.placements.length) { W.models = placeModels(W.placements, { hq: P.hqModels && P.props.hq && !gfx.mobile, far: P.props.near, max: P.props.max }); W.group.add(W.models); }   // real crates, barrels, windows, shutters and litter (glb.js), instanced
       if (!parts) parts = new Particles(scene, (x, z, y) => (W ? W.groundAt(x, z, (y ?? 60) - 0.3, 0.05) : 0));   // the floor under the particle itself (it used to be the highest thing within 40 cm: dust from a wall hit jumped onto the wall's top)
-      if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !['potato', 'low'].includes(gfx.tier), ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
+      if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !P.lite, ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
+      if (!dfx) dfx = createDestructFx({ scene, cfx, parts, audio, cam }); brkSync();   // glass, props and cover as they stand now
+      cfx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); parts.light = cfx.lightAt; parts.view = cam;   // how much is thrown and how long marks stay (settings); debris takes the light of where it is
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
       hud.radarBase(W);
       if (SC) SC.setWorld(W);
       // shaders for the new map built now (behind the loading card), not on the first frames of play: phones hitched there
       try { renderer.compile(scene, cam); } catch (e) { /* warmed on first draw instead */ }
+      // the composite and bloom passes too (their first use was the first frame of play)
+      try { if (postOn()) { postTarget(); renderer.compile(post.scene, post.cam); if (post.bt) renderer.compile(post.bscene, post.cam); } } catch (e) { /* on first draw instead */ }
+      loadMs = performance.now() - tLoad; memT = 12;   // memory is added up once the map's pictures and models have had time to arrive
     }
+    // texture and mesh memory against the profile's budget (an estimate from sizes: graphics.js memEstimate). Over it,
+    // Auto on the console builds the next map with smaller textures; nothing is rebuilt mid-round.
+    const memCheck = () => { try { lastMem = memEstimate(scene, vmScene); if (gfx.overBudget(lastMem) && gfx.trimTextures()) toast('Graphics: smaller textures from the next map on (memory)'); } catch (e) { lastMem = null; } };
 
     // ---- remote players (rigs) ----
     const rigs = new Map();
@@ -1033,7 +1112,7 @@ export default function start({ cfg, E, N, smoke }) {
       const r = useS ? makeSoldier(look, team, P.hqModels) : makePlayer(look, team);
       if (rs !== 1) r.g.scale.setScalar(rs);
       markCaster(r.g);   // drawn into the dynamic player-shadow map (Medium and up)
-      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.key = key; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r);
+      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.key = key; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r); warm(r.g);
       if (id !== myId) {  // teammates' names float over their heads
         const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d');
         g.font = 'bold 28px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = team === 'CT' ? '#9cc4ff' : '#ffd27a';
@@ -1049,6 +1128,7 @@ export default function start({ cfg, E, N, smoke }) {
     const vmKeyOf = (it, wid, team, knife, att) => `${wid}|${SC && SC.melee ? 'saber' : ''}|${it && it.skin ? it.skin.uid : ''}|${team}|${knife ? knife.uid : ''}|${att ? (att.optic || '') + (att.muzzle || '') : ''}|${armsOf(myId, team).join('')}`;
     const vmPre = new Map();   // first-person guns built ahead of their first draw (warmLoadout)
     let vmOld = null, vmOldKind = 'rifle';   // the weapon being put away while the next comes up
+    const vmRec = new VmRecoil();   // the view model's recoil springs (vmanim.js)
     let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false; const vmProbe = [1, 1, 1], armsBy = new Map();
     function setViewModel() {
       const it = me.cur === 4 ? { wid: me.nades[me.nadeSel] } : me.inv[me.cur];
@@ -1083,6 +1163,7 @@ export default function start({ cfg, E, N, smoke }) {
         vmArms = armsBy.get(sleeve + !!bareArm) || makeArms(sleeve, !!bareArm); if (vmArms) { armsBy.set(sleeve + !!bareArm, vmArms); if (!vmArms.root.parent) vmScene.add(vmArms.root); hideBuiltArms(vm, true); }
       }
       me.deploy = wid === 'knife' ? 0.25 : G_BY_ID[wid] ? 0.35 : (W_BY_ID[wid] || {}).cat === 'pistol' ? 0.35 : (W_BY_ID[wid] || {}).cat === 'sniper' ? 0.7 : 0.5; me.scoped = 0; audio.play('deploy');   // quick draws: fast-paced, R6-like
+      vm.userData.hand = handlingOf(W_BY_ID[wid]); vmRec.reset();   // weight and recoil of this gun (looks only)
       me.deployD = me.deploy; vm.userData.cls = vmClass(W_BY_ID[wid] || (wid === 'knife' ? { cat: 'knife' } : null), vm.userData);
       me.inspect = 0;
       // the first time a weapon is drawn after you spawn (or buy / pick it up) the action is worked once (vmanim.js)
@@ -1115,7 +1196,8 @@ export default function start({ cfg, E, N, smoke }) {
     const reloadStyle = (id) => RSTYLE[id] || ((W_BY_ID[id] || {}).cat === 'pistol' ? { tilt: 0.25, charge: 'slide' } : { tilt: 0.42, charge: 'pull' });
     function reloadPose(vm, w, k) {
       const ud = vm.userData, arm = ud.leftArm, mg = ud.magGroup;
-      if (k < 0 || !w) { arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0); if (mg) { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = true; } if (arm.userData.shell) arm.userData.shell.visible = false; return; }
+      if (ud.cyl) ud.cyl.rotation.z = 0;
+      if (k < 0 || !w) { arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0); if (mg) { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = !ud.magGhost; } if (arm.userData.shell) arm.userData.shell.visible = false; return; }
       const hand = ud.leftHand;
       if (w.shellReload) {   // one shell per cycle: the hand dips for a shell and thumbs it into the loading port
         const c = Math.sin(k * Math.PI), dip = Math.sin(k * Math.PI * 2);
@@ -1129,6 +1211,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (S.flick) vm.rotation.z += 0.35 * Math.exp(-Math.pow((k - 0.2) / 0.05, 2));       // flick the empty out
       if (S.cover) { vm.rotation.z += 0.18 * Math.sin(Math.PI * sm(0.05, 0.9, k)); vm.position.x -= 0.02 * tilt; }
       if (S.cyl) { vm.rotation.z += 0.3 * tilt; vm.rotation.x -= 0.25 * Math.exp(-Math.pow((k - 0.3) / 0.06, 2)); }   // swing out, tip up to drop the empties
+      if (S.cyl && ud.cyl) ud.cyl.rotation.z = 1.15 * sm(0.08, 0.2, k) * (1 - sm(0.66, 0.78, k));   // the cylinder itself swings out on its crane and snaps shut
       if (S.dual) vm.position.y -= 0.03 * tilt;
       const atMag = _rv.copy(ud.magPos).add(_rv2.set(0, -0.03, 0.02)), below = ud.magPos.clone().add(S.top ? _rv2.set(0.06, 0.3, 0.05) : S.cover ? _rv2.set(0.12, -0.3, 0.1) : _rv2.set(0.05, -0.38, 0.12));
       // an empty gun: the thumb drops the magazine and it falls free while the hand is already on its way to the pouch;
@@ -1165,66 +1248,45 @@ export default function start({ cfg, E, N, smoke }) {
         else if (k < 0.6) { mg.visible = true; mg.position.copy(tgt).sub(atMag); mg.rotation.set(0.2 * (1 - sm(0.36, 0.6, k)) * (k > 0.36 ? 1 : 0.6), 0, 0); }   // in the hand: out (tactical), the fresh one up, rocked in
         else { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = true; }
       }
+      if (mg && ud.magGhost) mg.visible = mg.visible && k > 0.05 && k < 0.61;   // a stand-in magazine (models.js): only seen out of the gun
       const jolt = Math.exp(-Math.pow((k - 0.61) / 0.02, 2)) * (S.heavy ? 0.02 : 0.012) + (!rack ? 0 : S.charge === 'slide' ? Math.exp(-Math.pow((k - 0.72) / 0.02, 2)) * 0.025 : S.charge === 'slap' ? Math.exp(-Math.pow((k - 0.84) / 0.015, 2)) * 0.03 : Math.exp(-Math.pow((k - (S.charge === 'pull' && ud.bolt ? 0.835 : 0.85)) / 0.025, 2)) * 0.02);   // the mag seats, then the action slams home
       vm.position.z += jolt;
     }
 
     // ---- effects: tracers, impacts, smokes, fires, grenades in flight, drops, bomb ----
     const fx = new THREE.Group(); scene.add(fx);
-    const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 0.6 });
-    const tracers = [];
-    // a tracer is the round in flight: a short bright streak that travels from the muzzle to where it hit at the
+    // tracers, spent cases and muzzle smoke live in gunfx.js: fixed pools, four draw calls in all, scaled by S.fxDensity.
+    // A tracer is the round in flight: a short bright streak that travels from the muzzle to where it hit at the
     // cartridge's real speed (ballistics.js: an AWP crosses Dust's longest street, 123 m, in 0.14 s; a Glock in 0.34 s).
     // The hit itself is decided at the trigger pull (see KYSGO.md, Stage 10: travel time)
-    const tracer = (a, b, wid) => { if (tracers.length > 24) { const t = tracers.shift(); fx.remove(t.l); t.l.geometry.dispose(); }
-      const cal = calOf(wid), v = cal ? cal.v : 700, L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1e-3, S = Math.min(L, Math.max(0.8, v * 0.004));
-      const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...a)]); const l = new THREE.Line(g, tracerMat); l.frustumCulled = false; fx.add(l);
-      tracers.push({ l, a, b, L, S, v, s: 0, t: L / v + 0.02 }); };
-    const tickTracer = (q, dt) => { q.s = Math.min(q.L, q.s + q.v * dt); const k1 = q.s / q.L, k0 = Math.max(0, q.s - q.S) / q.L, P = q.l.geometry.attributes.position, a = q.a, b = q.b;
-      P.setXYZ(0, a[0] + (b[0] - a[0]) * k0, a[1] + (b[1] - a[1]) * k0, a[2] + (b[2] - a[2]) * k0); P.setXYZ(1, a[0] + (b[0] - a[0]) * k1, a[1] + (b[1] - a[1]) * k1, a[2] + (b[2] - a[2]) * k1); P.needsUpdate = true; };
-    // spent brass: flies out of the ejection port, tumbles, bounces and tinkles, then lies there a while
-    // each gun throws its own cartridge's case (ballistics.js): a bottle-necked rifle case, a straight pistol case, a
-    // red shotgun hull with its brass head; brass, nickel or the AK's lacquered steel
-    const caseGeos = new Map(), caseMats = {};
-    const caseGeo = (c) => { const k = c.dia + ':' + c.len + ':' + c.neck + c.metal; if (caseGeos.has(k)) return caseGeos.get(k);
-      const r = c.dia / 2, L = c.len, pts = c.neck ? [[0, 0], [r * 1.02, 0], [r * 1.02, L * 0.04], [r * 0.92, L * 0.06], [r, L * 0.09], [r * 0.95, L * 0.76], [r * 0.62, L * 0.84], [r * 0.6, L], [0, L]] : [[0, 0], [r * 1.03, 0], [r * 1.03, L * 0.06], [r * 0.95, L * 0.1], [r, L * 0.13], [r * 0.98, L], [0, L]];
-      const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y - L / 2)), P.hqModels ? 10 : 6); g.rotateX(Math.PI / 2);
-      if (c.metal === 'shell') { const pa = g.attributes.position, col = new Float32Array(pa.count * 3); for (let i = 0; i < pa.count; i++) { const brass = pa.getZ(i) < -L / 2 + L * 0.28; col[i * 3] = brass ? 0.78 : 0.55; col[i * 3 + 1] = brass ? 0.58 : 0.05; col[i * 3 + 2] = brass ? 0.25 : 0.04; } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
-      caseGeos.set(k, g); return g; };
-    const caseMat = (metal) => caseMats[metal] || (caseMats[metal] = !P.hqModels ? lam(metal === 'steel' ? '#5a5848' : metal === 'nickel' ? '#c8c8c2' : metal === 'shell' ? '#a8201c' : '#c8a048')
-      : metal === 'shell' ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 })
-      : new THREE.MeshStandardMaterial({ color: metal === 'steel' ? '#57553f' : metal === 'nickel' ? '#cfcfca' : '#c89a48', metalness: metal === 'steel' ? 0.55 : 1, roughness: metal === 'steel' ? 0.5 : 0.28 }));
-    const casings = [];
-    // o: the ejection port; (rx, rz): out to the gun's right; (ax, az): forward. Brass flies right, up and a little back
-    function ejectCasing(o, rx, rz, ax, az, cal) {
-      if (!cal || cal.noEject) return;
-      let c = casings.length >= (gfx.tier === 'ultra' ? 40 : P.hqModels ? 24 : 10) ? casings.shift() : null;   // cases on the ground at once (each one a draw): Ultra 40, Medium/High 24, Performance 10; 8 s each
-      if (!c) c = { m: new THREE.Mesh(caseGeo(cal), caseMat(cal.metal)) };
-      c.m.geometry = caseGeo(cal); c.m.material = caseMat(cal.metal); c.cal = cal;
-      const shell = cal.metal === 'shell', sp = shell ? 0.7 : 1;
-      c.m.position.set(o.x + rx * 0.16 + ax * 0.32, o.y - 0.08, o.z + rz * 0.16 + az * 0.32); c.m.rotation.set(Math.random() * 6, Math.random() * 6, 0);
-      c.v = new THREE.Vector3(rx * (1.6 + Math.random()) * sp - ax * 0.3, (1.6 + Math.random() * 0.8) * sp, rz * (1.6 + Math.random()) * sp - az * 0.3); c.spin = (18 + Math.random() * 10) * (shell ? 0.6 : 1); c.t = 0; c.bounced = 0;
-      fx.add(c.m); casings.push(c);
+    const fxD = () => S.fxDensity ?? 1;
+    const gunFx = createGunFx({ scene: fx, hq: !!P.hqModels, density: fxD, ground: (x, z, y) => (W ? W.groundAt(x, z, y) : 0), top: (x, z) => (W && W.topAt ? W.topAt(x, z) : -1e9),
+      onBounce: (x, y, z, hull, wall) => audio.at('case', x, y, z, cam, wall ? 12 : 14, wall ? 'metal' : hull ? 'shell' : W ? W.matName(W.mat[W.idx(Math.floor(x), Math.floor(z))]) : 'concrete') });
+    const tracer = (a, b, wid) => { const cal = calOf(wid); gunFx.tracer(a[0], a[1], a[2], b[0], b[1], b[2], cal ? cal.v : 700); };
+    // a point on the first-person gun (gun space) as a place in the world. The gun is drawn by its own camera with its own
+    // field of view, so the point is carried across to the same place on the screen
+    const _fpv = new THREE.Vector3(), _ej = new THREE.Vector3(), _ed = new THREE.Vector3();
+    const fpWorld = (v, out = _fpv) => { vm.updateWorldMatrix(true, false); out.copy(v).applyMatrix4(vm.matrixWorld); const r = Math.tan(vmCam.fov * Math.PI / 360) / Math.tan(cam.fov * Math.PI / 360); out.x *= r; out.y *= r; return out.applyMatrix4(cam.matrixWorld); };
+    // spent brass: out of the gun's own ejection port, the way that gun throws it (gunfx.js portOf), sized by its
+    // cartridge (ballistics.js); it tumbles, bounces and tinkles, then lies there a while
+    function ejectFP(w, cal) {   // your own gun
+      if (!vm || !vm.userData.grip || !cal) return; const Q = portOf(w), g = vm.userData.grip;
+      fpWorld(_ej.set(g.x + Q[0], g.y + Q[1], g.z + Q[2]), _ej); _ed.set(Q[3], Q[4], Q[5]).transformDirection(vm.matrixWorld).transformDirection(cam.matrixWorld);
+      gunFx.eject(_ej.x, _ej.y, _ej.z, _ed.x, _ed.y, _ed.z, Q[6], cal, me.vx || 0, me.vz || 0);
     }
-    function stepCasings(dt) {
-      stepDrops(dt);
-      for (let i = casings.length - 1; i >= 0; i--) {
-        const c = casings[i]; c.t += dt;
-        if (c.t > 8) { fx.remove(c.m); casings.splice(i, 1); continue; }
-        if (c.bounced > 2) continue;
-        const px = c.m.position.x, pz = c.m.position.z;
-        c.v.y -= 9.8 * dt; c.m.position.addScaledVector(c.v, dt); c.m.rotation.x += c.spin * dt; c.m.rotation.z += c.spin * 0.7 * dt;
-        if (W && W.topAt && W.topAt(c.m.position.x, c.m.position.z) > c.m.position.y + 0.02) { c.m.position.x = px; c.m.position.z = pz; c.v.x *= -0.3; c.v.z *= -0.3; if (c.bounced < 1) audio.at('case', px, c.m.position.y, pz, cam, 12, 'metal'); }   // a case that hits a wall drops off it (it used to fall inside the wall)
-        const g = W ? W.groundAt(c.m.position.x, c.m.position.z, c.m.position.y + 0.3) : 0;
-        if (c.m.position.y < g + 0.005) { c.m.position.y = g + 0.005; if (c.v.y < -0.6) { c.v.y *= -0.35; c.v.x *= 0.5; c.v.z *= 0.5; c.spin *= 0.5; c.bounced++; if (c.bounced === 1) audio.at('case', c.m.position.x, c.m.position.y, c.m.position.z, cam, 14, c.cal && c.cal.metal === 'shell' ? 'shell' : W.matName(W.mat[W.idx(Math.floor(c.m.position.x), Math.floor(c.m.position.z))])); } else { c.bounced = 3; c.m.rotation.set(Math.PI / 2, Math.random() * 6, 0); } }
-      }
+    function ejectTP(rg, w, cal, o, ax, az) {   // someone else's: from the gun in their hands (or beside the shot's origin if they are not drawn)
+      const gm = rg && rg.tpGun && rg.tpGun.visible && rg.tpGun.children[0], Q = portOf(w);
+      if (gm && gm.userData.grip) { const g = gm.userData.grip; gm.updateWorldMatrix(true, false); _ej.set(g.x + Q[0], g.y + Q[1], g.z + Q[2]).applyMatrix4(gm.matrixWorld); _ed.set(Q[3], Q[4], Q[5]).transformDirection(gm.matrixWorld); gunFx.eject(_ej.x, _ej.y, _ej.z, _ed.x, _ed.y, _ed.z, Q[6], cal); }
+      else gunFx.eject(o[0] - az * 0.16 + ax * 0.32, o[1] - 0.08, o[2] + ax * 0.16 + az * 0.32, -az * 0.8, 0.6, ax * 0.8, 2.4, cal);
     }
+    function stepCasings(dt) { stepDrops(dt); gunFx.tick(dt); }
     // what a bullet throws up depends on what it hit
     const IMPACT = { metal: { colors: ['#fff3c0', '#ffd27a', '#ffffff'], n: 8, speed: 3.2, up: 0.3, size: 0.012, life: 0.22 }, cred: 'metal', cblue: 'metal', cgreen: 'metal', corange: 'metal', bus: 'metal', potty: 'metal',
       wood: { colors: ['#8a5a2a', '#c89a5a', '#5a3a1a'], n: 6, speed: 1.8, up: 0.6, size: 0.018, life: 0.6 }, crate: 'wood', darkwood: 'wood', fence: 'wood',
       sand: { colors: ['#d8c49a', '#c8b07a', '#e8d8b0'], n: 5, speed: 1.0, up: 0.9, size: 0.016, life: 0.7 }, dirt: 'sand', grass: 'sand',
       concrete: { colors: ['#9a9a96', '#c8c8c0', '#6a6a66'], n: 6, speed: 1.6, up: 0.7, size: 0.018, life: 0.6 },
       water: { colors: ['#e8f4ff', '#b8d8f0', '#ffffff'], n: 12, speed: 1.4, up: 2.4, size: 0.02, life: 0.7 }, lava: 'sand' };
+    const EXIT_HOLE = { exit: true }, HIT_Y = { head: 1.7, chest: 1.25, stomach: 1.0, legs: 0.55 };   // where on the body each hit group bleeds from (fx2.js blood() shapes the spray by group)
     const RICO = new Set(['metal', 'cred', 'cblue', 'cgreen', 'corange', 'bus', 'potty', 'concrete', 'asphalt', 'rock', 'brick', 'dustwall', 'sandwall', 'trim', 'tile', 'sill']);   // what a grazing round skips off
     const impactFx = (m) => { let e = IMPACT[m] || IMPACT.concrete; if (typeof e === 'string') e = IMPACT[e]; return e; };
     const decalGeo = new THREE.PlaneGeometry(0.12, 0.12), decalMat = new THREE.MeshBasicMaterial({ color: 0x1a1612, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -1280,7 +1342,7 @@ export default function start({ cfg, E, N, smoke }) {
     function syncDrops() {
       const keep = new Set();
       for (const d of st.drops) { keep.add(d.id); if (dropObjs.has(d.id)) continue; const sk = d.skin, si = sk ? itemInfo(sk) : null; const m = makeGun(d.wid, sk && si ? skinTexture(sk, si) : null, undefined, undefined, false); const yaw = Math.random() * 6.28; m.rotation.set(0, yaw, Math.PI / 2); m.position.set(d.x, d.y + 0.04, d.z); fx.add(m); dropObjs.set(d.id, m);
-        if (dropsSeen && flyDrops.length < ({ ultra: 12, high: 8, medium: 6 }[gfx.tier] || 3) && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) < 60) {
+        if (dropsSeen && flyDrops.length < P.drops && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) < 60) {
           const a = Math.random() * 6.28, T = 0.55 + Math.random() * 0.2; let sx = d.x + Math.cos(a) * 0.5, sz = d.z + Math.sin(a) * 0.5, sy = d.y + 1.15;
           m.position.set(sx, sy, sz); m.rotation.set(Math.random() * 3, yaw, Math.random() * 3);
           for (const r of rigs.values()) { const gm = r.tpGun && r.tpGun.children[0]; if (r.dieT != null && r.dieT < 1.5 && gm && Math.hypot(r.x - d.x, r.z - d.z) < 3) {   // a body's gun falls out of its hand, from where the hand held it
@@ -1373,12 +1435,18 @@ export default function start({ cfg, E, N, smoke }) {
     };
     if (mob) addEventListener('devicemotion', onMotion);
     if (mob && story) document.querySelectorAll('.kc-t b').forEach((b) => { if (b.textContent === 'BUY') b.textContent = 'SKILL'; });   // nothing to buy in a mission: that button is the ability
-    // controllers (consoles, TVs, PCs with a pad): drive the match while playing, the menus otherwise
-    const pad = gamepadControls(E.input, { onActive: () => audio.wake(), playing: () => started && !uiOpen && !ended && !hud.chatIn && !campHold && !loadMenu,
+    // controllers (consoles, TVs, PCs with a pad): drive the match while playing, the menus otherwise. Every controller
+    // number comes out of storage, so each is read through its range.
+    const padNum = (k, d, lo, hi) => { const v = +S[k]; return Number.isFinite(v) && S[k] !== null && S[k] !== '' ? Math.max(lo, Math.min(hi, v)) : d; };
+    // vibration (Settings: off / light / full), only for whoever is playing on the pad right now
+    function padBuzz(kind, amount) { try { const k = padNum('padVibe', 1, 0, 1); if (k > 0) pad.rumble(kind, amount, k); } catch (e) { /* before the controller exists */ } }
+    const pad = gamepadControls(E.input, { tv: () => S, onActive: () => audio.wake(), playing: () => started && !uiOpen && !ended && !hud.chatIn && !campHold && !loadMenu,
       // a full push of the stick turns 220 degrees a second at sensitivity 1, whatever the mouse sensitivity is (it was tied
       // to the mouse setting and came to about 37 degrees a second at the defaults: five seconds to turn round)
       sens: () => (S.touchSens || 1) * 220 / 1050 / Math.max(0.002, S.sens * 0.022),
-      layout: () => S.padLayout || 'default', invert: () => !!S.padInvert, dead: () => S.padDead || 0.16 });
+      layout: () => S.padLayout || 'default', invert: () => !!S.padInvert, dead: () => padNum('padDead', 0.16, 0.02, 0.5), deadOut: () => padNum('padDeadOut', 0.02, 0, 0.3),
+      sensX: () => padNum('padSensX', 1, 0.2, 4), sensY: () => padNum('padSensY', 1, 0.2, 4), curve: () => padNum('padCurve', 1.7, 1, 3), trigFire: () => padNum('padTrigFire', 0.15, 0.03, 0.95), trigAim: () => padNum('padTrigAim', 0.15, 0.03, 0.95),
+      onDisconnect: () => { if (started && !uiOpen && !ended && !smoke) openPause(); } });
     if (mob) { hud.el.classList.add('touch'); mob.setSens(S.touchSens || 1); }
     let mobShown = true;
     const kd = (c) => keys.has(c), kp = (c) => pressed.has(c);
@@ -1404,6 +1472,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (mode === 'story') { camp.info.set(peer, clean); const hp = camp.party.get(peer); if (hp) clean.char = hp.char; }
         match.add(peer, clean);
         send('lobby', { mode, map: mapId, bot: botLevel, started, ranked, weather, cmap: cmapOf(mapId) }, peer);
+        { const s = match.destruct ? match.destruct.snapshot() : []; if (s.length) send('ev', { type: 'brks', data: { m: mapId, s } }, peer); }   // joining late: what is already cracked or broken
         if (mode === 'story' && started) campWelcome(peer);
         if (lobby) lobby.update({ players: [...match.players.values()].filter((q) => !q.bot).length });
         return;
@@ -1534,45 +1603,23 @@ export default function start({ cfg, E, N, smoke }) {
     function onHurt(m) {
       me.hp = m.hp; me.armor = m.armor; audio.play('hurt'); if ((S.gore ?? 2) >= 0) hud.bloodScreen(m.dmg, S.gore ?? 2); if (mob) mob.buzz(Math.min(60, 12 + (m.dmg | 0))); if (m.by) dmgFrom.set(m.by, (dmgFrom.get(m.by) || 0) + (m.dmg | 0));
       const ang = m.from ? angDiff(me.yaw, Math.atan2(-(m.from[0] - me.x), -(m.from[1] - me.z))) : null;
-      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130));
+      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130)); padBuzz('hit', (m.dmg | 0) / 60);
       // a round checks your stride: the harder the hit the more, a leg hit most (the view used to nod the same 2 degrees for a pistol or a sniper round, and you ran on untouched)
       if (!/^(molotov|incendiary|lava|fall)$/.test(String(m.w || '')) && m.dmg > 0) { const slow = Math.min(0.55, (m.dmg | 0) / 90 * (m.group === 'legs' ? 1.5 : 1)); me.vx *= 1 - slow; me.vz *= 1 - slow; }
       if (m.hp <= 0) me.alive = false;
     }
     const dmgFrom = new Map(), dmgTo = new Map();
     function onHitConfirm(m) { { const r = rigs.get(m.id); if (r && r.soldier) soldierEvent(r, 'hit'); } if (me.lastGun && performance.now() - (me.lastShotAt || 0) < 600) addXp(me.lastGun, (m.dmg | 0) * XP_RULES.dmg); audio.play(m.group === 'head' ? 'head' : 'hit', 1.25); if (hud.hitmark) hud.hitmark(m.group === 'head' ? 'head' : ''); stats.dmg += m.dmg | 0; dmgTo.set(m.id, (dmgTo.get(m.id) || 0) + (m.dmg | 0)); }
-    // a shot's path smashes any breakable prop it passes through (same on every machine: everyone gets the same shot ends)
-    function smashAlong(o, e) {
-      if (!W || !W.breakables || !e) return;
-      const dx = e[0] - o[0], dy = e[1] - o[1], dz = e[2] - o[2], L2 = dx * dx + dy * dy + dz * dz || 1;
-      for (const m of W.breakables) {
-        const b = m.userData.breakable; if (b.broken) continue;
-        const cx = m.position.x, cy = m.position.y + b.cy, cz = m.position.z;
-        const u = Math.max(0, Math.min(1, ((cx - o[0]) * dx + (cy - o[1]) * dy + (cz - o[2]) * dz) / L2));
-        const px = o[0] + dx * u - cx, py = o[1] + dy * u - cy, pz = o[2] + dz * u - cz;
-        let hit;
-        if (b.kind === 'glass') { const s = Math.sin(m.rotation.y), c = Math.cos(m.rotation.y), lx = px * c - pz * s, lz = px * s + pz * c; hit = Math.abs(lx) < b.w / 2 && Math.abs(py) < b.r && Math.abs(lz) < 0.3; }
-        else hit = px * px + py * py + pz * pz < b.r * b.r;
-        if (!hit) continue;
-        b.broken = true;
-        const glassy = b.kind === 'glass' || b.kind === 'tv' || b.kind === 'lamp' || b.kind === 'discoball';
-        if (b.kind === 'glass') m.userData.pane.visible = false;
-        else if (b.kind === 'barrel') m.rotation.z = 0.25;   // knocked, leaking
-        else m.visible = false;
-        if (parts) parts.emit(cx, cy, cz, { n: glassy ? 26 : 14, colors: glassy ? ['#dff2ff', '#a8c8d8', '#ffffff'] : ['#6a4a2a', '#3a3a3a', '#d8c8a0'], speed: 3, up: 1.5, size: glassy ? 0.035 : 0.05, life: 1.2 });
-        audio.at(glassy ? 'glass' : 'bounce', cx, cy, cz, cam, 45);
-      }
-    }
     function onFire(m) {
-      smashAlong(m.o, m.e);
+      if (isHost && match && match.shotPath && m.e) match.shotPath(m.o, m.e, m.wid);   // the host: what this shot's path cracks or breaks (one 'brk' event each; destruct.js)
       if (m.id === myId) return;
       const w = W_BY_ID[m.wid] || {}; const snd = typeof m.s === 'string' ? m.s : shotSound(m.wid, null, false);
       audio.at(snd, m.o[0], m.o[1], m.o[2], cam, w.silenced || m.sup ? 25 : w.cat === 'knife' ? 12 : 110);
       if (cfx && w.cat !== 'knife' && w.cat !== 'zeus') { const L = m.e ? Math.hypot(m.e[0] - m.o[0], m.e[1] - m.o[1], m.e[2] - m.o[2]) || 1 : 1, dx = m.e ? (m.e[0] - m.o[0]) / L : 0, dz = m.e ? (m.e[2] - m.o[2]) / L : 0; cfx.muzzle(m.o[0] + dx * 0.8, m.o[1] - 0.1, m.o[2] + dz * 0.8, w.silenced || m.sup ? 0.25 : 0.8); if (m.e) cfx.tracer({ x: m.o[0], y: m.o[1], z: m.o[2] }, { x: m.e[0], y: m.e[1], z: m.e[2] }); }
-      if (w.cat && w.cat !== 'knife' && w.cat !== 'zeus' && m.e && Math.hypot(m.o[0] - cam.position.x, m.o[2] - cam.position.z) < 15) { const L = Math.hypot(m.e[0] - m.o[0], m.e[2] - m.o[2]) || 1, ax = (m.e[0] - m.o[0]) / L, az = (m.e[2] - m.o[2]) / L; ejectCasing({ x: m.o[0], y: m.o[1], z: m.o[2] }, -az, ax, ax, az, calOf(m.wid)); }   // other players' brass, near you
-      if (m.e && w.cat !== 'knife') { tracer(m.o, m.e, m.wid); if (parts) parts.emit(m.e[0], m.e[1], m.e[2], { n: 3, colors: ['#8a8070', '#ffd27a'], speed: 1.2, up: 0.5, size: 0.03, life: 0.35 }); }
+      if (w.cat && w.cat !== 'knife' && w.cat !== 'zeus' && m.e && Math.hypot(m.o[0] - cam.position.x, m.o[2] - cam.position.z) < 15) { const L = Math.hypot(m.e[0] - m.o[0], m.e[2] - m.o[2]) || 1, ax = (m.e[0] - m.o[0]) / L, az = (m.e[2] - m.o[2]) / L; ejectTP(rigs.get(m.id), w, calOf(m.wid), m.o, ax, az); gunFx.shot(m.id, m.o[0] + ax * 0.8, m.o[1] - 0.1, m.o[2] + az * 0.8, w.cat === 'pistol' ? 0.6 : 1, !!m.sup); }   // other players' brass and barrel smoke, near you
+      if (m.e && w.cat !== 'knife') { tracer(m.o, m.e, m.wid); if (cfx && w.cat !== 'zeus') cfx.impactAlong(m.o, m.e); else if (parts) parts.emit(m.e[0], m.e[1], m.e[2], { n: 3, colors: ['#8a8070', '#ffd27a'], speed: 1.2, up: 0.5, size: 0.03, life: 0.35 }); }   // their round's hole and debris, by what it landed on
       if (m.id === specId && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { specKick = Math.min(specKick + (W_BY_ID[m.wid].kick || 0.02) * 0.9, 0.09); specFlashT = 0.045; }
-      const r = rigs.get(m.id); if (r) { r.flashT = 0.05; if (r.soldier && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') soldierEvent(r, 'fire'); }
+      const r = rigs.get(m.id); if (r) { r.flashT = 0.05; { const gf = r.tpGun && r.tpGun.children[0]; if (gf && gf.userData.flash) fireFlash(gf.userData.flash, W_BY_ID[m.wid], !!m.sup); } if (r.soldier && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { soldierEvent(r, 'fire'); tpKick(r, W_BY_ID[m.wid]); } }
     }
     function onBomb(b) { st.bomb = b ? { s: b.state, x: b.x, y: b.y, z: b.z, t: b.timer, site: b.site } : null; }
     function onDrops(d) { st.drops = d || []; syncDrops(); }
@@ -1701,11 +1748,13 @@ export default function start({ cfg, E, N, smoke }) {
       if (P.hqModels && armsReady()) { svmArms = specArmsBy.get(sleeve + !!bareArm) || makeArms(sleeve, !!bareArm); if (svmArms) { specArmsBy.set(sleeve + !!bareArm, svmArms); if (!svmArms.root.parent) vmScene.add(svmArms.root); hideBuiltArms(svm, true); } }
     }
     function onEvent({ type, data }) {
+      if (type === 'brk') { if (W && dfx) { brkOf().apply(data); dfx.play(data); } return; }   // something cracked or broke: mirror the state (and cover's collision), play the pieces here
+      if (type === 'brks') { if (data && Array.isArray(data.s)) { pendBrk = { m: data.m, s: data.s }; brkSync(); } return; }
       if (type === 'round') {
         st.round = data.n; st.score = data.score;
         if (data.phase === 'freeze' && cfx && cfx.clearWounds) cfx.clearWounds();   // a new round: nobody carries wounds over
         if (data.phase === 'freeze' && !MODES[mode].kind) { for (const o of sprays.splice(0)) { scene.remove(o); o.material.map.dispose(); o.material.dispose(); o.geometry.dispose(); } }   // walls are cleaned between rounds
-        if (data.phase === 'freeze' && W && W.breakables) for (const m of W.breakables) { const b = m.userData.breakable; if (!b.broken) continue; b.broken = false; m.visible = true; m.rotation.z = 0; if (m.userData.pane) m.userData.pane.visible = true; }   // fresh props every round
+        if (data.phase === 'freeze' && W && dfx) { if (!(match && match.destruct)) brkOf().reset(); dfx.sync(); }   // fresh glass, props and cover every round (the host's match has already reset its own)
         const K = MODES[mode].kind;
         if (data.phase === 'freeze' && mode !== 'story' && !K) { hud.banner(`Round ${data.n}`, MODES[mode].bomb ? (me.team === 'T' ? 'Plant the bomb or eliminate the enemy' : 'Defend the bomb sites') : 'Eliminate the enemy', 2500); audio.play('round'); }
         else if (data.phase === 'freeze' && (K === 'dm' || K === 'arms' || K === 'kz') && data.n === 1) { hud.banner(MODES[mode].name, MODES[mode].about || '', 4000); audio.play('round'); }
@@ -1773,7 +1822,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (type === 'explode') {   // the bomb: a fireball you can see, and flash and shake that fall off with distance (everyone on the map used to get both)
         audio.at('explode', data.x, data.y, data.z, cam, 200);
         const d = Math.hypot(data.x - me.x, data.z - me.z), R = data.r || 12;
-        me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5)));
+        me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5))); if (d < R * 5) padBuzz('blast', 1 - d / (R * 5));
         for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, R, 14);
         for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < R * 1.6) soldierShove(rg2, bx || 0.01, bz, 2.4 * (1 - bd / (R * 1.6))); }
         if (me.alive && d < R * 1.6) blastPush(me, data, d, R * 1.6, W.los({ x: data.x, y: data.y + 0.5, z: data.z }, { x: me.x, y: me.y + 1, z: me.z }) ? 1.4 : 0.5);
@@ -1782,18 +1831,18 @@ export default function start({ cfg, E, N, smoke }) {
       if (type === 'hit' && data.by !== myId && data.id !== myId) {   // someone else's round landing on someone else: the same stagger you see from your own
         const rg = rigs.get(data.id), q = st.players.get(data.id);
         if (rg && q && q.alive) { const dx = q.x - data.x, dz = q.z - data.z, L = Math.hypot(dx, dz) || 1; hitReact(rg, dx / L, dz / L, data.g, Math.min(1.6, Math.max(0.5, (data.k || 20) / 30)));
-          if (cfx && Math.hypot(q.x - me.x, q.z - me.z) < 45) cfx.blood(q.x, q.y + (data.g === 'head' ? 1.7 : data.g === 'legs' ? 0.6 : 1.2), q.z, { x: dx / L, y: 0, z: dz / L }, data.g === 'head'); }
+          if (cfx && Math.hypot(q.x - me.x, q.z - me.z) < 45) cfx.blood(q.x, q.y + (HIT_Y[data.g] || 1.2), q.z, { x: dx / L, y: 0, z: dz / L }, data.g === 'head', data.g); }
       }
       if (type === 'nadefx') {
         const f = flying.get([...flying.keys()].find((k) => flying.get(k).n.owner === data.owner && flying.get(k).n.type === data.type)); if (f) { fx.remove(f.m); flying.delete(f.n.id); }
         audio.at(data.type === 'he' ? 'he' : data.type === 'flash' ? 'flash' : data.type === 'smoke' ? 'smoke' : data.type === 'decoy' ? 'bounce' : 'fire', data.x, data.y, data.z, cam, 120);
         if (data.type === 'he') { puff(data.x, data.y + 0.3, data.z, '#ffaa33'); if (cfx) cfx.he(data.x, data.y, data.z);
-          { const G = G_BY_ID.he, dm = Math.hypot(me.x - data.x, me.y + 1 - data.y, me.z - data.z); camShake = Math.max(camShake, 0.9 * Math.max(0, 1 - dm / 22) ** 2);   // the ground shakes less the further off it went (it was the same everywhere)
+          { const G = G_BY_ID.he, dm = Math.hypot(me.x - data.x, me.y + 1 - data.y, me.z - data.z); camShake = Math.max(camShake, 0.9 * Math.max(0, 1 - dm / 22) ** 2); if (dm < 22) padBuzz('blast', 1 - dm / 22);   // the ground shakes less the further off it went (it was the same everywhere)
             if (me.alive) { const seen = blastSeen(W, data, me); if (seen.dist < G.radius && seen.k > 0) { blastPush(me, data, seen.dist, G.radius, seen.k); me.punch += 0.1 * (1 - seen.dist / G.radius) * seen.k; } } }
           for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < 8 && Math.abs(q.y - data.y) < 4) soldierShove(rg2, bx || 0.01, bz, 1.9 * (1 - bd / 8)); }   // the blast wave: everyone standing within 8 m is rocked away from it
           // the blast moves what lies loose: bodies already down (their ragdoll wakes) and spent cases on the floor
           for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, 5, 6);
-          for (const c of casings) { const dx = c.m.position.x - data.x, dz = c.m.position.z - data.z, d = Math.hypot(dx, dz); if (d < 4) { const k = 7 * (1 - d / 4) / Math.max(0.3, d); c.v.set(dx * k, 2.5 + 3 * (1 - d / 4), dz * k); c.bounced = 0; c.spin = 20; } } }
+          gunFx.blast(data.x, data.z, 4); }
         if (data.type === 'flash') flashBy(data);
       }
       if (type === 'emote' && data && EMOTE_BY_ID[data.e]) {
@@ -1841,7 +1890,7 @@ export default function start({ cfg, E, N, smoke }) {
     if (isHost) {
       buildMap(mapId);
       const margs = { W, mode, mapId, botLevel, send: (t, d, to) => { if (session) session.send(t, d, to); }, onLocal: local };
-      match = story ? new StoryMatch(margs, { ...story, runId: camp.runId }) : new Match(margs); match.hostId = myId;
+      match = story ? new StoryMatch(margs, { ...story, runId: camp.runId }) : new Match(margs); match.hostId = myId; brkSync();
       try { match.skill = +(localStorage.getItem('kysgo_skill') || 0.4); } catch (e) { match.skill = 0.4; }   // adaptive bots start where you left them
       bots = new Bots(match);
       match.killFx = (by, weapon) => funnyKey(weapon === 'knife' ? (by.knife || {})[by.team] : (Object.values(by.inv).find((i) => i && i.wid === weapon) || {}).skin);
@@ -1926,8 +1975,39 @@ export default function start({ cfg, E, N, smoke }) {
         buy: (it) => { toHost('buy', it); audio.play('buy'); }, close: closeBuy }));
     }
     function closeBuy() { hud.buyMenu(false); uiOpen = null; if (!smoke) lock(); }
+    // ---- the controller's quick menu (View / Back, tapped): what otherwise only has a key on a keyboard ----
+    // Chat (typed with the on-screen keyboard), the radio lines, emotes, drop, spray and fire mode, as plain buttons the
+    // focus ring walks. It is built with textContent only; a chat line goes to the host like one typed with Y.
+    let quickEl = null;
+    function openQuick() {
+      if (uiOpen || ended || quickEl) return; uiOpen = 'quick';
+      const wrap = document.createElement('div'), card = document.createElement('div'); wrap.className = 'cs cs-modal'; card.className = 'cs-card'; card.style.cssText = 'width:min(760px,92vw);max-height:86vh;overflow:auto';
+      wrap.appendChild(card); document.body.appendChild(wrap); offs.push(() => wrap.remove());
+      const close = (keep) => { wrap.remove(); quickEl = null; if (uiOpen === 'quick') { uiOpen = null; if (keep !== true) lock(); } };   // keep: another menu takes over, the pointer stays free
+      quickEl = { close };
+      const head = (t) => { const h = document.createElement('div'); h.className = 'cs-h'; h.textContent = t; card.appendChild(h); };
+      const row = () => { const r = document.createElement('div'); r.className = 'cs-row'; r.style.cssText = 'gap:8px;flex-wrap:wrap;margin-bottom:6px'; card.appendChild(r); return r; };
+      const btn = (r, label, fn, x, stay) => { const b = document.createElement('button'); b.className = 'cs-btn sm' + (x ? ' alt' : ''); b.textContent = label; if (x) b.setAttribute('data-x', ''); b.onclick = () => { if (!stay) close(); if (fn) fn(); }; r.appendChild(b); return b; };
+      const key = (code) => () => pressed.add(code);   // handled on the next step exactly like the key
+      const say = (team) => {
+        card.textContent = ''; head(team ? 'Say to team' : 'Say to all');
+        const i = document.createElement('input'); i.maxLength = 120; i.placeholder = 'Press A here to type'; i.style.cssText = 'width:100%;background:#0d1117;border:1px solid #2c3442;color:#fff;border-radius:6px;padding:10px;font-size:18px;margin-bottom:10px'; card.appendChild(i);
+        i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') send.click(); };
+        const r = row(), send = btn(r, 'Send', () => { const t = i.value.trim(); if (t) toHost('chat', { text: t, team }); }); btn(r, 'Back', main, false, true); btn(r, 'Cancel', null, true);
+      };
+      const main = () => {
+        card.textContent = ''; head('Quick menu');
+        let r = row(); btn(r, 'Resume', null, true); btn(r, 'Pause menu', openPause, false, true); btn(r, 'Say to all', () => say(false), false, true); btn(r, 'Say to team', () => say(true), false, true);
+        head('Radio (your team hears it)'); for (const k of ['v', 'x', 'c']) { r = row(); for (const line of RADIO[k]) btn(r, line, () => toHost('chat', { text: '📻 ' + line, team: true })); }
+        if (me.alive) {
+          head('Actions'); r = row(); if (mode !== 'story') btn(r, 'Drop weapon', key('KeyG')); btn(r, 'Spray', key('KeyN')); if ((curWeapon() || {}).burst) btn(r, 'Burst / automatic', key('KeyX'));
+          const em = profile.wheel().map((id) => EMOTE_BY_ID[id]).filter(Boolean); if (em.length) { head('Emotes'); r = row(); for (const e of em) btn(r, e.name, () => toHost('emote', e.id)); }
+        }
+      };
+      main();
+    }
     function openPause() {
-      if (ended) return; uiOpen = 'pause';
+      if (ended) return; if (quickEl) quickEl.close(true); uiOpen = 'pause';
       hud.pauseMenu(true, { info: `${MODES[mode].name} · ${MAPS[mapId].name}${session ? ' · code ' + session.code : ''}`, S, invite: session ? location.origin + location.pathname + '#' + session.code : '', code: session ? session.code : '',
         resume: () => { hud.pauseMenu(false); uiOpen = null; lock(); }, quit, setSens: (v) => { S.sens = v; saveSet(S); }, admin: !!profile.admin && !touchPlayer, setRecoilHelp: (on) => { S.recoilHelp = on ? 1 : 0; saveSet(S); }, clip: S.replay ? saveClip : null });
     }
@@ -1948,9 +2028,9 @@ export default function start({ cfg, E, N, smoke }) {
       const adsSpread = () => { const [st0, mv, jp] = w.inacc || [0.005, 0.03, 0.1]; return st0 * 0.25 + (me.onGround ? 0 : jp) + Math.max(0, speedOf(me) / (w.speed * U) - 0.34) * mv * 0.5; };
       const RH = rhK(), rc = { up: 0, side: 0 },   // recoil moves your view (below), so bullets always go where the crosshair is
         sp = (adsOn ? adsSpread() : spreadOf(w, me, me.scoped > 0, me.spray)) * (me.flash > 1 ? 1.3 : 1);
-      me.shotK = 1; me.shotRoll = Math.random() - 0.5;
-      if (w.cat !== 'knife' && w.cat !== 'zeus') { const fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw), cal = calOf(w.id), pumped = w.shellReload && !w.auto; const ej = () => ejectCasing({ x: eye.x + fx2 * 0.2, y: eye.y - 0.04, z: eye.z + fz2 * 0.2 }, Math.cos(me.yaw) * S.hand, -Math.sin(me.yaw) * S.hand, fx2, fz2, cal); if (pumped || w.cat === 'sniper' && w.rpm < 60) setTimeout(ej, pumped ? 300 : 520); else ej(); }   // a pump gun throws its hull when it is racked, a bolt-action when the bolt comes back
-      if (parts && w.cat !== 'knife' && w.cat !== 'zeus' && Math.random() < 0.5) { const fx2 = -Math.sin(me.yaw) * Math.cos(me.pitch), fy2 = Math.sin(me.pitch), fz2 = -Math.cos(me.yaw) * Math.cos(me.pitch); parts.smoke(eye.x + fx2 * 1.0 + Math.cos(me.yaw) * 0.12 * S.hand, eye.y + fy2 * 1.0 - 0.08, eye.z + fz2 * 1.0 - Math.sin(me.yaw) * 0.12 * S.hand, { size: 0.12, life: 0.8, alpha: 0.3 }); }   // a wisp of muzzle smoke
+      me.shotK = 1; me.shotRoll = Math.random() - 0.5; vmRec.kick(handlingOf(w), me.ads);
+      if (w.cat !== 'knife' && w.cat !== 'zeus') { const fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw), cal = calOf(w.id), pumped = w.shellReload && !w.auto; const ej = () => ejectFP(w, cal); if (pumped || w.cat === 'sniper' && w.rpm < 60) setTimeout(ej, pumped ? 300 : 520); else ej(); }   // a pump gun throws its hull when it is racked, a bolt-action when the bolt comes back
+      if (parts && w.cat !== 'knife' && w.cat !== 'zeus' && Math.random() < 0.5 * Math.min(1, fxD())) { const fx2 = -Math.sin(me.yaw) * Math.cos(me.pitch), fy2 = Math.sin(me.pitch), fz2 = -Math.cos(me.yaw) * Math.cos(me.pitch); parts.smoke(eye.x + fx2 * 1.0 + Math.cos(me.yaw) * 0.12 * S.hand, eye.y + fy2 * 1.0 - 0.08, eye.z + fz2 * 1.0 - Math.sin(me.yaw) * 0.12 * S.hand, { size: 0.12, life: 0.8, alpha: 0.3 }); }   // a wisp of muzzle smoke
       me.spray++; me.sprayT = 0.4 + 60 / w.rpm; me.lastGun = w.id; me.lastShotAt = performance.now(); me.lastScoped = me.scoped > 0;
       if (w.zoom && me.scoped && w.cat === 'sniper') me.unscopeAfterShot = true;
       const players = shotTargets();
@@ -1965,13 +2045,13 @@ export default function start({ cfg, E, N, smoke }) {
         const TH = tr.hits.map((h) => ({ ...h })), TW = tr.wallHits.map((h) => ({ ...h })), D = { x: d.x, y: d.y, z: d.z }, calF = calOf(w.id);
         const flyT = calF && w.cat !== 'zeus' ? ((TH[0] ? TH[0].dist : TW[0] ? Math.hypot(TW[0].x - eye.x, TW[0].y - eye.y, TW[0].z - eye.z) : 0) / calF.v) : 0;
         const landFx = () => { if (!W) return;
-          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, D, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1);   // the round's push: he rocks, and his legs step to catch him
+          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (HIT_Y[h.group] || 1.2), p.z, D, h.group === 'head', h.group); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1);   // the round's push: he rocks, and his legs step to catch him
             if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
           if (cfx && TW.length > 1) for (let wi = 0; wi < TW.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
             const wh = TW[wi], o2 = { x: wh.x - D.x * 0.02, y: wh.y - D.y * 0.02, z: wh.z - D.z * 0.02 }, th = W.thickness(o2, D, 0, 1.2);
-            if (th < 1.2) { const ex = { x: wh.x + D.x * th, y: wh.y + D.y * th, z: wh.z + D.z * th, side: true }; cfx.impact(ex, { x: -D.x, y: -D.y, z: -D.z }, W.matName(wh.m)); if (parts) parts.emit(ex.x + D.x * 0.05, ex.y, ex.z + D.z * 0.05, { ...impactFx(W.matName(wh.m)), n: 7, dir: D, spread: 0.4 }); }
+            if (th < 1.2) { const ex = { x: wh.x + D.x * th, y: wh.y + D.y * th, z: wh.z + D.z * th, side: true }; cfx.impact(ex, { x: -D.x, y: -D.y, z: -D.z }, W.matName(wh.m), EXIT_HOLE); }   // (the hole, the pieces blown out along the round and the dust are all fx2's, by material)
           }
-          if (TW[0]) { if (cfx) cfx.impact(TW[0], D, W.matName(TW[0].m)); else decal(TW[0], D); const hp = TW[0], mn = W.matName(hp.m), e = impactFx(mn); if (parts) { parts.emit(hp.x - D.x * 0.05, hp.y - D.y * 0.05, hp.z - D.z * 0.05, e); if (e !== IMPACT.metal) parts.smoke(hp.x - D.x * 0.1, hp.y - D.y * 0.1, hp.z - D.z * 0.1, { n: 2, color: e.colors[0], size: e === IMPACT.sand ? 0.22 : 0.14, life: 1.1, rise: 0.15, alpha: 0.55 }); } if (e === IMPACT.metal && Math.random() < 0.35) audio.at('ricochet', hp.x, hp.y, hp.z, cam, 30);
+          if (TW[0]) { if (cfx) cfx.impact(TW[0], D, W.matName(TW[0].m)); else decal(TW[0], D); const hp = TW[0], mn = W.matName(hp.m), e = impactFx(mn); if (parts && !cfx) { parts.emit(hp.x - D.x * 0.05, hp.y - D.y * 0.05, hp.z - D.z * 0.05, e); if (e !== IMPACT.metal) parts.smoke(hp.x - D.x * 0.1, hp.y - D.y * 0.1, hp.z - D.z * 0.1, { n: 2, color: e.colors[0], size: e === IMPACT.sand ? 0.22 : 0.14, life: 1.1, rise: 0.15, alpha: 0.55 }); } if (e === IMPACT.metal && Math.random() < 0.35) audio.at('ricochet', hp.x, hp.y, hp.z, cam, 30);
             // a shallow hit on metal or concrete: the round skips off (mirrored about the face), a spray of sparks along its
             // new line, a whine and a short streak; the face's normal from which grid cell side the ray crossed
             const N = { x: 0, y: 0, z: 0 }; { const ax = ['x', 'y', 'z'].map((k) => Math.floor(hp[k] - D[k] * 0.03) !== Math.floor(hp[k] + D[k] * 0.03) ? Math.abs(D[k]) : 0), i = ax.indexOf(Math.max(...ax)); N['xyz'[i]] = D['xyz'[i]] > 0 ? -1 : 1; }
@@ -1997,10 +2077,11 @@ export default function start({ cfg, E, N, smoke }) {
       toHost('shot', { w: w.id, h: hits.map((h) => ({ id: h.id, group: h.group, pen: +h.pen.toFixed(2) })), o: [eye.x, eye.y, eye.z], e: end ? [end.x, end.y, end.z] : null, sup: sup ? 1 : 0 });
       if (end && w.cat !== 'zeus') tracer([eye.x + Math.cos(me.yaw) * 0.15 * S.hand, eye.y - 0.1, eye.z - Math.sin(me.yaw) * 0.15 * S.hand], [end.x, end.y, end.z], w.id);
       if (cfx && w.cat !== 'zeus') { const fx3 = -Math.sin(me.yaw), fz3 = -Math.cos(me.yaw); cfx.muzzle(eye.x + fx3 * 0.7, eye.y - 0.1, eye.z + fz3 * 0.7, sup ? 0.25 : 1); if (end) cfx.tracer(eye, end);
-        if (me.spray >= 4 && !sup) { const sx = eye.x + fx3 * 0.6 + Math.cos(me.yaw) * 0.12 * S.hand, sy = eye.y - 0.1, sz = eye.z + fz3 * 0.6 - Math.sin(me.yaw) * 0.12 * S.hand; setTimeout(() => cfx && cfx.barrelSmoke(sx, sy, sz), 160); } }
-      audio.play(sup ? supSound(w) : shotSound(w.id, it.skin, false), sup ? 0.45 : 0.8);
+        if (me.spray >= 4 && !sup && fxD() > 0) { const sx = eye.x + fx3 * 0.6 + Math.cos(me.yaw) * 0.12 * S.hand, sy = eye.y - 0.1, sz = eye.z + fz3 * 0.6 - Math.sin(me.yaw) * 0.12 * S.hand; setTimeout(() => cfx && cfx.barrelSmoke(sx, sy, sz), 160); } }
+      audio.play(sup ? supSound(w) : shotSound(w.id, it.skin, false), sup ? 0.45 : 0.8); padBuzz('fire', 1);
       if (parts && w.cat !== 'zeus') { const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw), fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw); parts.emit(eye.x + rx * 0.18 * S.hand + fx2 * 0.35, eye.y - 0.12, eye.z + rz * 0.18 * S.hand + fz2 * 0.35, { n: 1, colors: [w.pellets > 1 ? '#c8321e' : '#d4a640'], speed: 2.2, up: 0.9, size: w.cat === 'sniper' ? 0.05 : 0.035, life: 1.2, dir: { x: rx * S.hand, y: 0.3, z: rz * S.hand } }); }
-      if (vm && vm.userData.flash) { vm.userData.flash.visible = true; vm.userData.flash.rotation.z = Math.random() * 6.3; vm.userData.flash.scale.setScalar(0.8 + Math.random() * 0.5); flashT = 0.04; }
+      if (vm && vm.userData.flash) { fireFlash(vm.userData.flash, w, sup); flashT = 0.04;   // a different flash every shot (models.js); the barrel heats (gunfx.js: smoke after a long burst)
+        if (w.cat !== 'zeus') { fpWorld(vm.userData.flash.position); gunFx.shot(myId, _fpv.x, _fpv.y, _fpv.z, w.cat === 'pistol' ? 0.6 : w.cat === 'heavy' && !w.pellets ? 1.3 : 1, sup); } }
       if (it.ammo === 0 && it.reserve > 0) setTimeout(() => { if (me.inv[me.cur] === it && it.ammo === 0) startReload(); }, 250);
     }
     function knife(heavy) {
@@ -2160,6 +2241,7 @@ export default function start({ cfg, E, N, smoke }) {
           if ((tt.has('use') || E.input.touch.buttons.has('use')) && me.inv[5] && me.cur !== 5 && !(st.bomb && st.bomb.s === 'planted') && W.siteAt(me.x, me.z)) switchTo(5);   // USE on a bomb site with the bomb in the pack: out it comes, keep holding to plant
           if (tt.has('nade')) switchTo(4);
           if (tt.has('menu')) openPause();
+          if (tt.has('quick')) openQuick();
           if (leaning && tt.has('leanL')) me.leanWant = me.leanWant === -1 ? 0 : -1;
           if (leaning && tt.has('leanR')) me.leanWant = me.leanWant === 1 ? 0 : 1;
           if (tt.has('alt') && adsOptic) me.adsToggle = !me.adsToggle;
@@ -2199,6 +2281,7 @@ export default function start({ cfg, E, N, smoke }) {
         for (const k of S.crouchKey === 'c' ? ['v', 'x'] : ['v', 'x', 'c']) if ((k === 'v' && session ? vTap : kp('Key' + k.toUpperCase())) && !(k === 'x' && me.alive && (curWeapon() || {}).burst) && !kd('ControlLeft')) { radioOpen = k; hud.radio(k, me.team, (t) => toHost('chat', { text: '📻 ' + t, team: true })); }
       } else if (uiOpen === 'pause' && pad.active && kp('Escape')) {   // a controller's B leaves the pause menu (a mouse player clicks Resume to lock the pointer again)
         hud.pauseMenu(false); uiOpen = null; lock();
+      } else if (uiOpen === 'quick') { if (kp('Escape') && quickEl) quickEl.close();
       } else if (uiOpen === 'buy') {
         if (kp('KeyB') || kp('Escape')) closeBuy();
         if (!canBuy()) closeBuy();
@@ -2249,13 +2332,17 @@ export default function start({ cfg, E, N, smoke }) {
 
       // grenades in flight (visual)
       for (const [id, f] of flying) { nadeStep(W, f.n, dt); f.m.position.set(f.n.x, f.n.y + 0.06, f.n.z); if (!f.n.rest) { const sp = Math.hypot(f.n.vx, f.n.vy, f.n.vz); f.m.rotation.x += dt * (f.n.roll ? sp / 0.06 * 0.5 : Math.min(14, 3 + sp * 0.7)); if (f.n.roll && sp > 0.2) f.m.rotation.y = Math.atan2(f.n.vx, f.n.vz); } f.n.age += dt; if (f.n.age > 8) { fx.remove(f.m); flying.delete(id); } }
-      for (let i = tracers.length - 1; i >= 0; i--) { tracers[i].t -= dt; if (tracers[i].s !== undefined) tickTracer(tracers[i], dt); if (tracers[i].t <= 0) { fx.remove(tracers[i].l); tracers[i].l.geometry.dispose(); tracers.splice(i, 1); } }
       for (let i = puffs.length - 1; i >= 0; i--) { puffs[i].t -= dt; puffs[i].m.scale.setScalar(1 + (0.25 - puffs[i].t) * 6); if (puffs[i].t <= 0) { fx.remove(puffs[i].m); puffs.splice(i, 1); } }
       // bomb beeps
       if (st.bomb && st.bomb.s === 'planted' && st.bomb.t != null) { bombBeep -= dt; const rate = Math.max(0.12, Math.min(1, st.bomb.t / 30)); if (bombBeep <= 0) { bombBeep = rate; audio.at('beep', st.bomb.x, st.bomb.y, st.bomb.z, cam, 50); } }
     }, (alpha, dt) => {
       if (!W) return;
-      gov(dt); fpsM(dt); autoCheck(dt);
+      gov(dt); autoCheck(dt);
+      // frame cap (Battery Saver): the game still steps and reads input on every screen frame, only the drawing is
+      // skipped, so the last picture stays up and the GPU rests
+      if (memT > 0 && (memT -= dt) <= 0) memCheck();
+      let draw = true; if (P.fpsCap > 0) { capAcc += dt; if (capAcc + 0.002 < 1 / P.fpsCap) draw = false; else capAcc = Math.min(capAcc - 1 / P.fpsCap, 1 / P.fpsCap); }
+      fpsM(dt, draw);
       const kcNow = performance.now() / 1000; if (!rp && (!kc || kcNow < kc.start)) kcRecord(kcNow);
       if (!rp && mode !== 'story') mRecord(kcNow);
       const kcFr = rp ? null : kcApply(kcNow);
@@ -2329,7 +2416,8 @@ export default function start({ cfg, E, N, smoke }) {
         r.t += dt;
         if (p.alive && sp > 3.6 && !(spectating && p.id === spectating.id)) { r.stepT = (r.stepT || 0) - dt * sp / 3.3; if (r.stepT <= 0) { r.stepT = 1; audio.at('step', p.x, p.y, p.z, cam, 28, W.matName(W.mat[W.idx(Math.floor(p.x), Math.floor(p.z))])); } }
         if (r.emote) { r.emote.t += dt; if (r.emote.t > r.emote.dur || sp > 0.5 || !p.alive) r.emote = null; }
-        if (r.soldier && p.rl && !r.wasRl) { soldierEvent(r, 'reload'); if (cfx) setTimeout(() => cfx && cfx.dropMag(p.x, p.y + 1.0, p.z, p.yaw || 0), 300); } r.wasRl = !!p.rl;
+        if (r.soldier && p.rl && !r.wasRl) { r.reloadS = tpReloadOf(W_BY_ID[p.wid]); soldierEvent(r, 'reload'); if (cfx) setTimeout(() => cfx && cfx.dropMag(p.x, p.y + 1.0, p.z, p.yaw || 0), 300); } if (r.soldier && p.rl && r.wasRl && r.reloadS && r.reloadS.cls === 'shell' && !(r.reloadT > 0)) soldierEvent(r, 'reload');   // shell by shell: the hand feeds the port again for each one
+        r.wasRl = !!p.rl;
         if (r.soldier) setGear(r, p.armor || 0, p.helmet);
         if (r.soldier) { const bb = st.bomb, dfz = bb && bb.s === 'planted' && bb.d > 0 && p.team === 'CT' && p.alive && Math.hypot(bb.x - p.x, bb.z - p.z) < 1.8 ? bb.d : 0, dCam = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);
           r.plantK = p.planting || 0; r.defuseK = dfz;
@@ -2340,7 +2428,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off
         if (!r.soldier) posePlayer(r, { speed: Math.min(sp, 7), t: r.t, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT ? Math.min(1, r.dieT * 3) : 0, emote: r.emote });
         if (!r.soldier && r.torso && p.lean) r.torso.rotation.z -= p.lean * 0.35;
-        if (r.blob) { r.blob.visible = r.g.visible; const gy = W.groundAt(p.x, p.z, p.y + 0.1); r.blob.position.set(p.x, gy + 0.02, p.z); const k = Math.max(0.2, 1 - (p.y - gy) * 0.8); r.blob.scale.setScalar(0.95 * k); }
+        if (r.blob) { r.blob.visible = r.g.visible; const gy = W.groundAt(p.x, p.z, p.y + 0.1); r.blob.position.set(p.x, gy + 0.02, p.z); const k = Math.max(0.2, 1 - (p.y - gy) * 0.8); r.blob.scale.setScalar(0.95 * k * (dsh ? 1 - 0.42 * W.sunAt(p.x, gy + 0.3, p.z) : 1)); }   // where the sun throws the player's real shadow, the round patch shrinks to the dark under the feet (it sat beside the real shadow as a second one)
         { const gf = r.tpGun.children[0]; if (gf && gf.userData.flash) { r.flashT = (r.flashT || 0) - dt; gf.userData.flash.visible = r.flashT > 0; if (r.flashT > 0) gf.userData.flash.rotation.z = Math.random() * 6.3; } }
         if (r.dieT && r.fall && r.soldier && W && !r.rd) {   // knocked away from the shot: turn to face the shooter (the fall is backwards) and slide a little
           const k = 1 - Math.exp(-r.dieT * 4), push = Math.min(0.5, (r.rag && r.rag.imp || 0) * 0.04) * ({ head: 0.3, knife: 0.2, heavy: 1 }[r.rag && r.rag.zone] || 0.6);   // the death clip (no ragdoll free): they drop where they stood; only a shotgun or a .338 up close moves them, a few cm per kg m/s of the round's momentum
@@ -2404,7 +2492,8 @@ export default function start({ cfg, E, N, smoke }) {
         const dep = 0, rel = me.reload > 0 && !animReload ? 0.12 : 0;   // (the draw is drawPose below)
         const ud0 = vm.userData; ud0.lhHold = null; ud0.holdSpin = 0;
         if (me.ads > 0.05 || me.reload > 0) { if (!me.inspectStyle) me.inspect = 0; me.flourishT = 0; }   // aiming or reloading cuts an inspect and the flourish
-        vm.position.set(base.x + Math.sin(bob) * 0.008 * Math.min(1, sp / 4), base.y + Math.abs(Math.cos(bob)) * 0.006 * Math.min(1, sp / 4) - dep - rel - me.crouch * 0.01, base.z + camKick * 1.4);
+        const bobK = Math.min(1, sp / 4) * ((vm.userData.hand || {}).bob || 1);   // a heavier gun bounces more with each step
+        vm.position.set(base.x + Math.sin(bob) * 0.008 * bobK, base.y + Math.abs(Math.cos(bob)) * 0.006 * bobK - dep - rel - me.crouch * 0.01, base.z + camKick * 1.4);
         { const k = 1 - Math.min(1, me.ads); vm.position.x += (S.vmX || 0) * k; vm.position.y += (S.vmY || 0) * k; vm.position.z += (S.vmZ || 0) * k; }   // the player's viewmodel offsets (not while aiming: sights stay centred)
         // the gun's own camera keeps a 16:9 screen's sideways framing on wider screens (phones in landscape are ~2.2:1):
         // the same vertical angle there showed the arms and gun small and thin next to the PC picture
@@ -2436,17 +2525,17 @@ export default function start({ cfg, E, N, smoke }) {
         me.sprintK = (me.sprintK || 0) + ((me.sprinting ? 1 : 0) - (me.sprintK || 0)) * Math.min(1, dt * 10);
         { // the feel of holding a real gun: it lags behind your aim, breathes, tilts as you strafe, dips when you land,
           // and each shot kicks it back and up with a little roll before it settles
-          const F = me.vmF || (me.vmF = { x: 0, y: 0, vx: 0, vy: 0, t: 0 }), aim = 1 - 0.75 * me.ads;
-          for (const [a, k] of [['x', -lookDX], ['y', lookDY]]) { F['v' + a] += (k * 0.6 - 90 * F[a] - 14 * F['v' + a]) * dt; F[a] += F['v' + a] * dt; F[a] = Math.max(-1.2, Math.min(1.2, F[a])); }
+          const F = me.vmF || (me.vmF = { x: 0, y: 0, vx: 0, vy: 0, t: 0 }), aim = 1 - 0.75 * me.ads, HD = vm.userData.hand || handlingOf(null);
+          for (const [a, k] of [['x', -lookDX], ['y', lookDY]]) { F['v' + a] += (k * 0.6 * HD.sway - 90 * HD.swayK * F[a] - 14 * F['v' + a]) * dt; F[a] += F['v' + a] * dt; F[a] = Math.max(-1.2, Math.min(1.2, F[a])); }
           F.t += dt; const br = Math.sin(F.t * 1.7), still = 1 - Math.min(1, sp / 2);
           const side = (me.vx * Math.cos(me.yaw) - me.vz * Math.sin(me.yaw)) / 6;
           me.landK = Math.max(0, (me.landK || 0) - dt * 3); me.shotK = Math.max(0, (me.shotK || 0) - dt * 14);
           vm.position.x += F.x * 0.012 * aim; vm.position.y += (F.y * 0.01 + br * 0.0016 * still) * aim - me.landK * 0.035 * Math.sin(Math.min(1, me.landK) * Math.PI);
-          vm.position.z += me.shotK * 0.022;
-          vm.rotation.y += F.x * 0.05 * aim; vm.rotation.x += (F.y * 0.035 + br * 0.004 * still) * aim + me.shotK * 0.05;
-          vm.rotation.z += (F.x * 0.06 - Math.max(-1, Math.min(1, side)) * 0.07) * aim + me.shotK * (me.shotRoll || 0) * 0.05;
+          vmRec.step(dt); vmRec.apply(vm, 1, S.hand);   // each shot: thrown back, the muzzle up, a roll, then home on its springs (per gun: vmanim.js handlingOf)
+          vm.rotation.y += F.x * 0.05 * aim; vm.rotation.x += (F.y * 0.035 + br * 0.004 * still) * aim;
+          vm.rotation.z += (F.x * 0.06 - Math.max(-1, Math.min(1, side)) * 0.07) * aim;
         }
-        movePose(vm, vm.userData.cls || 'rifle', { sprintK: me.sprintK, bob, vy: me.vy || 0, air: !me.onGround, crouch: me.crouch || 0, hand: S.hand });   // sprint carry, jump, crouch (vmanim.js)
+        movePose(vm, vm.userData.cls || 'rifle', { sprintK: me.sprintK, bob, vy: me.vy || 0, air: !me.onGround, crouch: me.crouch || 0, hand: S.hand, heft: (vm.userData.hand || {}).heft || 0 });   // sprint carry, jump, crouch (vmanim.js)
         if (vm.userData.sc == null) vm.userData.sc = vm.scale.x;
         vm.scale.setScalar(vm.userData.sc);
         if (me.inspect > 0 && me.inspectStyle) applyInspect(vm, me.inspectStyle, (2.2 - me.inspect) / 2.2);
@@ -2479,8 +2568,8 @@ export default function start({ cfg, E, N, smoke }) {
         { // draw, the first draw's flourish, inspect (vmanim.js): after the reload and action parts above, which they move too
           const cls = ud.cls || 'rifle';
           if (me.deploy > 0 && me.deployD) { const hD = vmOld ? (me.holsterD || 0) : 0, k = 1 - me.deploy / me.deployD, kh = hD > 0 ? Math.min(1, (me.deployD - me.deploy) / hD) : 1;
-            if (vmOld && kh < 1) { vm.visible = false; vmOld.visible = me.alive && !rp && !spectating && !cine; vmOld.position.copy(vmOld.userData.base); vmOld.rotation.set(0, vmOld.userData.ry || 0, 0); holsterPose(vmOld, vmOld.userData.cls || 'rifle', kh); }
-            else { if (vmOld) { vmScene.remove(vmOld); vmOld = null; } drawPose(vm, cls, hD > 0 ? Math.max(0, (k * me.deployD - hD) / Math.max(1e-3, me.deployD - hD)) : k); } }
+            if (vmOld && kh < 1) { vm.visible = false; vmOld.visible = me.alive && !rp && !spectating && !cine; vmOld.position.copy(vmOld.userData.base); vmOld.rotation.set(0, vmOld.userData.ry || 0, 0); holsterPose(vmOld, vmOld.userData.cls || 'rifle', kh, (vmOld.userData.hand || {}).heft || 0); }
+            else { if (vmOld) { vmScene.remove(vmOld); vmOld = null; } drawPose(vm, cls, hD > 0 ? Math.max(0, (k * me.deployD - hD) / Math.max(1e-3, me.deployD - hD)) : k, (ud.hand || {}).heft || 0); } }
           else if (vmOld) { vmScene.remove(vmOld); vmOld = null; }
           if (me.deploy <= 0 && me.flourishT > 0 && me.flourishD) { me.flourishT = Math.max(0, me.flourishT - dt); flourishPose(vm, cls, 1 - me.flourishT / me.flourishD, ud); }
           if (me.inspect > 0 && !me.inspectStyle && me.inspectD) inspectPose(vm, cls, 1 - me.inspect / me.inspectD, ud);
@@ -2496,7 +2585,7 @@ export default function start({ cfg, E, N, smoke }) {
           }
         }
         if (me.ads > 0.001 && (vm.userData.sight || vm.userData.iron)) {   // aim down sights: bring the sight line onto the view line
-          const sc = vm.userData.sc, sg = vm.userData.sight || vm.userData.iron, k = me.ads, pistolV = (W_BY_ID[(curWeapon() || {}).id] || {}).cat === 'pistol';
+          const sc = vm.userData.sc, sg = vm.userData.sight || vm.userData.iron, k = lateK(me.ads, (vm.userData.hand || {}).late || 0), pistolV = (W_BY_ID[(curWeapon() || {}).id] || {}).cat === 'pistol';
           const realS = !vm.userData.optic && vm.userData.sightSrc;   // a real model's own measured sights (models.js realSights)
           const relief = vm.userData.optic ? (EYE_RELIEF[vm.userData.optic] || 0.2) : realS ? (vm.userData.sightRelief || (pistolV ? 0.5 : EYE_RELIEF.iron)) : pistolV ? 0.5 : EYE_RELIEF.iron;
           const drop = realS ? 0 : pistolV ? 0.055 : 0.004;   // real sights sit on the crosshair; the built ones keep the eye a hair above the line so the hands stay under it
@@ -2506,15 +2595,17 @@ export default function start({ cfg, E, N, smoke }) {
           const sy = sg.y * ca - sg.z * sa, sz = sg.y * sa + sg.z * ca;
           vm.position.lerp(new THREE.Vector3(-sg.x * sc, -sy * sc - drop, -relief - sz * sc + camKick * 0.6), k);
           vm.rotation.set(vm.rotation.x * (1 - k) + (camKick * 0.8 + pa) * k, vm.rotation.y * (1 - k), vm.rotation.z * (1 - k));
+          vmRec.apply(vm, 0.5 * k, S.hand);   // aimed in the sights still jump with each shot (half as far: the eye stays on them)
           const arc = Math.sin(k * Math.PI);   // R6-style: the gun rolls in and dips slightly on its way up to the eye, then settles dead level
           vm.rotation.z += arc * 0.16 * S.hand; vm.position.y -= arc * 0.014; vm.position.x += arc * 0.01 * S.hand;
         }
+        if (vm.userData.flash && vm.visible && gunFx.heatOf(myId) > 0.25) { fpWorld(vm.userData.flash.position); gunFx.muzzleAt(myId, _fpv.x, _fpv.y, _fpv.z); }   // a hot barrel smokes from where the muzzle is now
         if (vmArms) { const hold = vmOld && vmOld.visible ? vmOld : vm; vmArms.root.visible = hold.visible; if (hold.visible) poseArms(vmArms, hold, hold === vm ? vmKind : vmOldKind); }   // the hands onto the gun as it now sits (or the one being put away)
         else if (!armsLate && P.hqModels && armsReady()) { armsLate = true; vmKey = ''; setViewModel(); }   // the arms file arrived after the gun was made: once, again with them
       } else if (vmArms) vmArms.root.visible = false;
       if (svmArms) { svmArms.root.visible = !!(spectating && svm && svm.visible); if (svmArms.root.visible) { svm.updateMatrixWorld(true); poseArms(svmArms, svm, svmKind); } }
       if (parts) parts.tick(dt);
-      stepCasings(dt); if (cfx) { cfx.tick(dt); if (me.alive) cfx.wade(me.x, me.y, me.z, speedOf(me)); }
+      stepCasings(dt); if (dfx) dfx.tick(dt); if (cfx) { cfx.tick(dt); if (me.alive) cfx.wade(me.x, me.y, me.z, speedOf(me)); }
       if (W) {   // first-person arms catch the sun only when you stand in it (from the same baked shadows as the map)
         const sv = W.sunAt(cam.position.x, cam.position.y - 0.25, cam.position.z); vmSunK += (sv - vmSunK) * Math.min(1, dt * 8);
         W.probeAt(cam.position.x, cam.position.z, vmProbe); vmProbeK += ((vmProbe[0] + vmProbe[1] + vmProbe[2]) / 3 - vmProbeK) * Math.min(1, dt * 6);   // the light probes: arms darken deep indoors
@@ -2524,7 +2615,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (W) W.sortChunks(cam);
       if (culler) culler.update(cam.position, (x, z) => W.groundAt(x, z, cam.position.y));
       if (W.models && (pmT -= dt) <= 0) { pmT = 0.25; W.models.userData.update(cam.position.x, cam.position.z); }   // real props: full detail near, light far
-      if (dsh && W) {   // the player shadow map: on High and below every soldier casts with his light mesh
+      if (dsh && W && draw) {   // the player shadow map: on High and below every soldier casts with his light mesh
         if (P.shadowLo) for (const r of rigs.values()) if (r.model && r.body && r.geoLo) { r.shG = r.body.geometry; r.body.geometry = r.geoLo; }
         dsh.update(renderer, scene, cam, LIGHT.sunDir.value);
         if (P.shadowLo) for (const r of rigs.values()) if (r.shG) { r.body.geometry = r.shG; r.shG = null; }
@@ -2534,19 +2625,21 @@ export default function start({ cfg, E, N, smoke }) {
       for (const sp of W.spinners || []) sp.rotation.y += dt * 0.5;   // mirror balls
       animateGlow(now, dt);   // Mythic finishes and outfits: pulsing, crawling veins
       if (precip) precip.update(cam, dt);   // rain / snow around the camera
+      envFx.update(W, cam, dt, gfx.tier, scene, LIGHT);   // wind on the plants, dust in the light (weather.js)
       tickDecoys(dt);
-      if (postOn()) {
+      if (!draw) { /* capped: the picture already on screen stays */ }
+      else if (postOn()) {
         const rt = postTarget(); renderer.setRenderTarget(rt);
         renderer.clear(); renderer.render(scene, cam);
         post.mat.uniforms.camNF.value.set(cam.near, cam.far, Math.tan(cam.fov * Math.PI / 360));
         post.mat.uniforms.exposure.value = 1.08 * (S.bright || 1);   // the player's brightness setting
         post.mat.uniforms.upV.value.set(0, 1, 0).transformDirection(cam.matrixWorldInverse); post.mat.uniforms.ssrK.value = W && W.B && W.B.wet != null ? W.B.wet : 2.2;   // how wet this map is (rain, polish)
         renderer.setRenderTarget(post.vt); const cc = renderer.getClearColor(_cc), ca = renderer.getClearAlpha(); renderer.setClearColor(0x000000, 0); renderer.clear();
-        if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) renderer.render(vmScene, vmCam);
+        if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) drawVm();
         renderer.setClearColor(cc, ca);
         if (post.bt) { post.bmat.uniforms.tex.value = rt.texture; post.bmat.uniforms.vmTex.value = post.vt.texture; renderer.setRenderTarget(post.bt); renderer.render(post.bscene, post.cam); }
         renderer.setRenderTarget(null); post.mat.uniforms.tex.value = rt.texture; post.mat.uniforms.vmTex.value = post.vt.texture; post.mat.uniforms.ads.value = vm && vm.visible ? me.ads : 0; post.cineK = (post.cineK || 0) + ((SC && SC.cutscene ? 1 : 0) - (post.cineK || 0)) * Math.min(1, dt * 2.5); post.mat.uniforms.cine.value = post.cineK; post.mat.uniforms.focusZ.value = post.focus || 3; post.mat.uniforms.aperture.value = post.aperture || 1; post.mat.uniforms.time.value = (post.mat.uniforms.time.value + dt) % 100; renderer.render(post.scene, post.cam);
-      } else { renderer.toneMappingExposure = 1.08 * (S.bright || 1); renderer.clear(); renderer.render(scene, cam); renderer.clearDepth(); if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) renderer.render(vmScene, vmCam); }
+      } else { renderer.toneMappingExposure = 1.08 * (S.bright || 1); renderer.clear(); renderer.render(scene, cam); renderer.clearDepth(); if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) drawVm(); }
       // ---- HUD (throttled) ----
       hudT += dt; radarT += dt;
       hud.flashAmt(me.flash > 1.5 ? 1 : me.flash / 1.5);
@@ -2637,7 +2730,7 @@ export default function start({ cfg, E, N, smoke }) {
       set(`+${res.coins} coins · +${res.xp} XP${res.coins === 0 && profile.signedIn ? ' (daily coin limit reached)' : ''}${lv.length ? ' · ' + lv.join(' · ') : ''}${rk}`);
     }
     function quit(next) {
-      ended = true; saveGunXp();
+      ended = true; saveGunXp(); audio.background(false);
       try { if (session) session.micOff(); talkTag.remove(); pingTag.remove(); for (const a of voiceEls.values()) a.srcObject = null; } catch (e) { /* already gone */ }
       try { loopH.stop(); } catch (e) { /* already stopped */ }
       if (hiddenTick) hiddenTick.terminate();
