@@ -59,3 +59,43 @@ export async function wear() {
   let seam = 0; for (let y = 0; y < 128; y++) seam = Math.max(seam, Math.abs(d[(y * 128) * 4 + 1] - d[(y * 128 + 127) * 4 + 1])); for (let x = 0; x < 128; x++) seam = Math.max(seam, Math.abs(d[x * 4 + 1] - d[(127 * 128 + x) * 4 + 1]));
   check('the patches tile without a seam (edge to edge step under 12%)', seam < 31, (seam / 255 * 100).toFixed(1) + '%');
 }
+
+export async function effects() {
+  console.log('weapons: tracers, spent cases and barrel smoke (gunfx.js)');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const GF = await import(new URL('gunfx.js', K)), B = await import(new URL('ballistics.js', K));
+  const ports = GUNS.map((w) => [w.id, GF.portOf(w)]);
+  check('every gun has an ejection port and a throw (a unit direction, 1.5 to 4.5 m/s)', ports.every(([, p]) => p.length === 7 && Math.abs(Math.hypot(p[3], p[4], p[5]) - 1) < 1e-5 && p[6] >= 1.5 && p[6] <= 4.5));
+  const P = Object.fromEntries(ports);
+  check('ports sit where the real guns have them: bullpups behind the grip, the P90 throws down, an AK forward, an AR to the rear, pistols mostly up', P.famas[2] > 0.1 && P.aug[2] > 0.1 && P.p90[4] < -0.9 && P.ak47[5] < -0.2 && P.m4a4[5] > 0.1 && P.glock[4] > 0.6 && P.m249[4] < 0);
+  let dens = 1, bounces = 0; const scene = new THREE.Scene();
+  const fx = GF.createGunFx({ scene, hq: true, density: () => dens, ground: () => 0, top: () => -1, onBounce: () => bounces++ });
+  const s0 = fx.stats(), kids = fx.root.children.length, arrs = fx.root.children.map((m) => (m.geometry.attributes.position || m.instanceMatrix).array);
+  check('four meshes in all: tracers, cases, shotgun hulls, smoke', kids === 4 && s0.draws === 0, kids + ' meshes');
+  // one case: thrown from the port, lands, bounces with one sound, lies still
+  fx.eject(0, 1.4, 0, 1, 0.45, 0.3, 3, B.calOf('m4a4')); let t = 0; for (; t < 3; t += 1 / 60) fx.tick(1 / 60);
+  const cm = fx.root.children.find((m) => m.isInstancedMesh && m.count === 1), M4 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); cm.getMatrixAt(0, M4); M4.decompose(p, q, sc);
+  check('a 5.56 case is 9.6 mm across and 44.7 mm long, flies about a metre to the right and ends on the floor', Math.abs(sc.x - 0.0096) < 1e-5 && Math.abs(sc.z - 0.0447) < 1e-5 && p.x > 0.5 && p.x < 3 && p.y < 0.02 && p.y > 0, `x ${p.x.toFixed(2)} m, y ${(p.y * 1000).toFixed(1)} mm`);
+  check('it tinkles once', bounces === 1, String(bounces));
+  const before = p.clone(); for (let i = 0; i < 60; i++) fx.tick(1 / 60); cm.getMatrixAt(0, M4); M4.decompose(p, q, sc);
+  check('and then lies still', p.distanceTo(before) < 1e-6);
+  // tracers: the round in flight at its own speed, gone when it arrives
+  fx.tracer(0, 1.5, 0, 90, 1.5, 0, 900); fx.tick(1 / 120); const mid = fx.stats().tracers; for (let i = 0; i < 20; i++) fx.tick(1 / 120);
+  check('a tracer lives for its flight (90 m at 900 m/s: 0.1 s) and is gone', mid === 1 && fx.stats().tracers === 0);
+  // a long fight: 3000 shots, everything at once
+  const cals = ['ak47', 'glock', 'awp', 'nova', 'deagle', 'p90', 'xm1014'].map((id) => B.calOf(id)); let maxD = 0, maxT = 0, maxC = 0, maxS = 0;
+  for (let i = 0; i < 3000; i++) { fx.tracer(0, 1.5, 0, 30 + i % 40, 1, -20, 700); fx.eject(i % 7, 1.4, 0, 1, 0.4, 0.2, 3, cals[i % 7]); fx.shot('p' + (i % 20), i % 5, 1.4, 0, 1, i % 3 === 0); fx.muzzleAt('p0', 0, 1.4, 0); fx.tick(1 / 60); if (i % 500 === 250) fx.blast(2, 0, 4);
+    const s = fx.stats(); maxD = Math.max(maxD, s.draws); maxT = Math.max(maxT, s.tracers); maxC = Math.max(maxC, s.cases + s.hulls); maxS = Math.max(maxS, s.smoke); }
+  const s1 = fx.stats(), same = fx.root.children.every((m, i) => (m.geometry.attributes.position || m.instanceMatrix).array === arrs[i]);
+  check('3000 shots later the pools are the size they started (no growth, same buffers, still four meshes)', s1.tracerCap === s0.tracerCap && s1.caseCap === s0.caseCap && s1.smokeCap === s0.smokeCap && s1.floats === s0.floats && fx.root.children.length === kids && same && scene.children.length === 1, `${s1.floats} floats of state`);
+  check('never more than four draw calls, 24 tracers, 56 cases and hulls, 48 puffs at the default density', maxD <= 4 && maxT <= 24 && maxC <= 56 && maxS <= 48, `draws ${maxD}, tracers ${maxT}, cases ${maxC}, smoke ${maxS}`);
+  for (let i = 0; i < 60 * 12; i++) fx.tick(1 / 60); const s2 = fx.stats();
+  check('twelve quiet seconds later the air is clear and the barrels are cold', s2.tracers === 0 && s2.smoke === 0 && s2.heat === 0 && s2.draws === 0 && s2.cases === 0, JSON.stringify(s2).slice(0, 120));
+  // the settings key: none, half, double
+  const run = (d) => { dens = d; fx.clear(); let mt = 0, mc = 0, ms = 0; for (let i = 0; i < 600; i++) { fx.tracer(0, 1, 0, 50, 1, 0, 300); fx.eject(0, 1.4, 0, 1, 0.4, 0.2, 3, cals[i % 2]); fx.shot('a', 0, 1.4, 0, 1, false); if (i > 300) { fx.tick(1 / 30); } const s = fx.stats(); mt = Math.max(mt, s.tracers); mc = Math.max(mc, s.cases); ms = Math.max(ms, s.smoke); } for (let i = 0; i < 90; i++) { fx.tick(1 / 30); ms = Math.max(ms, fx.stats().smoke); } return [mt, mc, ms]; };
+  const d0 = run(0), dh = run(0.5), d1 = run(1), d2 = run(2), d9 = run(99);
+  check('fxDensity 0 shows nothing; 0.5 half; 2 fills the pools; a silly value is held to 2', d0.join() === '0,0,0' && dh[0] === 12 && dh[1] === 14 && d1[0] === 24 && d1[1] === 28 && d2[0] === 48 && d2[1] === 56 && d9.join() === d2.join() && dh[2] <= 24 && d2[2] <= 96 && d2[2] > d1[2] * 1.2, [d0, dh, d1, d2].map((a) => a.join('/')).join('  '));
+  dens = 1; fx.clear(); fx.shot('me', 0, 1.4, 0); const one = fx.heatOf('me'); for (let i = 0; i < 29; i++) fx.shot('me', 0, 1.4, 0); const hot = fx.heatOf('me'); for (let i = 0; i < 30; i++) fx.tick(1 / 60); const smoking = fx.stats().smoke;
+  check('one shot leaves the barrel cool; a 30-round burst leaves it smoking half a second after', one < 0.3 && hot > 0.3 && smoking >= 2, `heat ${one.toFixed(2)} -> ${hot.toFixed(2)}, ${smoking} wisps`);
+  fx.dispose(); check('dispose takes it out of the scene', scene.children.length === 0);
+}

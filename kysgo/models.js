@@ -1491,23 +1491,43 @@ function realMat(m, hands) {
 let armMatC = null;
 export const isBuiltArm = (o) => !!armMatC && o.material === armMatC;   // the built arms (fparms.js hides them while the real arms hold the gun)
 const armMat = () => armMatC || (armMatC = HQ ? gunSurface(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.9, envMapIntensity: 0.4 }), 'gcloth', { tile: 22, normal: 1.6, albedo: 1.0, rough: 0.1 }) : new THREE.MeshMatcapMaterial({ vertexColors: true, matcap: matcapTex('satin') }));   // woven sleeve / glove fabric
+// muzzle flashes: four shapes painted once into one small picture (a tight star, a ragged burst, a long-tongued one, a
+// fat ball), and every shot picks one, turns it, and sizes it by the gun and by chance, so no two shots flash alike
 let flashTex = null;
-function muzzleFlash(z, k = 1) {
-  if (!flashTex) {
-    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-    const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,220,120,.9)'); gr.addColorStop(0.6, 'rgba(255,140,40,.35)'); gr.addColorStop(1, 'rgba(255,100,0,0)');
-    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-    x.globalCompositeOperation = 'lighter'; x.strokeStyle = 'rgba(255,230,160,.8)'; x.lineWidth = 3; for (let a = 0; a < 6; a++) { x.beginPath(); x.moveTo(32, 32); x.lineTo(32 + Math.cos(a) * 30, 32 + Math.sin(a) * 30); x.stroke(); }
-    flashTex = new THREE.CanvasTexture(c);
+function flashAtlas() {
+  if (flashTex) return flashTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); let sd = 97; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 4; k++) {
+    const cx = 32 + (k & 1) * 64, cy = 32 + (k >> 1) * 64, R = [22, 28, 20, 30][k];
+    x.save(); x.beginPath(); x.rect(cx - 32, cy - 32, 64, 64); x.clip(); x.globalCompositeOperation = 'lighter';
+    const gr = x.createRadialGradient(cx, cy, 0, cx, cy, R); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,220,120,.9)'); gr.addColorStop(0.6, 'rgba(255,140,40,.35)'); gr.addColorStop(1, 'rgba(255,100,0,0)');
+    x.fillStyle = gr; x.fillRect(cx - 32, cy - 32, 64, 64);
+    const n = [6, 9, 4, 5][k];
+    for (let a = 0; a < n; a++) { const an = a / n * 6.283 + rnd() * 0.7, len = (k === 2 && a === 0 ? 31 : 14 + rnd() * 16), wd = 1.5 + rnd() * (k === 3 ? 5 : 3);
+      x.strokeStyle = `rgba(255,${200 + Math.round(rnd() * 40)},${120 + Math.round(rnd() * 60)},${0.5 + rnd() * 0.4})`; x.lineWidth = wd; x.lineCap = 'round'; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(an) * len, cy + Math.sin(an) * len); x.stroke(); }
+    x.restore();
   }
-  const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  return (flashTex = new THREE.CanvasTexture(c));
+}
+function muzzleFlash(z, k = 1) {
+  const tex = flashAtlas().clone(); tex.repeat.set(0.5, 0.5); tex.needsUpdate = true;   // (shares the picture; its own corner of it)
+  const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const a = new THREE.Mesh(new THREE.PlaneGeometry(0.16 * k, 0.16 * k), m); g.add(a);
   const b = new THREE.Mesh(new THREE.PlaneGeometry(0.1 * k, 0.26 * k), m); b.rotation.y = Math.PI / 2; b.position.z = -0.08 * k; g.add(b);
   const c2 = b.clone(); c2.rotation.set(0, Math.PI / 2, Math.PI / 2); g.add(c2);
-  g.position.set(0, 0.006, -z); g.visible = false;
+  g.position.set(0, 0.006, -z); g.visible = false; g.userData.tex = tex;
   return g;
 }
-
+// a shot: this flash's shape, turn and size for it. Bigger for a shotgun or a long rifle cartridge; a suppressor hides
+// most of it (a dim flicker on some shots, nothing on others)
+const FLASH_K = { pistol: 1, zeus: 0.5, smg: 0.85, rifle: 1, heavy: 1.25, sniper: 1.35 };
+export function fireFlash(flash, w, sup = false) {
+  if (!flash) return;
+  const t = flash.userData.tex, c = (Math.random() * 4) | 0; if (t) t.offset.set((c & 1) * 0.5, (c >> 1) * 0.5);
+  const s = (FLASH_K[w && w.cat] || 1) * (sup ? 0.3 : 1) * (0.7 + Math.random() * 0.6);
+  flash.rotation.z = Math.random() * 6.283; flash.scale.set(s * (0.85 + Math.random() * 0.3), s * (0.85 + Math.random() * 0.3), s * (0.6 + Math.random() * 0.9));
+  flash.visible = !(sup && Math.random() < 0.5);
+}
 // ---- knives ---------------------------------------------------------------------------------------------------------
 export function makeKnife(knifeId, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = true) {
   const k = KNIFE_BY_ID[knifeId], model = k ? k.model : 'default', g = new THREE.Group();
