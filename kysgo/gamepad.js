@@ -6,6 +6,9 @@
 //   left stick move · right stick look (curved, deadzone) · RT fire · LT aim (hold) · A jump · B crouch (hold)
 //   X reload · Y swap weapon · LB grenade · RB use / plant / defuse (hold) · L3 sprint · R3 inspect
 //   d-pad up buy · d-pad down prone · d-pad left / right lean · View/Back scoreboard (hold) · Start/Menu pause
+//   View/Back tapped: the quick menu (chat, radio, emotes, drop, spray: everything that only has a key on a keyboard)
+// Settings > Controller: inner and outer deadzone, look speed across and up/down, the response curve, how far each
+// trigger is pulled before it counts, vibration (only where the pad has an actuator).
 const B = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, L3: 10, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 const HOLD = { [B.RT]: 'fire', [B.A]: 'jump', [B.B]: 'crouch', [B.RB]: 'use', [B.L3]: 'sprint', [B.BACK]: 'score' };
 const TAP = { [B.X]: 'reload', [B.Y]: 'swap', [B.LB]: 'nade', [B.R3]: 'inspect', [B.UP]: 'buy', [B.DOWN]: 'prone', [B.LEFT]: 'leanL', [B.RIGHT]: 'leanR', [B.START]: 'menu' };
@@ -17,12 +20,72 @@ export const PAD_LAYOUTS = {
   tactical: { name: 'Tactical', hold: { ...swapIn(HOLD, B.B, B.R3), [B.R3]: 'crouch' }, tap: { ...swapIn(TAP, B.R3, B.B), [B.B]: 'inspect' }, help: 'R3 crouch (crouch-shoot without letting go of the right stick) · B inspect' },
   southpaw: { name: 'Southpaw', hold: HOLD, tap: TAP, swap: true, help: 'Left stick looks, right stick moves' },
 };
-// radial deadzone, rescaled so the stick still reaches 1 at the edge
-function stick(x, y, dead = 0.16) {
-  const m = Math.hypot(x, y); if (m < dead) return [0, 0];
-  const k = Math.min(1, (m - dead) / (1 - dead)) / m; return [x * k, y * k];
+// radial deadzone: nothing inside `dead`, full push from 1 - outer (a worn stick that no longer reaches its edge still
+// gives full speed), rescaled in between so the first movement past the deadzone starts from zero
+export function stick(x, y, dead = 0.16, outer = 0) {
+  const m = Math.hypot(x, y); if (!(m > dead)) return [0, 0];
+  const k = Math.min(1, (m - dead) / Math.max(0.05, 1 - outer - dead)) / m; return [x * k, y * k];
+}
+// look response: the push's length is raised to expo (1 = linear, more = finer aim near the centre and the same top
+// speed), its direction kept, so a diagonal turns as fast as a straight push (per axis it was a quarter slower)
+export function lookCurve(x, y, expo = 1.7) {
+  const m = Math.hypot(x, y); if (!(m > 0)) return [0, 0];
+  const k = Math.pow(Math.min(1, m), Math.max(0.5, expo)) / m; return [x * k, y * k];
+}
+// a trigger counts once pulled past th, and stays on until it falls a little under it (no flutter at the edge)
+export const trigger = (value, was, th = 0.15) => (was ? value > Math.max(0.02, th - 0.06) : value > th);
+// vibration: [milliseconds, strong (low) motor, weak (high) motor] at full strength; amount scales a hit or a blast
+export const RUMBLE = { fire: [36, 0, 0.32], hit: [140, 0.7, 0.4], blast: [320, 1, 0.8] };
+export function rumbleOf(kind, amount = 1, strength = 1) {
+  const r = RUMBLE[kind]; if (!r || !(strength > 0)) return null;
+  const a = Math.max(0.3, Math.min(1, +amount || 0)) * Math.min(1, strength);
+  return { duration: r[0], strongMagnitude: Math.min(1, r[1] * a), weakMagnitude: Math.min(1, r[2] * (kind === 'fire' ? Math.min(1, strength) : a)) };
+}
+// what each button does in a layout, in the order Settings lists them (triggers and bumpers first)
+const ACT = { fire: 'Fire', jump: 'Jump', crouch: 'Crouch (hold)', use: 'Use / plant / defuse (hold)', sprint: 'Sprint', score: 'Scoreboard (hold) · tap: quick menu (chat, radio, emotes, drop)', reload: 'Reload', swap: 'Swap weapon', nade: 'Grenade', inspect: 'Inspect', buy: 'Buy menu (story: ability)', prone: 'Prone', leanL: 'Lean left', leanR: 'Lean right', menu: 'Pause' };
+const BTN_ROWS = [[6, 'LT'], [7, 'RT'], [4, 'LB'], [5, 'RB'], [0, 'A'], [1, 'B'], [2, 'X'], [3, 'Y'], [10, 'L3 (click left stick)'], [11, 'R3 (click right stick)'], [12, 'D-pad up'], [13, 'D-pad down'], [14, 'D-pad left'], [15, 'D-pad right'], [8, 'View / Back'], [9, 'Menu / Start']];
+export function padMap(id) {
+  const L = PAD_LAYOUTS[id] || PAD_LAYOUTS.default, out = [[L.swap ? 'Right stick' : 'Left stick', 'Move'], [L.swap ? 'Left stick' : 'Right stick', 'Look']];
+  for (const [i, n] of BTN_ROWS) out.push([n, i === 6 ? 'Aim (hold)' : ACT[L.hold[i] || L.tap[i]] || '-']);
+  return out;
 }
 export const isConsole = () => /Xbox|PlayStation|Nintendo|SMART-TV|SmartTV|Tizen|Web0S|webOS|CrKey|AFT[A-Z]|Valve Steam/i.test(navigator.userAgent || '');
+
+// ---- TV layout: a safe margin and couch-distance text (consoles and TV browsers by default, anyone by setting) -------
+// safe margin: some TVs crop the picture's edges, so menus and the HUD are kept inside a margin on every side (the
+// page's body is scaled about its centre, as before, but by a margin the player can set: it was a fixed 5%). The 3D
+// picture and the full-screen overlays (scope, sights, flash, hurt) are scaled back out to cover every pixel: a cropped
+// edge of the world costs nothing, and the scope stays the size it is on a desk.
+// text: the smallest type in the menus and HUD (9-13 px, fine at a desk) gets a floor, times the player's size.
+// Nothing here uses a zoom: the menus size their scrolling boxes from the screen's height, and a zoom would push them off it.
+export function tvLayout(safe = 0) { const m = Math.max(0, Math.min(0.1, +safe || 0)), k = 1 - 2 * m; return { m, k, inv: 1 / k }; }
+// saved settings -> what applies: tvSafe is a percentage (-1: 3% on a console, else none); tvText -1 auto (large on a
+// console, the page's own sizes elsewhere), 0 off, or the size factor
+export const TV_TEXT = [1, 1.15, 1.3];
+export function tvPrefs(S, con = isConsole()) {
+  const o = S || {}, sv = typeof o.tvSafe === 'number' ? o.tvSafe : NaN, tv = typeof o.tvText === 'number' ? o.tvText : NaN;
+  return { safe: sv >= 0 && sv <= 10 ? sv / 100 : con ? 0.03 : 0, text: tv === 0 ? 0 : TV_TEXT.includes(tv) ? tv : con ? 1.15 : 0 };
+}
+const TV_CSS = `html.kc-tvsafe{background:#000}html.kc-tvsafe body{width:100vw;height:100vh;transform:scale(var(--kc-k,1));transform-origin:50% 50%;overflow:hidden}
+html.kc-tvsafe body>.kc-full,html.kc-tvsafe body>.cs-scope,html.kc-tvsafe body>.cs-ads,html.kc-tvsafe body>.cs-flash,html.kc-tvsafe body>.cs-hurt{transform:scale(var(--kc-inv,1));transform-origin:50% 50%}
+html.kc-tvsafe .cs-menu{box-shadow:0 0 0 100vmax #0b0e13}html.kc-tvsafe .cs-modal{box-shadow:0 0 0 100vmax rgba(0,0,0,.7)}html.kc-tvsafe .sc-card{box-shadow:0 0 0 100vmax #05070b}
+body.kc-tv .cs-btn{min-height:44px;padding:10px 18px;font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-tile{transform-origin:center}
+body.kc-tv .cs-small{font-size:calc(14px*var(--kc-f,1))}body.kc-tv .cs-h{font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-sec,body.kc-tv .cs-tabs button,body.kc-tv .cs-seg button{font-size:calc(14px*var(--kc-f,1))}
+body.kc-tv .cs-nav button,body.kc-tv .cs-menu .cs-nav button span{font-size:calc(13px*var(--kc-f,1))}body.kc-tv .cs-tag,body.kc-tv .cs-tile .st,body.kc-tv .cs-tile .eq{font-size:calc(12px*var(--kc-f,1))}
+body.kc-tv .cs-tile .w,body.kc-tv .cs-item .w{font-size:calc(13px*var(--kc-f,1))}body.kc-tv .cs-tile .n,body.kc-tv .cs-item .n{font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-tile .pr,body.kc-tv .cs-chip,body.kc-tv .cs-coinbox{font-size:calc(14px*var(--kc-f,1))}
+body.kc-tv .cs input,body.kc-tv .cs select{font-size:calc(16px*var(--kc-f,1));min-height:40px}
+body.kc-tv .cs-hud{font-size:calc(18px*var(--kc-f,1))}body.kc-tv .cs-hud .hint,body.kc-tv .cs-hud .loc,body.kc-tv .cs-hud .money,body.kc-tv .cs-hud .kf,body.kc-tv .cs-hud .kf .wpn,body.kc-tv .cs-hud .banner{font-size:calc(16px*var(--kc-f,1))}
+body.kc-tv .cs-buy .it,body.kc-tv .cs-buy .cat h4,body.kc-tv .cs-sb table,body.kc-tv .cs-radio,body.kc-tv .cs-chatin{font-size:calc(16px*var(--kc-f,1))}body.kc-tv .sc-talk,body.kc-tv .sc-bark,body.kc-tv .sc-skip{font-size:calc(18px*var(--kc-f,1))}body.kc-tv .kc-perf{font-size:calc(17px*var(--kc-f,1))!important}`;
+let tvCss = null;
+export function applyTv(S) {
+  try {
+    const p = tvPrefs(S), L = tvLayout(p.safe), de = document.documentElement;
+    if (!tvCss) { tvCss = document.createElement('style'); tvCss.textContent = TV_CSS; document.head.appendChild(tvCss); }
+    de.classList.toggle('kc-tvsafe', p.safe > 0); document.body.classList.toggle('kc-tv', p.text > 0);
+    de.style.setProperty('--kc-k', String(L.k)); de.style.setProperty('--kc-inv', String(L.inv)); de.style.setProperty('--kc-f', String(p.text || 1));
+    return p;
+  } catch (e) { return null; }   // no page (the checks) or a browser without custom properties: the layout stays as it loads
+}
 
 let inst = null;
 // one controller for the whole page: calling again (menu -> match -> menu) just swaps what it drives
@@ -31,22 +94,18 @@ export function gamepadControls(input, opt = {}) {
   const t = input.touch;
   if (!t.tapped) t.tapped = new Set();
   try { if ('gamepadInputEmulation' in navigator) navigator.gamepadInputEmulation = 'gamepad'; } catch (e) { /* Xbox Edge only: stop the pad driving a mouse cursor */ }
-  let prev = [], active = false, focusEl = null, navT = 0, lastUse = 0, raf = 0, aimHeld = false, refocusT = 0;
+  let prev = [], active = false, focusEl = null, navT = 0, lastUse = 0, raf = 0, aimHeld = false, fireOn = false, backAt = 0, refocusT = 0, buzzUntil = 0, buzzK = 0, fireBuzz = 0;
   const lastPos = { x: 0, y: 0 };
   let cur = null;   // the map editor's controller cursor
   const ptr = (type) => { try { cur.el.dispatchEvent(new PointerEvent(type, { clientX: cur.x, clientY: cur.y, pointerId: 7, bubbles: true, cancelable: true, buttons: type === 'pointerup' ? 0 : 1 })); } catch (e) { /* old browser */ } };
   const css = document.createElement('style');
   css.textContent = `.kc-pad-focus{outline:3px solid #f2a33a!important;outline-offset:3px;box-shadow:0 0 0 6px #f2a33a33!important;border-radius:8px}
-  body.kc-tv .cs{font-size:118%}body.kc-tv .cs-btn{min-height:44px;padding:10px 18px}body.kc-tv .cs-tile{transform-origin:center}
-  html.kc-tvsafe{background:#000}html.kc-tvsafe body{width:100vw;height:100vh;transform:scale(.9);transform-origin:50% 50%;overflow:hidden}
   .kc-osk{z-index:400}.kc-osk .kc-oskbox{background:#171c23;border:1px solid #343d4b;border-radius:12px;padding:16px;width:min(900px,92vw)}
   .kc-osk .kc-oskval{font:600 26px/1.3 system-ui,sans-serif;color:#fff;background:#0d1015;border:1px solid #343d4b;border-radius:8px;padding:10px 14px;min-height:40px;margin-bottom:12px;word-break:break-all}
   .kc-osk .kc-oskrow{display:flex;gap:8px;margin-top:8px;justify-content:center}.kc-osk button{min-width:58px;min-height:52px;font:600 20px system-ui,sans-serif;border-radius:8px;border:1px solid #343d4b;background:#202631;color:#fff}
   .kc-osk button.wide{min-width:140px}.kc-osk .kc-oskhelp{margin-top:12px;color:#9aa4b2;font:15px system-ui,sans-serif;text-align:center}`;
   document.head.appendChild(css);
-  // 10-foot UI on a console or TV: bigger type and targets, and everything kept inside the middle 90% of the screen
-  // (TV-safe area: some TVs crop the edges). The body is scaled, so every fixed menu, HUD and the game view move in.
-  if (isConsole()) { document.body.classList.add('kc-tv'); document.documentElement.classList.add('kc-tvsafe'); }
+  if (!tvCss) applyTv(opt.tv ? opt.tv() : null);   // the TV layout (above), unless the game already set it from the saved settings
   const pads = () => { try { return Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean); } catch (e) { return []; } };
   const pressed = (p, i) => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5));
 
@@ -56,15 +115,20 @@ export function gamepadControls(input, opt = {}) {
   // anything else that is clickable (a map card, a gun card, the featured case: its cursor is a pointer) is reachable too,
   // taking the outermost clickable element so one card is one stop
   const pointer = (el) => { try { return getComputedStyle(el).cursor === 'pointer'; } catch (e) { return false; } };
+  // the window on top owns the pad: the last one in the page that is actually showing (a hidden one left in the page
+  // must not swallow the focus), else the page itself
+  const scope = () => Array.from(document.querySelectorAll('.cs-modal')).filter(visible).pop() || document;
   const candidates = () => {
-    const root = Array.from(document.querySelectorAll('.cs-modal')).pop() || document, list = Array.from(root.querySelectorAll(SEL));
+    const root = scope(), list = Array.from(root.querySelectorAll(SEL));
     for (const el of root.querySelectorAll('div, li, label, img, canvas, span, td, tr, article, section')) {
       if (!pointer(el) || el.closest(SEL) || el.querySelector(SEL) || (el.parentElement && pointer(el.parentElement))) continue;
       list.push(el);
     }
     return list.filter(visible);
   };
-  const setFocus = (el) => { if (focusEl) focusEl.classList.remove('kc-pad-focus'); focusEl = el; if (el) { el.classList.add('kc-pad-focus'); try { el.focus({ preventScroll: true }); } catch (e) { /* not focusable */ } el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } };
+  // the ring is ours; the browser's own focus follows it, except onto a text box: there a console would raise its
+  // system keyboard as well as this page's (A opens ours), so whatever held the focus just lets go of it
+  const setFocus = (el) => { if (focusEl) focusEl.classList.remove('kc-pad-focus'); focusEl = el; if (el) { el.classList.add('kc-pad-focus'); try { if (isText(el)) { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); } else el.focus({ preventScroll: true }); } catch (e) { /* not focusable */ } try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* old browser */ } } };
   const move = (dx, dy) => {
     const all = candidates(); if (!all.length) return;
     if (!focusEl || !all.includes(focusEl)) return setFocus(all[0]);
@@ -114,7 +178,7 @@ export function gamepadControls(input, opt = {}) {
     paint(); setFocus(box.querySelector('button'));
   }
   const TEXT = /^(text|search|email|password|number|tel|url|)$/;
-  const isText = (el) => (el.tagName === 'INPUT' && TEXT.test(el.type || '')) || el.tagName === 'TEXTAREA';
+  function isText(el) { return (el.tagName === 'INPUT' && TEXT.test(el.type || '')) || el.tagName === 'TEXTAREA'; }
   const nudge = (el, dir) => {   // a <select> steps through its options, a slider moves one step
     if (el.tagName === 'SELECT') { const n = el.options.length; if (!n) return; el.selectedIndex = (el.selectedIndex + dir + n) % n; }
     else { const st = +el.step || 1, v = Math.max(+el.min || 0, Math.min(el.max === '' ? Infinity : +el.max, (+el.value || 0) + st * dir)); el.value = String(v); }
@@ -128,26 +192,33 @@ export function gamepadControls(input, opt = {}) {
     const p = ps[0], now = performance.now(), dt = Math.min(0.05, (now - (poll.last || now)) / 1000); poll.last = now;
     const b = p.buttons.map((_, i) => pressed(p, i)), edge = (i) => b[i] && !prev[i];
     const anyInput = b.some(Boolean) || p.axes.some((v) => Math.abs(v) > 0.3);
-    if (anyInput) { lastUse = now; if (!active) { active = true; opt.onActive && opt.onActive(); } }
+    if (anyInput) { lastUse = now; if (!active) { active = true; opt.onActive && opt.onActive(); }
+      try { if (document.hasFocus && !document.hasFocus()) window.focus(); } catch (e) { /* the page takes the pad's input back (a console can leave it on the address bar) */ } }
     const inGame = opt.playing ? opt.playing() : false;
     if (inGame) {
       if (focusEl) setFocus(null);
       t.active = true;
-      const L = PAD_LAYOUTS[opt.layout ? opt.layout() : 'default'] || PAD_LAYOUTS.default, dz = opt.dead ? opt.dead() : 0.16;
+      const L = PAD_LAYOUTS[opt.layout ? opt.layout() : 'default'] || PAD_LAYOUTS.default, dz = opt.dead ? opt.dead() : 0.16, dzo = opt.deadOut ? opt.deadOut() : 0;
       const ax = L.swap ? [2, 3, 0, 1] : [0, 1, 2, 3];
-      const [mx, my] = stick(p.axes[ax[0]] || 0, p.axes[ax[1]] || 0, dz); t.move.x = mx; t.move.y = -my;
+      const [mx, my] = stick(p.axes[ax[0]] || 0, p.axes[ax[1]] || 0, dz, dzo); t.move.x = mx; t.move.y = -my;
       // look: a response curve (fine aim near the centre, fast turns at the edge), scaled by the touch sensitivity
-      const [lx, ly] = stick(p.axes[ax[2]] || 0, p.axes[ax[3]] || 0, dz), sens = (opt.sens ? opt.sens() : 1) * 1050 * dt;
-      const curve = (v) => Math.sign(v) * Math.pow(Math.abs(v), 1.7);
-      t.look.dx += curve(lx) * sens; t.look.dy += curve(ly) * sens * 0.8 * (opt.invert && opt.invert() ? -1 : 1);
+      // and the controller's own across / up-down speeds
+      const [lx, ly] = stick(p.axes[ax[2]] || 0, p.axes[ax[3]] || 0, dz, dzo), sens = (opt.sens ? opt.sens() : 1) * 1050 * dt;
+      const [cx, cy] = lookCurve(lx, ly, opt.curve ? opt.curve() : 1.7);
+      t.look.dx += cx * sens * (opt.sensX ? opt.sensX() : 1); t.look.dy += cy * sens * 0.8 * (opt.sensY ? opt.sensY() : 1) * (opt.invert && opt.invert() ? -1 : 1);
+      // triggers are analogue: each counts from the pull its setting says (a digital one reads 0 or 1 and just works)
+      const tv = (i) => (p.buttons[i] ? (p.buttons[i].value || (p.buttons[i].pressed ? 1 : 0)) : 0);
+      fireOn = trigger(tv(B.RT), fireOn, opt.trigFire ? opt.trigFire() : 0.15); b[B.RT] = fireOn;
       for (const [i, n] of Object.entries(L.hold)) { if (b[i]) t.buttons.add(n); else if (prev[i]) t.buttons.delete(n); }
       for (const [i, n] of Object.entries(L.tap)) if (edge(+i)) t.tapped.add(n);
       // aim down sights while LT is held (the game's aim is a toggle: tap on press and on release)
-      const lt = b[B.LT] || (p.buttons[B.LT] && p.buttons[B.LT].value > 0.35);
+      const lt = trigger(tv(B.LT), aimHeld, opt.trigAim ? opt.trigAim() : 0.15);
       if (lt !== aimHeld) { aimHeld = lt; t.tapped.add('alt'); }
+      // View / Back: held it is the scoreboard (above); let go within a third of a second it opens the quick menu
+      if (edge(B.BACK)) backAt = now; else if (!b[B.BACK] && prev[B.BACK] && now - backAt < 330) t.tapped.add('quick');
       if (edge(B.START)) t.tapped.add('menu');
     } else {
-      if (active) { t.buttons.clear(); t.move.x = t.move.y = 0; aimHeld = false; }
+      if (active) { t.buttons.clear(); t.move.x = t.move.y = 0; aimHeld = false; fireOn = false; }
       navT -= dt;
       const [mx, my] = stick(p.axes[0] || 0, p.axes[1] || 0);
       let dx = (b[B.RIGHT] ? 1 : 0) - (b[B.LEFT] ? 1 : 0), dy = (b[B.DOWN] ? 1 : 0) - (b[B.UP] ? 1 : 0);
@@ -168,7 +239,7 @@ export function gamepadControls(input, opt = {}) {
       if ((dx || dy) && (dpadEdge || navT <= 0)) { if (slider && dx && !dy) nudge(focusEl, dx); else move(dx, dy); navT = dpadEdge ? 0.35 : 0.18; }   // a slider takes left / right
       if (osk) { if (edge(B.X)) osk.del(); if (edge(B.Y)) osk.space(); if (edge(B.START)) osk.done(); }
       if (edge(B.A)) {
-        if (!focusEl || !document.contains(focusEl)) move(0, 1);
+        if (!focusEl || !document.contains(focusEl) || !scope().contains(focusEl)) move(0, 1);   // (never a click on something behind the window on top)
         else if (isText(focusEl)) oskOpen(focusEl);
         else if (focusEl.hasAttribute('data-padcanvas')) { const r = focusEl.getBoundingClientRect(), dot = document.createElement('div'); dot.style.cssText = 'position:fixed;width:18px;height:18px;border:3px solid #f2a33a;border-radius:50%;z-index:500;pointer-events:none;box-shadow:0 0 0 2px #000'; document.documentElement.appendChild(dot); cur = { el: focusEl, x: r.left + r.width / 2, y: r.top + r.height / 2, dot }; }
         else if (focusEl.tagName === 'SELECT') nudge(focusEl, 1);   // A: the next choice (X: the one before)
@@ -177,7 +248,7 @@ export function gamepadControls(input, opt = {}) {
       if (!osk && edge(B.X) && focusEl && focusEl.tagName === 'SELECT') nudge(focusEl, -1);
       // the focus ring is always somewhere: after a click re-renders the page, or a menu opens, it lands on whatever is
       // now nearest to where it was (or the first thing on screen)
-      if (active && (!focusEl || !document.contains(focusEl) || !visible(focusEl))) {
+      if (active && (!focusEl || !document.contains(focusEl) || !visible(focusEl) || !scope().contains(focusEl))) {
         refocusT -= dt;
         if (refocusT <= 0) { refocusT = 0.25; const all = candidates(); if (all.length) { let best = all[0], bd = Infinity; for (const el of all) { const r = el.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - lastPos.x, r.top + r.height / 2 - lastPos.y); if (d < bd) { bd = d; best = el; } } setFocus(best); } }
       }
@@ -193,11 +264,29 @@ export function gamepadControls(input, opt = {}) {
     prev = b;
   }
   addEventListener('gamepadconnected', () => { if (!raf) poll(); opt.onConnect && opt.onConnect(); });
+  addEventListener('gamepaddisconnected', () => { if (active && !pads().length && opt.onDisconnect) opt.onDisconnect(); });   // the pad's batteries died mid-round: the game pauses
+  // a console browser that turns the pad into key presses as well (older Xbox Edge without gamepadInputEmulation)
+  // would click the focused button a second time: while the pad drives this page, those keys do nothing here
+  addEventListener('keydown', (e) => { if (active && ((e.keyCode >= 195 && e.keyCode <= 218) || /^Gamepad/.test(e.code || e.key || ''))) { e.preventDefault(); e.stopPropagation(); } }, true);
   if (pads().length) poll();
   inst = {
     get active() { return active && performance.now() - lastUse < 60000; },
     setOpt(o) { opt = o || {}; },
     get osk() { return !!osk; },
+    nav: { set: (el) => setFocus(el), move: (dx, dy) => move(dx, dy), get at() { return focusEl; } },   // the focus ring, for a page that wants to place it (and for the checks)
+    // vibration, only where the pad in use has an actuator that can play an effect (Xbox pads in Edge and Chrome do;
+    // others silently don't). kind: fire | hit | blast; amount 0-1 scales a hit or blast; strength is the player's setting.
+    // A weaker effect never cuts off a stronger one still playing; automatic fire is limited to one tick per 70 ms.
+    rumble(kind, amount = 1, strength = 1) {
+      const now = performance.now(); if (!active || now - lastUse > 60000) return false;
+      const fx = rumbleOf(kind, amount, strength); if (!fx) return false;
+      const k = fx.strongMagnitude + fx.weakMagnitude * 0.5; if (now < buzzUntil && k < buzzK) return false;
+      if (kind === 'fire') { if (now - fireBuzz < 70) return false; fireBuzz = now; }
+      const a = (pads()[0] || {}).vibrationActuator; if (!a || typeof a.playEffect !== 'function') return false;
+      try { const pr = a.playEffect('dual-rumble', { startDelay: 0, ...fx }); if (pr && pr.catch) pr.catch(() => {}); } catch (e) { return false; }
+      buzzUntil = now + fx.duration; buzzK = k; return true;
+    },
+    get canRumble() { const a = (pads()[0] || {}).vibrationActuator; return !!(a && typeof a.playEffect === 'function'); },
   };
   return inst;
 }

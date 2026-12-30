@@ -3,18 +3,18 @@
 // rounds and the bomb, then sends 20 snapshots a second. Rendering is one merged mesh per material plus simple
 // box-built players, so it holds 60 fps on weak integrated graphics.
 import * as THREE from '../sdk/three.module.min.js';
-import { WEAPONS, W_BY_ID, G_BY_ID, MODES, PHYS, BOMB, U, slotOf, itemName, forTeam, RANKS, rankOf, RANKED_BOTS, PLACEMENTS, BOT_LEVELS, myRegion } from './data.js';
+import { WEAPONS, W_BY_ID, G_BY_ID, MODES, PHYS, BOMB, U, slotOf, itemName, forTeam, RANKS, rankOf, RANKED_BOTS, PLACEMENTS, BOT_LEVELS, myRegion, RADIO } from './data.js';
 import { buildWorld, LIGHT, pruneTx } from './world.js';
 import { WEATHER, applyWeather, Precip, EnvFx } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
 import { KIT_BY_ID, playKit } from './musickits.js';
-import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash } from './graphics.js';
+import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate, FrameStats } from './graphics.js';
 import { PVSCuller, decodePVS, mapHash } from './pvs.js';
 import { PVS_DATA } from './pvs_data.js';
 import { BAKE } from './bake_data.js';
 import { MAPS } from './maps.js';
 import { mobileControls } from './mobile.js';
-import { gamepadControls } from './gamepad.js';
+import { gamepadControls, applyTv } from './gamepad.js';
 import { registerCustom, registerLocal } from './mapedit.js';
 import { Match, moveStep, traceShot, eyeHeight, eyePos, leanOff, LEAN, spreadOf, recoilAt, nadeStep, speedOf, aimDir, blastSeen, blastPush } from './sim.js';
 import { Bots, botNames } from './bots.js';
@@ -62,7 +62,11 @@ function dressScene(sc, B, shadows, clouds = true, skySize = 2048) {
   return { sun, sky, dir: d };
 }
 const TOUCH_DEG = 0.15;   // phone look speed at sensitivity 1 (degrees per pixel of finger travel)
-const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
+const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, padDeadOut: 0.02, padSensX: 1, padSensY: 1, padCurve: 1.7, padTrigFire: 0.15, padTrigAim: 0.15, padVibe: 1, tvSafe: -1, tvText: -1, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
+// what the page has downloaded so far (the performance box shows it): added up as files arrive, where the browser
+// reports resource sizes. A file from another site without timing permission counts as a file of 0 bytes.
+const assetStat = { bytes: 0, files: 0 };
+try { if (typeof PerformanceObserver !== 'undefined') new PerformanceObserver((l) => { for (const e of l.getEntries()) { assetStat.files++; assetStat.bytes += e.encodedBodySize || e.transferSize || 0; } }).observe({ type: 'resource', buffered: true }); } catch (e) { /* not supported: the box says so */ assetStat.files = -1; }
 const loadSet = () => { try { return Object.assign({}, DEF_SET, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) { return { ...DEF_SET }; } };
 const saveSet = (s) => { try { localStorage.setItem(SET_KEY, JSON.stringify(s)); } catch (e) { /* private mode */ } };
 // which sound a shot makes: a joke skin's own sound, else the gun's (knives: hit or miss)
@@ -118,7 +122,10 @@ function makeAudio(getVol) {
     if (ctx.state !== 'running' && ctx.state !== 'closed') { try { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed yet */ } }   // 'suspended', and iOS's 'interrupted' after a call or an app switch
     master.gain.value = getVol(); voOut.gain.value = getVol(); loadSamples(); return ctx; };
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, ensure, { passive: true });   // a touch only counts as 'the player allowed sound' on release, so those events unlock too
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ensure(); });   // back from another app
+  // hidden (another tab, the console's home screen): the sound engine stops with the picture, unless an online match
+  // is on (a host's match runs on in the background and its players may be talking). Back in view it starts again.
+  let bgKeep = false;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ensure(); else if (document.hidden && !bgKeep && ctx && ctx.state === 'running' && ctx.suspend) { try { const r = ctx.suspend(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* closed */ } } });   // back from another app
   let noiseBuf = null;
   const noise = () => { if (!noiseBuf) { noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = ctx.createBufferSource(); s.buffer = noiseBuf; return s; };
   let far = 0;  // 0 near .. 1 far (set by at())
@@ -263,6 +270,7 @@ function makeAudio(getVol) {
     speechSynthesis.speak(u);
   } catch (e) { /* no voices */ } };
   return {
+    background: (keep) => { bgKeep = !!keep; },
     wake: () => ensure(),   // the first controller press starts the sound (browsers only allow audio after an input)
     play(name, vol = 1, pan = 0, extra) { if (!ensure()) return; far = 0; try { const pp = Math.max(-1, Math.min(1, pan)); if (GUN_SND[name]) { if (!shotSample(name, vol, pp)) gun(GUN_SND[name], vol, pp); } else if (!foley(name, vol, pp, extra)) { const fb = SND[name] ? name : FOLEY_FB[name] || (name === 'case' ? 'shell' : null); if (fb && SND[fb]) SND[fb](vol, pp, extra); } } catch (e) { /* audio busy */ } },
     setTier(t) { sTier = t === 'lo' ? 'lo' : 'hi'; if (ctx) loadSamples(); },
@@ -317,6 +325,7 @@ export default function start({ cfg, E, N, smoke }) {
     addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__installPrompt = e; });
   }
   let S = loadSet();
+  applyTv(S);   // TV-safe margin and couch-distance text (consoles by default) from the first screen, not from the first match
   const profile = new Profile(cfg);
   if (profile.signedIn) profile.sync();
   const audio = makeAudio(() => S.vol);
@@ -356,7 +365,7 @@ export default function start({ cfg, E, N, smoke }) {
   const cmapOf = (id) => (MAPS[id] && MAPS[id].custom ? MAPS[id].def : undefined);
   try { registerLocal(); } catch (e) { /* no saved maps */ }
   let menu = null;
-  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); const fx = window.__cs && window.__cs.cfx; if (fx) fx.setGore(S.gore ?? 2); }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
+  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); applyTv(s); const fx = window.__cs && window.__cs.cfx; if (fx) fx.setGore(S.gore ?? 2); }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
   if (smoke) { let m = 'dust', md = '5v5'; try { const u = new URLSearchParams(location.search), q = u.get('map'), qm = u.get('mode'); if (MAPS[q]) m = q; if (MODES[qm] && !MODES[qm].hidden) md = qm; var wq = u.get('weather'), sm = u.get('story'), so = +u.get('obj') || 0; } catch (e) { /* no page */ }
     // ?smoke&story=<mission>: a story mission straight away (the scripted chapter checks use it)
     if (sm != null && sm !== '') runMatch({ story: { mission: +sm, obj: so, diff: 'normal', host: 'ricky' }, mode: md, map: m, bot: 'normal', host: true, solo: true, smoke: true });
@@ -366,10 +375,10 @@ export default function start({ cfg, E, N, smoke }) {
   // ====================================================================================================================
   function runMatch(opt) {
     const solo = !!opt.solo, isHost = !!opt.host;
-    const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || localStorage.getItem('bd:name') || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
+    const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || (() => { try { return localStorage.getItem('bd:name'); } catch (e) { return null; } })() || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
     let session = null, lobby = null, myId = 'me';
     if (!solo) {
-      session = N.session(cfg.id, { code: opt.code, host: isHost, name: myName });
+      session = N.session(cfg.id, { code: opt.code, host: isHost, name: myName }); audio.background(true);   // online: the sound engine stays up while the tab is hidden
       myId = session.id;
       history.replaceState(null, '', '#' + session.code);
       session.onVoice((stream, peer) => { const a = new Audio(); a.autoplay = true; a.srcObject = stream; voiceEls.set(peer, a); a.play().catch(() => {}); setTimeout(() => voiceMute(), 0); });
@@ -407,7 +416,7 @@ export default function start({ cfg, E, N, smoke }) {
     // graphics: one GraphicsSettingsManager decides every switch (graphics.js). A fixed tier, or Auto (setting 0): start
     // from what this device managed before (or a guess from its cores/memory), then step down whenever it can't hold
     // ~40 fps even at reduced resolution. Remembered per device.
-    const gfx = new GraphicsSettingsManager(S.quality), AUTO = gfx.auto;
+    const gfx = new GraphicsSettingsManager(S.quality, { overrides: S }), AUTO = gfx.auto;
     let Q = gfx.q, P = gfx.p;
     setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
     if (P.hqModels) loadArms('hi');   // the real first-person arms (Medium and up; Performance keeps the built ones)
@@ -421,7 +430,7 @@ export default function start({ cfg, E, N, smoke }) {
     const offs = [], on = (t, type, fn, o) => { t.addEventListener(type, fn, o); offs.push(() => t.removeEventListener(type, fn, o)); };
     gfx.probe(renderer);
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
-    renderer.domElement.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+    renderer.domElement.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; renderer.domElement.className = 'kc-full';   // on a TV the picture covers the whole screen, the HUD stays inside the safe margin
     document.body.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(74, 1, 0.05, 400); cam.rotation.order = 'YXZ'; scene.add(cam);
@@ -647,7 +656,7 @@ export default function start({ cfg, E, N, smoke }) {
     // tier switches that live outside the map: post defines and target, models, the dynamic player shadows
     let dsh = null;
     const applyTier = () => {
-      Q = gfx.q; P = gfx.p; audio.setTier(gfx.tier === 'low' || gfx.tier === 'potato' ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
+      Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
       if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); }   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
       applyTier.done = true;
       if (P.chars) loadChars(P.hqModels ? true : undefined);   // a step down from Ultra swaps the 2K soldiers for the 1K ones
@@ -661,13 +670,22 @@ export default function start({ cfg, E, N, smoke }) {
     addEventListener('resize', resize); resize();
     renderer.autoClear = false;
     let scale = gfx.pixelBand(devicePixelRatio || 1).start;
-    const mkGov = () => { const b = gfx.pixelBand(devicePixelRatio || 1); return E.qualityGovernor((s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); }, { start: b.start, max: b.max, min: b.min, targetMs: b.targetMs }); };
+    const mkGov = (from) => { const b = gfx.pixelBand(devicePixelRatio || 1); return E.qualityGovernor((s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); }, { start: from != null ? Math.max(b.min, Math.min(b.max, from)) : b.start, max: b.max, min: b.min, targetMs: b.targetMs }); };   // from: carry on at this scale (a console step that is not a new profile)
     let govMin = gfx.pixelBand(devicePixelRatio || 1).min;
-    let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0;
+    let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0, secT = 0, secN = 0, secLate = 0, playT = 0, capAcc = 0;
     on(window, 'pagehide', () => gfx.bootMark(false)); on(document, 'visibilitychange', () => { if (document.hidden) gfx.bootMark(false); });   // left normally: not a crash
+    // the console's Auto (graphics.js autoTick), once a second: an extra it added goes, pixels drop, or a profile down,
+    // within seconds of missed frames; an extra comes on only after 20 clean seconds at the top of the band
+    const autoAct = (act) => {
+      if (act === 'step') { applyTier(); buildMap(mapId); vmKey = ''; setViewModel(); toast('Graphics: ' + gfx.name + ' to keep it smooth'); }
+      else if (act === 'boost' || act === 'unboost') { P = gfx.p; post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0; }
+      govMin = gfx.pixelBand(devicePixelRatio || 1).min; gov = mkGov(act === 'step' ? null : gfx.wantScale ?? scale);
+    };
     // Auto: still under ~40 fps at the lowest resolution step -> one preset down (the map is rebuilt lighter)
     const autoCheck = (dt) => {
       if (!AUTO || !W || uiOpen || dt > 0.5) return;
+      if (gfx.xbox) { secT += dt; secN++; playT += dt; if (dt * 1000 > (P.targetMs || 16.7) * 1.4) secLate++;   // late: the frame missed its slot (1.4 x the profile's frame time: 23 ms at 60 fps)
+        if (secT >= 1) { const act = gfx.autoTick({ avg: secT / secN, late: secLate / secN, scale, band: gfx.pixelBand(devicePixelRatio || 1), dpr: devicePixelRatio || 1, t: playT }); secT = 0; secN = 0; secLate = 0; if (act) { autoAct(act); perfSum = 0; perfN = 0; return; } } }
       perfSum += dt; perfN++; if (perfSum < 4) return;
       const avg = perfSum / perfN; perfSum = 0; perfN = 0;
       if (bootT >= 0 && (bootT += 4) > 20) { bootT = -1; gfx.bootMark(false, true); }   // 20 s of play survived: the phone holds this tier
@@ -677,14 +695,29 @@ export default function start({ cfg, E, N, smoke }) {
         toast('Graphics: ' + gfx.name + ' to keep it smooth');
       } else if (gfx.headroom(avg, scale, gfx.pixelBand(devicePixelRatio || 1))) gfx.rememberHeadroom();   // headroom: next match one step up
     };
-    // Show FPS (settings): frames per second, the frame time, the render scale the governor picked, draw calls and
-    // triangles per frame, and the tier, for tuning on a real machine. Counted over every pass of the frame.
+    // Show FPS (settings). On: frames per second, frame time, the render scale the governor picked, draw calls,
+    // triangles and the profile. Detail: the performance dashboard, which adds the slowest 1% of frames, late frames,
+    // the picture's size, what the renderer holds in GPU memory (counts) with megabytes estimated from sizes, the JS
+    // heap where the browser reports one, how long the map took to build, and what the page has downloaded. Per frame
+    // it only adds numbers; the text is rebuilt once a second and the memory estimate every ten.
     const fpsM = S.fps ? (() => {
-      const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:6px;top:6px;font:12px/1.35 monospace;color:#bff;background:rgba(0,0,0,.45);padding:3px 6px;border-radius:4px;z-index:60;pointer-events:none;white-space:pre';
+      const box = document.createElement('div'); box.className = 'kc-perf'; box.style.cssText = 'position:fixed;left:6px;top:6px;font:12px/1.35 monospace;color:#bff;background:rgba(0,0,0,.45);padding:3px 6px;border-radius:4px;z-index:60;pointer-events:none;white-space:pre';
       document.body.appendChild(box); offs.push(() => box.remove()); renderer.info.autoReset = false;
-      let n = 0, t = 0, worst = 0, calls = 0, tris = 0;
-      return (dt) => { n++; t += dt; worst = Math.max(worst, dt); calls += renderer.info.render.calls; tris += renderer.info.render.triangles; renderer.info.reset();
-        if (t >= 1) { box.textContent = `${n} fps  ${(t / n * 1000).toFixed(1)} ms (worst ${(worst * 1000).toFixed(0)})\n${gfx.name}  scale ${scale.toFixed(2)}\n${Math.round(calls / n)} draws  ${Math.round(tris / n / 1000)}k tris`; n = 0; t = 0; worst = 0; calls = 0; tris = 0; } };
+      const fs = new FrameStats(600), detail = S.fps >= 2; let n = 0, t = 0, acc = 0, worst = 0, calls = 0, tris = 0, memAge = 99;
+      return (dt, drawn = true) => { t += dt; acc += dt; if (!drawn) return;   // a capped frame that drew nothing is part of the next drawn frame's time
+        n++; fs.push(acc * 1000); worst = Math.max(worst, acc); acc = 0; calls += renderer.info.render.calls; tris += renderer.info.render.triangles; renderer.info.reset();
+        if (t < 1) return;
+        let s = `${n} fps  ${(t / n * 1000).toFixed(1)} ms (worst ${(worst * 1000).toFixed(0)})\n${gfx.name}  scale ${scale.toFixed(2)}\n${Math.round(calls / n)} draws  ${Math.round(tris / n / 1000)}k tris`;
+        if (detail) {
+          const r = fs.read((P.targetMs || 16.7) * 1.4), v = renderer.getDrawingBufferSize(_dbs), im = renderer.info.memory, b = P.budget;
+          s += `\n1% worst ${r.low1.toFixed(1)} ms  late ${(r.late * 100).toFixed(1)}%  ${v.x | 0}x${v.y | 0}${P.fpsCap ? '  cap ' + P.fpsCap : ''}`;
+          s += `\nGPU: ${im.textures} textures  ${im.geometries} meshes  ${renderer.info.programs ? renderer.info.programs.length : 0} shaders`;
+          if ((memAge += t) >= 10) { memAge = 0; try { lastMem = memEstimate(scene, vmScene); } catch (e) { lastMem = null; } }
+          if (lastMem) s += `\nabout ${lastMem.texMB.toFixed(0)} MB textures${b ? ' of ' + b.texMB : ''}  ${lastMem.geoMB.toFixed(0)} MB meshes${lastMem.dup ? '  ' + lastMem.dup + ' loaded twice' : ''}`;
+          const pm = typeof performance !== 'undefined' && performance.memory; if (pm && pm.usedJSHeapSize) s += `\nJS heap ${(pm.usedJSHeapSize / 1048576).toFixed(0)} MB`;
+          s += `\nmap built in ${(loadMs / 1000).toFixed(2)} s  ` + (assetStat.files >= 0 ? `loaded ${(assetStat.bytes / 1048576).toFixed(1)} MB in ${assetStat.files} files` : 'download sizes not reported here');
+        }
+        box.textContent = s; n = 0; t = 0; worst = 0; calls = 0; tris = 0; };
     })() : () => {};
     const hud = new Hud(S);
 
@@ -905,8 +938,13 @@ export default function start({ cfg, E, N, smoke }) {
     }
     // a player model leaving the scene: its name tag picture and bone texture leave the GPU with it
     function dropRig(r) { scene.remove(r.g); if (r.blob) scene.remove(r.blob); if (r.tag) { r.tag.material.map.dispose(); r.tag.material.dispose(); r.tag = null; } r.g.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); }
+    // shaders for something new in the scene are built when it is made (a joining player, a rebuilt soldier), with the
+    // scene's own lights and reflections, instead of on the first frame that shows it
+    const warm = (obj) => { try { renderer.compile(obj, cam, scene); } catch (e) { /* built on first draw instead */ } };
+    let loadMs = 0, memT = -1, lastMem = null;
     function buildMap(id) {
-      gfx.bootMark(true); bootT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
+      const tLoad = performance.now();
+      gfx.bootMark(true); bootT = 0; playT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
       if (W) { scene.remove(W.group); if (W.dispose) W.dispose(); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }   // the placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
       mapId = id; const wx = weather && WEATHER[weather] && weather !== 'day' ? weather : null;
       W = buildWorld(E, wx ? { ...MAPS[id], build: () => applyWeather(MAPS[id].build(), wx) } : MAPS[id], scene, Q, { ...gfx.worldOpts(), dynShadows: dsh ? P.shadows.cascades.length : 0, prebaked: BAKE[id] });
@@ -914,7 +952,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (precip) { precip.dispose(); precip = null; }
       audio.occlude((x, y, z, L) => W.los({ x: L.x, y: L.y, z: L.z }, { x, y: y + 1.0, z }));
       audio.indoor(() => { const c = cam.position, r = W.roofAt ? W.roofAt(c.x, c.z) : -99; return r > c.y ? 1 : 0; });   // under a roof: shots ring in the room
-      if (W.B.precip && gfx.tier !== 'potato') precip = new Precip(scene, W.B.precip, gfx.tier === 'low' ? 1200 : 2600);
+      if (W.B.precip && P.precip) precip = new Precip(scene, W.B.precip, P.precip);
       const B = W.B;
       if (sky) { scene.remove(sky); if (sky.userData.dispose) sky.userData.dispose(); sky = null; }
       if (!P.env && envRT) { envRT.dispose(); envRT = null; envHdrOf = null; scene.environment = null; vmScene.environment = null; }   // a tier without reflections gives the old sky map back
@@ -932,14 +970,20 @@ export default function start({ cfg, E, N, smoke }) {
       W.spinners = []; W.breakables = []; for (const p of B.props) { const m = makeProp({ ...p, y: W.H(Math.floor(p.x), Math.floor(p.z)), fit: roomAbove(W, p) }); W.group.add(m); if (culler) culler.add(m, p.x, p.z); if (m.userData.spin) W.spinners.push(m.userData.spin); if (m.userData.breakable) W.breakables.push(m); }
       if (W.placements && W.placements.length) { W.models = placeModels(W.placements, { hq: P.hqModels && P.props.hq && !gfx.mobile, far: P.props.near, max: P.props.max }); W.group.add(W.models); }   // real crates, barrels, windows, shutters and litter (glb.js), instanced
       if (!parts) parts = new Particles(scene, (x, z, y) => (W ? W.groundAt(x, z, (y ?? 60) - 0.3, 0.05) : 0));   // the floor under the particle itself (it used to be the highest thing within 40 cm: dust from a wall hit jumped onto the wall's top)
-      if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !['potato', 'low'].includes(gfx.tier), ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
+      if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !P.lite, ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
       hud.radarBase(W);
       if (SC) SC.setWorld(W);
       // shaders for the new map built now (behind the loading card), not on the first frames of play: phones hitched there
       try { renderer.compile(scene, cam); } catch (e) { /* warmed on first draw instead */ }
+      // the composite and bloom passes too (their first use was the first frame of play)
+      try { if (postOn()) { postTarget(); renderer.compile(post.scene, post.cam); if (post.bt) renderer.compile(post.bscene, post.cam); } } catch (e) { /* on first draw instead */ }
+      loadMs = performance.now() - tLoad; memT = 12;   // memory is added up once the map's pictures and models have had time to arrive
     }
+    // texture and mesh memory against the profile's budget (an estimate from sizes: graphics.js memEstimate). Over it,
+    // Auto on the console builds the next map with smaller textures; nothing is rebuilt mid-round.
+    const memCheck = () => { try { lastMem = memEstimate(scene, vmScene); if (gfx.overBudget(lastMem) && gfx.trimTextures()) toast('Graphics: smaller textures from the next map on (memory)'); } catch (e) { lastMem = null; } };
 
     // ---- remote players (rigs) ----
     const rigs = new Map();
@@ -1050,7 +1094,7 @@ export default function start({ cfg, E, N, smoke }) {
       const r = useS ? makeSoldier(look, team, P.hqModels) : makePlayer(look, team);
       if (rs !== 1) r.g.scale.setScalar(rs);
       markCaster(r.g);   // drawn into the dynamic player-shadow map (Medium and up)
-      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.key = key; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r);
+      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.key = key; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r); warm(r.g);
       if (id !== myId) {  // teammates' names float over their heads
         const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d');
         g.font = 'bold 28px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = team === 'CT' ? '#9cc4ff' : '#ffd27a';
@@ -1215,7 +1259,7 @@ export default function start({ cfg, E, N, smoke }) {
     // o: the ejection port; (rx, rz): out to the gun's right; (ax, az): forward. Brass flies right, up and a little back
     function ejectCasing(o, rx, rz, ax, az, cal) {
       if (!cal || cal.noEject) return;
-      let c = casings.length >= (gfx.tier === 'ultra' ? 40 : P.hqModels ? 24 : 10) ? casings.shift() : null;   // cases on the ground at once (each one a draw): Ultra 40, Medium/High 24, Performance 10; 8 s each
+      let c = casings.length >= P.casings ? casings.shift() : null;   // cases on the ground at once (each one a draw): Ultra 40, Medium/High 24, Xbox 16, Performance 10; 8 s each
       if (!c) c = { m: new THREE.Mesh(caseGeo(cal), caseMat(cal.metal)) };
       c.m.geometry = caseGeo(cal); c.m.material = caseMat(cal.metal); c.cal = cal;
       const shell = cal.metal === 'shell', sp = shell ? 0.7 : 1;
@@ -1297,7 +1341,7 @@ export default function start({ cfg, E, N, smoke }) {
     function syncDrops() {
       const keep = new Set();
       for (const d of st.drops) { keep.add(d.id); if (dropObjs.has(d.id)) continue; const sk = d.skin, si = sk ? itemInfo(sk) : null; const m = makeGun(d.wid, sk && si ? skinTexture(sk, si) : null, undefined, undefined, false); const yaw = Math.random() * 6.28; m.rotation.set(0, yaw, Math.PI / 2); m.position.set(d.x, d.y + 0.04, d.z); fx.add(m); dropObjs.set(d.id, m);
-        if (dropsSeen && flyDrops.length < ({ ultra: 12, high: 8, medium: 6 }[gfx.tier] || 3) && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) < 60) {
+        if (dropsSeen && flyDrops.length < P.drops && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) < 60) {
           const a = Math.random() * 6.28, T = 0.55 + Math.random() * 0.2; let sx = d.x + Math.cos(a) * 0.5, sz = d.z + Math.sin(a) * 0.5, sy = d.y + 1.15;
           m.position.set(sx, sy, sz); m.rotation.set(Math.random() * 3, yaw, Math.random() * 3);
           for (const r of rigs.values()) { const gm = r.tpGun && r.tpGun.children[0]; if (r.dieT != null && r.dieT < 1.5 && gm && Math.hypot(r.x - d.x, r.z - d.z) < 3) {   // a body's gun falls out of its hand, from where the hand held it
@@ -1390,12 +1434,18 @@ export default function start({ cfg, E, N, smoke }) {
     };
     if (mob) addEventListener('devicemotion', onMotion);
     if (mob && story) document.querySelectorAll('.kc-t b').forEach((b) => { if (b.textContent === 'BUY') b.textContent = 'SKILL'; });   // nothing to buy in a mission: that button is the ability
-    // controllers (consoles, TVs, PCs with a pad): drive the match while playing, the menus otherwise
-    const pad = gamepadControls(E.input, { onActive: () => audio.wake(), playing: () => started && !uiOpen && !ended && !hud.chatIn && !campHold && !loadMenu,
+    // controllers (consoles, TVs, PCs with a pad): drive the match while playing, the menus otherwise. Every controller
+    // number comes out of storage, so each is read through its range.
+    const padNum = (k, d, lo, hi) => { const v = +S[k]; return Number.isFinite(v) && S[k] !== null && S[k] !== '' ? Math.max(lo, Math.min(hi, v)) : d; };
+    // vibration (Settings: off / light / full), only for whoever is playing on the pad right now
+    function padBuzz(kind, amount) { try { const k = padNum('padVibe', 1, 0, 1); if (k > 0) pad.rumble(kind, amount, k); } catch (e) { /* before the controller exists */ } }
+    const pad = gamepadControls(E.input, { tv: () => S, onActive: () => audio.wake(), playing: () => started && !uiOpen && !ended && !hud.chatIn && !campHold && !loadMenu,
       // a full push of the stick turns 220 degrees a second at sensitivity 1, whatever the mouse sensitivity is (it was tied
       // to the mouse setting and came to about 37 degrees a second at the defaults: five seconds to turn round)
       sens: () => (S.touchSens || 1) * 220 / 1050 / Math.max(0.002, S.sens * 0.022),
-      layout: () => S.padLayout || 'default', invert: () => !!S.padInvert, dead: () => S.padDead || 0.16 });
+      layout: () => S.padLayout || 'default', invert: () => !!S.padInvert, dead: () => padNum('padDead', 0.16, 0.02, 0.5), deadOut: () => padNum('padDeadOut', 0.02, 0, 0.3),
+      sensX: () => padNum('padSensX', 1, 0.2, 4), sensY: () => padNum('padSensY', 1, 0.2, 4), curve: () => padNum('padCurve', 1.7, 1, 3), trigFire: () => padNum('padTrigFire', 0.15, 0.03, 0.95), trigAim: () => padNum('padTrigAim', 0.15, 0.03, 0.95),
+      onDisconnect: () => { if (started && !uiOpen && !ended && !smoke) openPause(); } });
     if (mob) { hud.el.classList.add('touch'); mob.setSens(S.touchSens || 1); }
     let mobShown = true;
     const kd = (c) => keys.has(c), kp = (c) => pressed.has(c);
@@ -1551,7 +1601,7 @@ export default function start({ cfg, E, N, smoke }) {
     function onHurt(m) {
       me.hp = m.hp; me.armor = m.armor; audio.play('hurt'); if ((S.gore ?? 2) >= 0) hud.bloodScreen(m.dmg, S.gore ?? 2); if (mob) mob.buzz(Math.min(60, 12 + (m.dmg | 0))); if (m.by) dmgFrom.set(m.by, (dmgFrom.get(m.by) || 0) + (m.dmg | 0));
       const ang = m.from ? angDiff(me.yaw, Math.atan2(-(m.from[0] - me.x), -(m.from[1] - me.z))) : null;
-      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130));
+      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130)); padBuzz('hit', (m.dmg | 0) / 60);
       // a round checks your stride: the harder the hit the more, a leg hit most (the view used to nod the same 2 degrees for a pistol or a sniper round, and you ran on untouched)
       if (!/^(molotov|incendiary|lava|fall)$/.test(String(m.w || '')) && m.dmg > 0) { const slow = Math.min(0.55, (m.dmg | 0) / 90 * (m.group === 'legs' ? 1.5 : 1)); me.vx *= 1 - slow; me.vz *= 1 - slow; }
       if (m.hp <= 0) me.alive = false;
@@ -1790,7 +1840,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (type === 'explode') {   // the bomb: a fireball you can see, and flash and shake that fall off with distance (everyone on the map used to get both)
         audio.at('explode', data.x, data.y, data.z, cam, 200);
         const d = Math.hypot(data.x - me.x, data.z - me.z), R = data.r || 12;
-        me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5)));
+        me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5))); if (d < R * 5) padBuzz('blast', 1 - d / (R * 5));
         for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, R, 14);
         for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < R * 1.6) soldierShove(rg2, bx || 0.01, bz, 2.4 * (1 - bd / (R * 1.6))); }
         if (me.alive && d < R * 1.6) blastPush(me, data, d, R * 1.6, W.los({ x: data.x, y: data.y + 0.5, z: data.z }, { x: me.x, y: me.y + 1, z: me.z }) ? 1.4 : 0.5);
@@ -1805,7 +1855,7 @@ export default function start({ cfg, E, N, smoke }) {
         const f = flying.get([...flying.keys()].find((k) => flying.get(k).n.owner === data.owner && flying.get(k).n.type === data.type)); if (f) { fx.remove(f.m); flying.delete(f.n.id); }
         audio.at(data.type === 'he' ? 'he' : data.type === 'flash' ? 'flash' : data.type === 'smoke' ? 'smoke' : data.type === 'decoy' ? 'bounce' : 'fire', data.x, data.y, data.z, cam, 120);
         if (data.type === 'he') { puff(data.x, data.y + 0.3, data.z, '#ffaa33'); if (cfx) cfx.he(data.x, data.y, data.z);
-          { const G = G_BY_ID.he, dm = Math.hypot(me.x - data.x, me.y + 1 - data.y, me.z - data.z); camShake = Math.max(camShake, 0.9 * Math.max(0, 1 - dm / 22) ** 2);   // the ground shakes less the further off it went (it was the same everywhere)
+          { const G = G_BY_ID.he, dm = Math.hypot(me.x - data.x, me.y + 1 - data.y, me.z - data.z); camShake = Math.max(camShake, 0.9 * Math.max(0, 1 - dm / 22) ** 2); if (dm < 22) padBuzz('blast', 1 - dm / 22);   // the ground shakes less the further off it went (it was the same everywhere)
             if (me.alive) { const seen = blastSeen(W, data, me); if (seen.dist < G.radius && seen.k > 0) { blastPush(me, data, seen.dist, G.radius, seen.k); me.punch += 0.1 * (1 - seen.dist / G.radius) * seen.k; } } }
           for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < 8 && Math.abs(q.y - data.y) < 4) soldierShove(rg2, bx || 0.01, bz, 1.9 * (1 - bd / 8)); }   // the blast wave: everyone standing within 8 m is rocked away from it
           // the blast moves what lies loose: bodies already down (their ragdoll wakes) and spent cases on the floor
@@ -1943,8 +1993,39 @@ export default function start({ cfg, E, N, smoke }) {
         buy: (it) => { toHost('buy', it); audio.play('buy'); }, close: closeBuy }));
     }
     function closeBuy() { hud.buyMenu(false); uiOpen = null; if (!smoke) lock(); }
+    // ---- the controller's quick menu (View / Back, tapped): what otherwise only has a key on a keyboard ----
+    // Chat (typed with the on-screen keyboard), the radio lines, emotes, drop, spray and fire mode, as plain buttons the
+    // focus ring walks. It is built with textContent only; a chat line goes to the host like one typed with Y.
+    let quickEl = null;
+    function openQuick() {
+      if (uiOpen || ended || quickEl) return; uiOpen = 'quick';
+      const wrap = document.createElement('div'), card = document.createElement('div'); wrap.className = 'cs cs-modal'; card.className = 'cs-card'; card.style.cssText = 'width:min(760px,92vw);max-height:86vh;overflow:auto';
+      wrap.appendChild(card); document.body.appendChild(wrap); offs.push(() => wrap.remove());
+      const close = (keep) => { wrap.remove(); quickEl = null; if (uiOpen === 'quick') { uiOpen = null; if (keep !== true) lock(); } };   // keep: another menu takes over, the pointer stays free
+      quickEl = { close };
+      const head = (t) => { const h = document.createElement('div'); h.className = 'cs-h'; h.textContent = t; card.appendChild(h); };
+      const row = () => { const r = document.createElement('div'); r.className = 'cs-row'; r.style.cssText = 'gap:8px;flex-wrap:wrap;margin-bottom:6px'; card.appendChild(r); return r; };
+      const btn = (r, label, fn, x, stay) => { const b = document.createElement('button'); b.className = 'cs-btn sm' + (x ? ' alt' : ''); b.textContent = label; if (x) b.setAttribute('data-x', ''); b.onclick = () => { if (!stay) close(); if (fn) fn(); }; r.appendChild(b); return b; };
+      const key = (code) => () => pressed.add(code);   // handled on the next step exactly like the key
+      const say = (team) => {
+        card.textContent = ''; head(team ? 'Say to team' : 'Say to all');
+        const i = document.createElement('input'); i.maxLength = 120; i.placeholder = 'Press A here to type'; i.style.cssText = 'width:100%;background:#0d1117;border:1px solid #2c3442;color:#fff;border-radius:6px;padding:10px;font-size:18px;margin-bottom:10px'; card.appendChild(i);
+        i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') send.click(); };
+        const r = row(), send = btn(r, 'Send', () => { const t = i.value.trim(); if (t) toHost('chat', { text: t, team }); }); btn(r, 'Back', main, false, true); btn(r, 'Cancel', null, true);
+      };
+      const main = () => {
+        card.textContent = ''; head('Quick menu');
+        let r = row(); btn(r, 'Resume', null, true); btn(r, 'Pause menu', openPause, false, true); btn(r, 'Say to all', () => say(false), false, true); btn(r, 'Say to team', () => say(true), false, true);
+        head('Radio (your team hears it)'); for (const k of ['v', 'x', 'c']) { r = row(); for (const line of RADIO[k]) btn(r, line, () => toHost('chat', { text: '📻 ' + line, team: true })); }
+        if (me.alive) {
+          head('Actions'); r = row(); if (mode !== 'story') btn(r, 'Drop weapon', key('KeyG')); btn(r, 'Spray', key('KeyN')); if ((curWeapon() || {}).burst) btn(r, 'Burst / automatic', key('KeyX'));
+          const em = profile.wheel().map((id) => EMOTE_BY_ID[id]).filter(Boolean); if (em.length) { head('Emotes'); r = row(); for (const e of em) btn(r, e.name, () => toHost('emote', e.id)); }
+        }
+      };
+      main();
+    }
     function openPause() {
-      if (ended) return; uiOpen = 'pause';
+      if (ended) return; if (quickEl) quickEl.close(true); uiOpen = 'pause';
       hud.pauseMenu(true, { info: `${MODES[mode].name} · ${MAPS[mapId].name}${session ? ' · code ' + session.code : ''}`, S, invite: session ? location.origin + location.pathname + '#' + session.code : '', code: session ? session.code : '',
         resume: () => { hud.pauseMenu(false); uiOpen = null; lock(); }, quit, setSens: (v) => { S.sens = v; saveSet(S); }, admin: !!profile.admin && !touchPlayer, setRecoilHelp: (on) => { S.recoilHelp = on ? 1 : 0; saveSet(S); }, clip: S.replay ? saveClip : null });
     }
@@ -2015,7 +2096,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (end && w.cat !== 'zeus') tracer([eye.x + Math.cos(me.yaw) * 0.15 * S.hand, eye.y - 0.1, eye.z - Math.sin(me.yaw) * 0.15 * S.hand], [end.x, end.y, end.z], w.id);
       if (cfx && w.cat !== 'zeus') { const fx3 = -Math.sin(me.yaw), fz3 = -Math.cos(me.yaw); cfx.muzzle(eye.x + fx3 * 0.7, eye.y - 0.1, eye.z + fz3 * 0.7, sup ? 0.25 : 1); if (end) cfx.tracer(eye, end);
         if (me.spray >= 4 && !sup) { const sx = eye.x + fx3 * 0.6 + Math.cos(me.yaw) * 0.12 * S.hand, sy = eye.y - 0.1, sz = eye.z + fz3 * 0.6 - Math.sin(me.yaw) * 0.12 * S.hand; setTimeout(() => cfx && cfx.barrelSmoke(sx, sy, sz), 160); } }
-      audio.play(sup ? supSound(w) : shotSound(w.id, it.skin, false), sup ? 0.45 : 0.8);
+      audio.play(sup ? supSound(w) : shotSound(w.id, it.skin, false), sup ? 0.45 : 0.8); padBuzz('fire', 1);
       if (parts && w.cat !== 'zeus') { const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw), fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw); parts.emit(eye.x + rx * 0.18 * S.hand + fx2 * 0.35, eye.y - 0.12, eye.z + rz * 0.18 * S.hand + fz2 * 0.35, { n: 1, colors: [w.pellets > 1 ? '#c8321e' : '#d4a640'], speed: 2.2, up: 0.9, size: w.cat === 'sniper' ? 0.05 : 0.035, life: 1.2, dir: { x: rx * S.hand, y: 0.3, z: rz * S.hand } }); }
       if (vm && vm.userData.flash) { vm.userData.flash.visible = true; vm.userData.flash.rotation.z = Math.random() * 6.3; vm.userData.flash.scale.setScalar(0.8 + Math.random() * 0.5); flashT = 0.04; }
       if (it.ammo === 0 && it.reserve > 0) setTimeout(() => { if (me.inv[me.cur] === it && it.ammo === 0) startReload(); }, 250);
@@ -2177,6 +2258,7 @@ export default function start({ cfg, E, N, smoke }) {
           if ((tt.has('use') || E.input.touch.buttons.has('use')) && me.inv[5] && me.cur !== 5 && !(st.bomb && st.bomb.s === 'planted') && W.siteAt(me.x, me.z)) switchTo(5);   // USE on a bomb site with the bomb in the pack: out it comes, keep holding to plant
           if (tt.has('nade')) switchTo(4);
           if (tt.has('menu')) openPause();
+          if (tt.has('quick')) openQuick();
           if (leaning && tt.has('leanL')) me.leanWant = me.leanWant === -1 ? 0 : -1;
           if (leaning && tt.has('leanR')) me.leanWant = me.leanWant === 1 ? 0 : 1;
           if (tt.has('alt') && adsOptic) me.adsToggle = !me.adsToggle;
@@ -2216,6 +2298,7 @@ export default function start({ cfg, E, N, smoke }) {
         for (const k of S.crouchKey === 'c' ? ['v', 'x'] : ['v', 'x', 'c']) if ((k === 'v' && session ? vTap : kp('Key' + k.toUpperCase())) && !(k === 'x' && me.alive && (curWeapon() || {}).burst) && !kd('ControlLeft')) { radioOpen = k; hud.radio(k, me.team, (t) => toHost('chat', { text: '📻 ' + t, team: true })); }
       } else if (uiOpen === 'pause' && pad.active && kp('Escape')) {   // a controller's B leaves the pause menu (a mouse player clicks Resume to lock the pointer again)
         hud.pauseMenu(false); uiOpen = null; lock();
+      } else if (uiOpen === 'quick') { if (kp('Escape') && quickEl) quickEl.close();
       } else if (uiOpen === 'buy') {
         if (kp('KeyB') || kp('Escape')) closeBuy();
         if (!canBuy()) closeBuy();
@@ -2272,7 +2355,12 @@ export default function start({ cfg, E, N, smoke }) {
       if (st.bomb && st.bomb.s === 'planted' && st.bomb.t != null) { bombBeep -= dt; const rate = Math.max(0.12, Math.min(1, st.bomb.t / 30)); if (bombBeep <= 0) { bombBeep = rate; audio.at('beep', st.bomb.x, st.bomb.y, st.bomb.z, cam, 50); } }
     }, (alpha, dt) => {
       if (!W) return;
-      gov(dt); fpsM(dt); autoCheck(dt);
+      gov(dt); autoCheck(dt);
+      // frame cap (Battery Saver): the game still steps and reads input on every screen frame, only the drawing is
+      // skipped, so the last picture stays up and the GPU rests
+      if (memT > 0 && (memT -= dt) <= 0) memCheck();
+      let draw = true; if (P.fpsCap > 0) { capAcc += dt; if (capAcc + 0.002 < 1 / P.fpsCap) draw = false; else capAcc = Math.min(capAcc - 1 / P.fpsCap, 1 / P.fpsCap); }
+      fpsM(dt, draw);
       const kcNow = performance.now() / 1000; if (!rp && (!kc || kcNow < kc.start)) kcRecord(kcNow);
       if (!rp && mode !== 'story') mRecord(kcNow);
       const kcFr = rp ? null : kcApply(kcNow);
@@ -2541,7 +2629,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (W) W.sortChunks(cam);
       if (culler) culler.update(cam.position, (x, z) => W.groundAt(x, z, cam.position.y));
       if (W.models && (pmT -= dt) <= 0) { pmT = 0.25; W.models.userData.update(cam.position.x, cam.position.z); }   // real props: full detail near, light far
-      if (dsh && W) {   // the player shadow map: on High and below every soldier casts with his light mesh
+      if (dsh && W && draw) {   // the player shadow map: on High and below every soldier casts with his light mesh
         if (P.shadowLo) for (const r of rigs.values()) if (r.model && r.body && r.geoLo) { r.shG = r.body.geometry; r.body.geometry = r.geoLo; }
         dsh.update(renderer, scene, cam, LIGHT.sunDir.value);
         if (P.shadowLo) for (const r of rigs.values()) if (r.shG) { r.body.geometry = r.shG; r.shG = null; }
@@ -2553,7 +2641,8 @@ export default function start({ cfg, E, N, smoke }) {
       if (precip) precip.update(cam, dt);   // rain / snow around the camera
       envFx.update(W, cam, dt, gfx.tier, scene, LIGHT);   // wind on the plants, dust in the light (weather.js)
       tickDecoys(dt);
-      if (postOn()) {
+      if (!draw) { /* capped: the picture already on screen stays */ }
+      else if (postOn()) {
         const rt = postTarget(); renderer.setRenderTarget(rt);
         renderer.clear(); renderer.render(scene, cam);
         post.mat.uniforms.camNF.value.set(cam.near, cam.far, Math.tan(cam.fov * Math.PI / 360));
@@ -2655,7 +2744,7 @@ export default function start({ cfg, E, N, smoke }) {
       set(`+${res.coins} coins · +${res.xp} XP${res.coins === 0 && profile.signedIn ? ' (daily coin limit reached)' : ''}${lv.length ? ' · ' + lv.join(' · ') : ''}${rk}`);
     }
     function quit(next) {
-      ended = true; saveGunXp();
+      ended = true; saveGunXp(); audio.background(false);
       try { if (session) session.micOff(); talkTag.remove(); pingTag.remove(); for (const a of voiceEls.values()) a.srcObject = null; } catch (e) { /* already gone */ }
       try { loopH.stop(); } catch (e) { /* already stopped */ }
       if (hiddenTick) hiddenTick.terminate();
