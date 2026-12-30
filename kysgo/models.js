@@ -866,7 +866,52 @@ R('m4a4', (G) => rifle(G, { recv: [-0.11, 0.23, -0.028, 0.032], rail: true, hgTy
 R('m4a1s', (G) => rifle(G, { recv: [-0.11, 0.23, -0.028, 0.032], rail: true, hgType: 'round', hgR: 0.027, hg: [0.23, 0.42], blen: 0.05, muzzle: 'sil', mag: 'straight', stock: 'm4', railLen: 0.3 }));
 R('famas', (G) => rifle(G, { recv: [-0.36, 0.2, -0.03, 0.035], handle: true, hgType: 'slab', hg: [0.2, 0.32], blen: 0.12, muzzle: 'bird', mag: 'straight', mag0: -0.2, stock: 'none', rear: false, fsight: false }));
 R('aug', (G) => rifle(G, { recv: [-0.36, 0.22, -0.035, 0.03], furn: 'olive', hgType: 'round', hgR: 0.022, hg: [0.22, 0.3], blen: 0.16, muzzle: 'bird', mag: 'straight', mag0: -0.22, magMat: 'dark', stock: 'none', scope: [0.0, 0.16], scopeH: 0.05, rear: false, fsight: false }));
-R('sg553', (G) => rifle(G, { recv: [-0.11, 0.24, -0.03, 0.032], hgType: 'slab', hg: [0.24, 0.4], blen: 0.12, muzzle: 'bird', mag: 'curve', stock: 'm4', scope: [-0.04, 0.14], rear: false }));
+// ---- the 553: a short gas-piston carbine of the Swiss 550 family, built from the real rifle's forms (no model file
+// for it yet): a pressed-steel upper with long stiffening ribs, a slotted polymer handguard you can see the barrel and
+// gas tube through, a hooded front post on the gas block and a drum diopter at the back, a side-folding skeleton stock
+// on a steel hinge, a ribbed polymer magazine with its coupling studs. The detail goes into the same material buckets
+// as the plain parts (no extra draw calls); Low and Potato build the big forms only.
+function sg55x(G) {
+  const rb = -0.03, rt = 0.032, r0 = -0.11, r1 = 0.24, w = 0.046, h0 = 0.24, h1 = 0.4, hv = (rb + rt) / 2, bv = hv + 0.006, F = 'f~olive', m0 = 0.11;
+  const H = rifle(G, { recv: [r0, r1, rb, rt], w, furn: 'olive', hgType: 'none', hg: [h0, h1], blen: 0.1, muzzle: 'bird', mag: 'curve', magMat: 'dark', stock: 'none', scope: [-0.04, 0.14], rear: false, fsight: false });
+  // handguard: a lower shell with a row of cooling slots, an upper shell over the gas tube with a second, finer row
+  const slots = (u0, u1, v0, v1, n) => (HQ ? Array.from({ length: n }, (_, k) => { const a = u0 + (u1 - u0) * (k + 0.18) / n, b = u0 + (u1 - u0) * (k + 0.82) / n; return [[a, v0], [b, v0], [b, v1], [a, v1]]; }) : null);
+  G(F, soft([[h0, rb + 0.002], [h0 + 0.03, rb - 0.006], ['q', (h0 + h1) / 2, rb - 0.01, h1 - 0.01, rb + 0.004], [h1, rb + 0.012], [h1, hv + 0.013], [h0, hv + 0.013]], w * 1.14, 0.22, slots(h0 + 0.022, h1 - 0.012, rb + 0.014, rb + 0.027, 5)));
+  G(F, soft([[h0 + 0.004, hv + 0.015], [h1 - 0.004, hv + 0.015], [h1 - 0.008, rt - 0.003], ['q', (h0 + h1) / 2, rt + 0.003, h0 + 0.004, rt - 0.001]], w * 0.92, 0.26, slots(h0 + 0.03, h1 - 0.02, hv + 0.021, hv + 0.028, 7)));
+  G('metal', tube(0.0098, r1 - 0.012, h1, bv, 0, 8));                                   // the barrel inside (seen through the slots)
+  G('metal', tube(0.0068, r1 - 0.006, h1 + 0.014, bv + 0.021, 0, 8));                   // gas tube
+  G('metal', blk(h1 - 0.002, h1 + 0.026, bv - 0.013, bv + 0.031, 0.023));               // gas block
+  G('metal', tube(0.0085, h1 + 0.026, h1 + 0.036, bv + 0.021, 0, 10, 0.0072));          // gas regulator
+  G('dark', blk(h1 + 0.004, h1 + 0.022, bv + 0.031, bv + 0.038, 0.016));                // front sight base
+  G('dark', blk(h1 + 0.011, h1 + 0.0145, bv + 0.036, bv + 0.056, 0.0026));              // the post
+  if (HQ) G('dark', new THREE.TorusGeometry(0.0125, 0.0022, 6, 18).translate(0, bv + 0.05, -(h1 + 0.0128)));   // and its hood
+  else for (const x of [-0.011, 0.011]) G('dark', blk(h1 + 0.008, h1 + 0.018, bv + 0.036, bv + 0.06, 0.003, x));
+  // the drum diopter at the back of the receiver, on its block
+  G('dark', blk(r0 + 0.022, r0 + 0.062, rt, rt + 0.008, w * 0.6));
+  G('dark', place(CYL(0.0115, 0.0115, 0.03, 10), [0, rt + 0.014, -(r0 + 0.042)], [0, 0, Math.PI / 2]));
+  // side-folding skeleton stock: steel hinge, polymer frame with the open middle, rubber pad
+  G('metal', blk(r0 - 0.018, r0, rb + 0.006, rt - 0.006, w * 0.92));
+  G(F, soft([[r0 - 0.018, rt - 0.008], [r0 - 0.23, rt - 0.013], ['q', r0 - 0.252, rt - 0.016, r0 - 0.254, rt - 0.03], [r0 - 0.258, rb - 0.068], [r0 - 0.236, rb - 0.074], [r0 - 0.018, rb + 0.012]], 0.027, 0.3,
+    [[[r0 - 0.052, rt - 0.026], [r0 - 0.214, rt - 0.031], [r0 - 0.226, rb - 0.048], [r0 - 0.064, rb + 0.018]]]));
+  G('grip', ext([[r0 - 0.256, rt - 0.02], [r0 - 0.268, rt - 0.022], [r0 - 0.272, rb - 0.07], [r0 - 0.259, rb - 0.073]], 0.032, 0.002));
+  G('grip', place(CYL(0.0075, 0.0075, 0.02, 10), [w / 2 + 0.03, rt - 0.023, -(r1 - 0.035)], [0, 0, Math.PI / 2]));   // the charging handle's rubber knob
+  G('metal', blk(m0 - 0.011, m0 - 0.003, rb - 0.03, rb + 0.002, 0.014));                // magazine catch
+  if (HQ) {
+    G('body', blk(r0 + 0.03, r1 - 0.14, rt - 0.017, rt - 0.0115, w + 0.003));           // the upper's long pressed ribs
+    G('body', blk(r0 + 0.03, r1 - 0.02, rb + 0.017, rb + 0.0215, w + 0.003));
+    G('metal', blk(r1 - 0.122, r1 - 0.076, rt - 0.032, rt - 0.019, 0.004, w / 2 + 0.0012));   // the bolt carrier in the port
+    for (let k = 0; k < 13; k++) G('dark', blk(r0 + 0.07 + k * 0.012, r0 + 0.077 + k * 0.012, rt, rt + 0.0055, w * 0.62));   // sight rail under the scope
+    G('dark', place(CYL(0.0062, 0.0062, 0.005, 12), [-(w / 2 + 0.003), rb + 0.006, -0.004], [0, 0, Math.PI / 2]));   // selector hub and lever (left side)
+    G('dark', blk(-0.006, 0.022, rb + 0.004, rb + 0.0085, 0.003, -(w / 2 + 0.0055)));
+    for (const [u, v] of [[m0 + 0.05, rb - 0.045], [m0 + 0.082, rb - 0.125]]) G('mag|dark', xpin(u, v, w * 0.72 + 0.011, 0.0042));   // the magazine's coupling studs
+    for (const u of [h0 + 0.012, h1 - 0.016]) G('metal', xpin(u, hv + 0.004, w * 1.14 + 0.003, 0.0028));   // handguard pins
+    G('metal', xpin(r0 - 0.009, rt - 0.016, w * 0.92 + 0.004, 0.0038)); G('metal', xpin(r0 - 0.009, rb + 0.016, w * 0.92 + 0.004, 0.0038));   // hinge pin ends
+    G('metal', place(new THREE.TorusGeometry(0.008, 0.002, 6, 12), [-0.014, bv + 0.004, -(h1 + 0.012)], [0, 0, 0]));   // front sling loop on the gas block
+    G('metal', place(new THREE.TorusGeometry(0.008, 0.002, 6, 12), [0, rb - 0.062, -(r0 - 0.24)], [0, Math.PI / 2, 0]));   // rear one on the stock
+  }
+  return H;
+}
+R('sg553', sg55x);
 R('awp', (G) => rifle(G, { recv: [-0.08, 0.26, -0.035, 0.03], w: 0.055, furn: 'green', hgType: 'slab', hg: [0.26, 0.5], blen: 0.34, br: 0.012, muzzle: 'brake', mag: 'box', stock: 'thumb', scope: [-0.06, 0.2], scopeH: 0.06, rear: false, fsight: false, bv: 0.004 }));
 R('ssg08', (G) => rifle(G, { recv: [-0.08, 0.22, -0.03, 0.028], w: 0.045, hgType: 'slab', hg: [0.22, 0.42], blen: 0.3, br: 0.009, muzzle: 'none', mag: 'box', stock: 'thumb', scope: [-0.05, 0.17], rear: false, fsight: false }));
 R('g3sg1', (G) => rifle(G, { recv: [-0.12, 0.26, -0.032, 0.032], hgType: 'slab', hg: [0.26, 0.46], blen: 0.24, muzzle: 'bird', mag: 'straight', stock: 'ak', scope: [-0.06, 0.18], rear: false }));
@@ -969,7 +1014,7 @@ R('r8', (G) => {
   return { iron: [0.19, 0.058], grip: [-0.065, -0.06], fore: null, mount: [-0.045, 0.05], charge: [-0.06, 0.05, 0] };
 });
 R('zeus', (G) => { G('body', ext([[-0.06, -0.02], [0.1, -0.02], [0.12, 0.02], [-0.05, 0.03]], 0.035, 0.006)); G('dark', ext([[-0.05, -0.02], [-0.02, -0.02], [-0.03, -0.1], [-0.07, -0.1]], 0.03)); G('metal', blk(0.1, 0.13, -0.01, 0.015, 0.025)); return { grip: [-0.045, -0.06], fore: null }; });
-const DEFAULT_BODY = { ak47: 'metal', galil: 'dark', awp: 'green', aug: 'olive', famas: 'dark', deagle: 'steel', dualies: 'steel', fiveseven: 'dark', zeus: 'yellow', sawedoff: 'metal', p90: 'dark', r8: 'steel', ssg08: 'dark', mag7: 'dark' };
+const DEFAULT_BODY = { sg553: 'metal', ak47: 'metal', galil: 'dark', awp: 'green', aug: 'olive', famas: 'dark', deagle: 'steel', dualies: 'steel', fiveseven: 'dark', zeus: 'yellow', sawedoff: 'metal', p90: 'dark', r8: 'steel', ssg08: 'dark', mag7: 'dark' };
 
 // first-person arms: the human agent's own arm (charbuild.py: glove, bare forearm, rolled sleeve, fingers closed
 // round a grip), placed at each hold point; a plain capsule hand until that has loaded (or without it)
