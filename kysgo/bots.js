@@ -81,7 +81,10 @@ export class Bots {
     if (m.phase === 'freeze') { this.buy(p); p.vx = p.vz = 0; return; }
     if (m.phase === 'end' || m.phase === 'over') { this.walkTo(p, b, null, dt); return; }
     b.blind = Math.max(0, b.blind - dt); b.cd -= dt;
-    const wSlot = p.inv[1] ? 1 : p.inv[2] ? 2 : 3; if (p.cur !== wSlot && !p.holdNade && !(p.cur === 5 && p.plant && !b.target)) p.cur = wSlot;
+    // the best gun that can still shoot: an empty rifle with nothing in reserve gives way to the pistol, then the knife
+    // (a bot used to stand there reloading an empty gun for the rest of the round)
+    const canShoot = (s) => { const i = p.inv[s]; return !!i && ((i.ammo | 0) > 0 || (i.reserve | 0) > 0); };
+    const wSlot = canShoot(1) ? 1 : canShoot(2) ? 2 : 3; if (p.cur !== wSlot && !p.holdNade && !(p.cur === 5 && p.plant && !b.target)) p.cur = wSlot;
     const it = p.inv[p.cur], w = W_BY_ID[(it || {}).wid] || W_BY_ID.knife;
     // ---- perception ----
     if (think) {

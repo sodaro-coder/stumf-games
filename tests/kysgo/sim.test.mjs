@@ -46,3 +46,20 @@ export default async function () {
   v2.hp = 100; v2.armor = 0; clock.t += 1; m.shot(s2, 'ak47', [{ id: v2.id, group: 'chest', pen: 1 }], { x: s2.x, y: s2.y + 1.6, z: s2.z }); run(m, null, 1);
   check('a clear shot in the open still does full damage', placed && v2.hp < 100, `hp 100 -> ${v2.hp}`);
 }
+
+export async function rules() {
+  clock.on();
+  const { Bots } = await import(new URL('bots.js', K));
+  const W = world('ship');
+  const mk = (mode) => { const m = new Match({ W, mode, mapId: 'ship', botLevel: 'normal', send: () => {}, onLocal: () => {} }); return [m, new Bots(m)]; };
+  console.log('sim: joining a running deathmatch');
+  { const [m, b] = mk('dm'); m.fillBots(botNames(0)); m.start(); run(m, b, 6);
+    const bot = [...m.players.values()].find((q) => q.bot); m.remove(bot.id); const p = m.add('late', { name: 'Late', team: bot.team }); run(m, b, 4);
+    check('a late joiner is in the match within a few seconds (was: never)', m.phase !== 'live' || p.alive || p.d > 0, `phase ${m.phase}, alive ${p.alive}`); }
+  console.log('bots: an empty gun');
+  { const [m, b] = mk('1v1'); m.fillBots(botNames(0)); m.start(); run(m, b, 6);
+    const [a, c] = [...m.players.values()]; for (const p of [a, c]) { for (const s of [1, 2]) if (p.inv[s]) { p.inv[s].ammo = 0; p.inv[s].reserve = 0; } p.nades = []; }
+    let knife = 0; const s0 = m.shot.bind(m); m.shot = (p, wid, hits, o) => { if (wid === 'knife') knife++; return s0(p, wid, hits, o); };
+    const r0 = m.round; run(m, b, 60);
+    check('two bots out of ammo switch to knives and finish the round (was: both reload for ever)', (a.cur === 3 || c.cur === 3 || m.round > r0) && (knife > 0 || m.round > r0), `slots ${a.cur}/${c.cur}, ${knife} knife swings, round ${r0} -> ${m.round}`); }
+}

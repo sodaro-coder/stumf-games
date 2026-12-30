@@ -61,7 +61,8 @@ export class Match {
       hp: 100, armor: 0, helmet: false, defuser: false, alive: false, money: this.M.start || ECON.start, inv: {}, cur: 2, nades: [], kit: typeof info.kit === 'string' ? info.kit.slice(0, 20) : null,
       k: 0, a: 0, d: 0, mvp: 0, score: 0, hs: 0, dmgDealt: new Map(), loadout: info.loadout || {}, agent: info.agent || {}, knife: info.knife || null, lastShot: 0, ping: 0 };
     this.players.set(id, p);
-    if (this.phase !== 'warmup' && this.phase !== 'freeze') p.alive = false; else this.spawn(p);
+    if (this.phase !== 'warmup' && this.phase !== 'freeze') { p.alive = false; if (this.respawns && this.phase === 'live') p.respawnAt = performance.now() / 1000 + 1; }   // joining a running deathmatch or arms race: in after a moment (it used to leave the newcomer dead for the whole match)
+    else this.spawn(p);
     this.broadcastRoster();
     return p;
   }
