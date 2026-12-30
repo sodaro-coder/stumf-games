@@ -437,7 +437,7 @@ export function skinTexture(item, info) {
       for (let n = 0; n < Math.round((st.w || 0) * 60); n++) { cg.beginPath(); cg.arc(rnd() * 128, rnd() * 128, 4 + rnd() * 10, 0, 7); cg.fill(); }
       g.save(); g.globalAlpha = 1 - (st.w || 0) * 0.35; g.drawImage(c, x - sz / 2, y - sz / 2, sz, sz); g.restore();
     });
-    t = new THREE.CanvasTexture(big); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    t = new THREE.CanvasTexture(big); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.float = +item.float || 0;
     if (info.paint.glow) t.userData.glow = glowMask(info.paint);
   }
   skinTexCache.set(k, t);
@@ -866,7 +866,52 @@ R('m4a4', (G) => rifle(G, { recv: [-0.11, 0.23, -0.028, 0.032], rail: true, hgTy
 R('m4a1s', (G) => rifle(G, { recv: [-0.11, 0.23, -0.028, 0.032], rail: true, hgType: 'round', hgR: 0.027, hg: [0.23, 0.42], blen: 0.05, muzzle: 'sil', mag: 'straight', stock: 'm4', railLen: 0.3 }));
 R('famas', (G) => rifle(G, { recv: [-0.36, 0.2, -0.03, 0.035], handle: true, hgType: 'slab', hg: [0.2, 0.32], blen: 0.12, muzzle: 'bird', mag: 'straight', mag0: -0.2, stock: 'none', rear: false, fsight: false }));
 R('aug', (G) => rifle(G, { recv: [-0.36, 0.22, -0.035, 0.03], furn: 'olive', hgType: 'round', hgR: 0.022, hg: [0.22, 0.3], blen: 0.16, muzzle: 'bird', mag: 'straight', mag0: -0.22, magMat: 'dark', stock: 'none', scope: [0.0, 0.16], scopeH: 0.05, rear: false, fsight: false }));
-R('sg553', (G) => rifle(G, { recv: [-0.11, 0.24, -0.03, 0.032], hgType: 'slab', hg: [0.24, 0.4], blen: 0.12, muzzle: 'bird', mag: 'curve', stock: 'm4', scope: [-0.04, 0.14], rear: false }));
+// ---- the 553: a short gas-piston carbine of the Swiss 550 family, built from the real rifle's forms (no model file
+// for it yet): a pressed-steel upper with long stiffening ribs, a slotted polymer handguard you can see the barrel and
+// gas tube through, a hooded front post on the gas block and a drum diopter at the back, a side-folding skeleton stock
+// on a steel hinge, a ribbed polymer magazine with its coupling studs. The detail goes into the same material buckets
+// as the plain parts (no extra draw calls); Low and Potato build the big forms only.
+function sg55x(G) {
+  const rb = -0.03, rt = 0.032, r0 = -0.11, r1 = 0.24, w = 0.046, h0 = 0.24, h1 = 0.4, hv = (rb + rt) / 2, bv = hv + 0.006, F = 'f~olive', m0 = 0.11;
+  const H = rifle(G, { recv: [r0, r1, rb, rt], w, furn: 'olive', hgType: 'none', hg: [h0, h1], blen: 0.1, muzzle: 'bird', mag: 'curve', magMat: 'dark', stock: 'none', scope: [-0.04, 0.14], rear: false, fsight: false });
+  // handguard: a lower shell with a row of cooling slots, an upper shell over the gas tube with a second, finer row
+  const slots = (u0, u1, v0, v1, n) => (HQ ? Array.from({ length: n }, (_, k) => { const a = u0 + (u1 - u0) * (k + 0.18) / n, b = u0 + (u1 - u0) * (k + 0.82) / n; return [[a, v0], [b, v0], [b, v1], [a, v1]]; }) : null);
+  G(F, soft([[h0, rb + 0.002], [h0 + 0.03, rb - 0.006], ['q', (h0 + h1) / 2, rb - 0.01, h1 - 0.01, rb + 0.004], [h1, rb + 0.012], [h1, hv + 0.013], [h0, hv + 0.013]], w * 1.14, 0.22, slots(h0 + 0.022, h1 - 0.012, rb + 0.014, rb + 0.027, 5)));
+  G(F, soft([[h0 + 0.004, hv + 0.015], [h1 - 0.004, hv + 0.015], [h1 - 0.008, rt - 0.003], ['q', (h0 + h1) / 2, rt + 0.003, h0 + 0.004, rt - 0.001]], w * 0.92, 0.26, slots(h0 + 0.03, h1 - 0.02, hv + 0.021, hv + 0.028, 7)));
+  G('metal', tube(0.0098, r1 - 0.012, h1, bv, 0, 8));                                   // the barrel inside (seen through the slots)
+  G('metal', tube(0.0068, r1 - 0.006, h1 + 0.014, bv + 0.021, 0, 8));                   // gas tube
+  G('metal', blk(h1 - 0.002, h1 + 0.026, bv - 0.013, bv + 0.031, 0.023));               // gas block
+  G('metal', tube(0.0085, h1 + 0.026, h1 + 0.036, bv + 0.021, 0, 10, 0.0072));          // gas regulator
+  G('dark', blk(h1 + 0.004, h1 + 0.022, bv + 0.031, bv + 0.038, 0.016));                // front sight base
+  G('dark', blk(h1 + 0.011, h1 + 0.0145, bv + 0.036, bv + 0.056, 0.0026));              // the post
+  if (HQ) G('dark', new THREE.TorusGeometry(0.0125, 0.0022, 6, 18).translate(0, bv + 0.05, -(h1 + 0.0128)));   // and its hood
+  else for (const x of [-0.011, 0.011]) G('dark', blk(h1 + 0.008, h1 + 0.018, bv + 0.036, bv + 0.06, 0.003, x));
+  // the drum diopter at the back of the receiver, on its block
+  G('dark', blk(r0 + 0.022, r0 + 0.062, rt, rt + 0.008, w * 0.6));
+  G('dark', place(CYL(0.0115, 0.0115, 0.03, 10), [0, rt + 0.014, -(r0 + 0.042)], [0, 0, Math.PI / 2]));
+  // side-folding skeleton stock: steel hinge, polymer frame with the open middle, rubber pad
+  G('metal', blk(r0 - 0.018, r0, rb + 0.006, rt - 0.006, w * 0.92));
+  G(F, soft([[r0 - 0.018, rt - 0.008], [r0 - 0.23, rt - 0.013], ['q', r0 - 0.252, rt - 0.016, r0 - 0.254, rt - 0.03], [r0 - 0.258, rb - 0.068], [r0 - 0.236, rb - 0.074], [r0 - 0.018, rb + 0.012]], 0.027, 0.3,
+    [[[r0 - 0.052, rt - 0.026], [r0 - 0.214, rt - 0.031], [r0 - 0.226, rb - 0.048], [r0 - 0.064, rb + 0.018]]]));
+  G('grip', ext([[r0 - 0.256, rt - 0.02], [r0 - 0.268, rt - 0.022], [r0 - 0.272, rb - 0.07], [r0 - 0.259, rb - 0.073]], 0.032, 0.002));
+  G('grip', place(CYL(0.0075, 0.0075, 0.02, 10), [w / 2 + 0.03, rt - 0.023, -(r1 - 0.035)], [0, 0, Math.PI / 2]));   // the charging handle's rubber knob
+  G('metal', blk(m0 - 0.011, m0 - 0.003, rb - 0.03, rb + 0.002, 0.014));                // magazine catch
+  if (HQ) {
+    G('body', blk(r0 + 0.03, r1 - 0.14, rt - 0.017, rt - 0.0115, w + 0.003));           // the upper's long pressed ribs
+    G('body', blk(r0 + 0.03, r1 - 0.02, rb + 0.017, rb + 0.0215, w + 0.003));
+    G('metal', blk(r1 - 0.122, r1 - 0.076, rt - 0.032, rt - 0.019, 0.004, w / 2 + 0.0012));   // the bolt carrier in the port
+    for (let k = 0; k < 13; k++) G('dark', blk(r0 + 0.07 + k * 0.012, r0 + 0.077 + k * 0.012, rt, rt + 0.0055, w * 0.62));   // sight rail under the scope
+    G('dark', place(CYL(0.0062, 0.0062, 0.005, 12), [-(w / 2 + 0.003), rb + 0.006, -0.004], [0, 0, Math.PI / 2]));   // selector hub and lever (left side)
+    G('dark', blk(-0.006, 0.022, rb + 0.004, rb + 0.0085, 0.003, -(w / 2 + 0.0055)));
+    for (const [u, v] of [[m0 + 0.05, rb - 0.045], [m0 + 0.082, rb - 0.125]]) G('mag|dark', xpin(u, v, w * 0.72 + 0.011, 0.0042));   // the magazine's coupling studs
+    for (const u of [h0 + 0.012, h1 - 0.016]) G('metal', xpin(u, hv + 0.004, w * 1.14 + 0.003, 0.0028));   // handguard pins
+    G('metal', xpin(r0 - 0.009, rt - 0.016, w * 0.92 + 0.004, 0.0038)); G('metal', xpin(r0 - 0.009, rb + 0.016, w * 0.92 + 0.004, 0.0038));   // hinge pin ends
+    G('metal', place(new THREE.TorusGeometry(0.008, 0.002, 6, 12), [-0.014, bv + 0.004, -(h1 + 0.012)], [0, 0, 0]));   // front sling loop on the gas block
+    G('metal', place(new THREE.TorusGeometry(0.008, 0.002, 6, 12), [0, rb - 0.062, -(r0 - 0.24)], [0, Math.PI / 2, 0]));   // rear one on the stock
+  }
+  return H;
+}
+R('sg553', sg55x);
 R('awp', (G) => rifle(G, { recv: [-0.08, 0.26, -0.035, 0.03], w: 0.055, furn: 'green', hgType: 'slab', hg: [0.26, 0.5], blen: 0.34, br: 0.012, muzzle: 'brake', mag: 'box', stock: 'thumb', scope: [-0.06, 0.2], scopeH: 0.06, rear: false, fsight: false, bv: 0.004 }));
 R('ssg08', (G) => rifle(G, { recv: [-0.08, 0.22, -0.03, 0.028], w: 0.045, hgType: 'slab', hg: [0.22, 0.42], blen: 0.3, br: 0.009, muzzle: 'none', mag: 'box', stock: 'thumb', scope: [-0.05, 0.17], rear: false, fsight: false }));
 R('g3sg1', (G) => rifle(G, { recv: [-0.12, 0.26, -0.032, 0.032], hgType: 'slab', hg: [0.26, 0.46], blen: 0.24, muzzle: 'bird', mag: 'straight', stock: 'ak', scope: [-0.06, 0.18], rear: false }));
@@ -969,7 +1014,7 @@ R('r8', (G) => {
   return { iron: [0.19, 0.058], grip: [-0.065, -0.06], fore: null, mount: [-0.045, 0.05], charge: [-0.06, 0.05, 0] };
 });
 R('zeus', (G) => { G('body', ext([[-0.06, -0.02], [0.1, -0.02], [0.12, 0.02], [-0.05, 0.03]], 0.035, 0.006)); G('dark', ext([[-0.05, -0.02], [-0.02, -0.02], [-0.03, -0.1], [-0.07, -0.1]], 0.03)); G('metal', blk(0.1, 0.13, -0.01, 0.015, 0.025)); return { grip: [-0.045, -0.06], fore: null }; });
-const DEFAULT_BODY = { ak47: 'metal', galil: 'dark', awp: 'green', aug: 'olive', famas: 'dark', deagle: 'steel', dualies: 'steel', fiveseven: 'dark', zeus: 'yellow', sawedoff: 'metal', p90: 'dark', r8: 'steel', ssg08: 'dark', mag7: 'dark' };
+const DEFAULT_BODY = { sg553: 'metal', ak47: 'metal', galil: 'dark', awp: 'green', aug: 'olive', famas: 'dark', deagle: 'steel', dualies: 'steel', fiveseven: 'dark', zeus: 'yellow', sawedoff: 'metal', p90: 'dark', r8: 'steel', ssg08: 'dark', mag7: 'dark' };
 
 // first-person arms: the human agent's own arm (charbuild.py: glove, bare forearm, rolled sleeve, fingers closed
 // round a grip), placed at each hold point; a plain capsule hand until that has loaded (or without it)
@@ -1009,10 +1054,10 @@ function vmArm(parts, hand, dir, sleeve, glove, len = 0.55, two = false) {
   void two;
 }
 const geoCache = new Map();
-export function makeGun(id, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = true, att = null) {
+export function makeGun(id, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = true, att = null, more = null) {   // more.full: no hands, but the full-detail model file (the inspect viewer, where the gun fills the screen)
   const w = W_BY_ID[id] || { cat: 'pistol' }, recipe = RECIPE[id] || RECIPE[w.cat === 'pistol' ? 'p250' : w.cat === 'smg' ? 'mp7' : w.cat === 'sniper' ? 'ssg08' : w.cat === 'heavy' ? 'nova' : 'm4a4'];
   const opt = att && att.optic && att.optic !== 'iron' && !w.zoom ? att.optic : null, mz = att && att.muzzle && att.muzzle !== 'standard' && !w.silenced ? att.muzzle : null;
-  const ckey = `${id}|${opt || ''}|${mz || ''}|${tex ? 1 : 0}`;
+  const ckey = `${id}|${opt || ''}|${mz || ''}|${tex ? 1 : 0}|${HQ ? 1 : 0}`;   // (per quality: a tier change in the settings used to keep the other tier's geometry)
   let cg = geoCache.get(ckey);
   if (!cg) {
     const buckets = {}, G = (k, g) => { if (g) (buckets[k] = buckets[k] || []).push([g, null]); };
@@ -1080,7 +1125,7 @@ export function makeGun(id, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = 
   g.userData = { magGroup: magGroup.children.length ? magGroup : null, pump: pumpGroup.children.length ? pumpGroup : null, slide: slideGroup.children.length ? slideGroup : null, magPos, leftArm, leftHand, charge: ch ? new THREE.Vector3(ch[2], ch[1], -ch[0]) : null, flash: g.children[g.children.length - 1], len: cg.len, grip, fore, sight: cg.hold.sight ? new THREE.Vector3(0, cg.hold.sight[1], -cg.hold.sight[0]) : null, optic: opt, iron: !opt && cg.hold.iron ? new THREE.Vector3(0, cg.hold.iron[1], -cg.hold.iron[0]) : null };
   { const bb = new THREE.Box3().setFromObject(g); g.userData.butt = new THREE.Vector3(0, Math.min(bb.max.y - 0.015, grip.y + 0.05), bb.max.z); }   // built gun: the back of the stock
   g.userData.wid = id; sockets(g);
-  if (realId) { g.userData.realWant = realId; realGun(g, realId, id, cg, hands, tex); }
+  if (realId) { g.userData.realWant = realId; realGun(g, realId, id, cg, hands, tex, null, !!(more && more.full)); }
   return g;
 }
 // ---- real gun models (models/, assetbuild.py): the code-built gun stays as the measuring stick (its grip, support hand,
@@ -1099,8 +1144,90 @@ export const REAL_GUN = { ak47: 'ak_tactical', galil: 'aks', m4a4: 'm4a1', m4a1s
 const REAL_LEN = { g_glock: 0.24, g_usp: 0.25, g_p2000: 0.23, g_p250: 0.26, g_fiveseven: 0.27, g_tec9: 0.38, g_cz75: 0.29, g_dualies: 0.28, g_r8: 0.3,
   g_mac10: 0.3, g_mp9: 0.52, g_mp7: 0.64, g_ump: 0.69, g_p90: 0.5, g_bizon: 0.66, g_mag7: 0.55, g_sawedoff: 0.62, g_m249: 1.04, g_negev: 1.0,
   g_famas: 0.757, g_aug: 0.79, g_g3sg1: 1.02, g_scar20: 1.0, g_zeus: 0.21 };
+export const REAL_LEN_OF = (mid) => REAL_LEN[mid] || 0;
+// A mesh's connected pieces (triangles that share corners, by position): [[triangle index, ...], ...]. A model that came
+// as one mesh still has its magazine, forend or cylinder as a shell of its own; this is how they are found (once per file).
+export function meshPieces(geo) {
+  const P = geo.attributes.position, ix = geo.index, nt = (ix ? ix.count : P.count) / 3, id = new Map(), vOf = new Int32Array(P.count), par = [];
+  for (let i = 0; i < P.count; i++) { const k = Math.round(P.getX(i) * 5e4) + ',' + Math.round(P.getY(i) * 5e4) + ',' + Math.round(P.getZ(i) * 5e4); let j = id.get(k); if (j === undefined) { j = par.length; par.push(j); id.set(k, j); } vOf[i] = j; }
+  const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  const V = (t, k) => vOf[ix ? ix.getX(t * 3 + k) : t * 3 + k];
+  for (let t = 0; t < nt; t++) { const a = find(V(t, 0)), b = find(V(t, 1)), c = find(V(t, 2)); if (b !== a) par[b] = a; if (find(c) !== a) par[find(c)] = a; }
+  const out = new Map(); for (let t = 0; t < nt; t++) { const r = find(V(t, 0)); let l = out.get(r); if (!l) out.set(r, (l = [])); l.push(t); }
+  return [...out.values()];
+}
 export const REAL_NADE = { he: 'frag', smoke: 'g_smoke', flash: 'g_flash', molotov: 'g_molotov', incendiary: 'g_incendiary', decoy: 'g_decoy' };
-const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: {}, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^ak body': { rear: 0.3 } } }, aks: {}, mp5: {}, deagle: { hideMat: '^Bullet$' }, shotgun_m4: {}, shotgun_870: {}, sniper: {} };   // per-model nudges (metres) after the automatic fit
+// names: a moving part the file calls something else (part -> a pattern on its mesh names). cut: a moving part the file
+// has only as a shell inside a bigger mesh: every connected piece of the meshes matching `mesh` whose box lies inside
+// `box` ([d0, d1, h0, h1] as fractions of the model's own box: d from the butt forward, h from the top down; measured
+// with harness guns_comp.mjs) becomes that part. Parts: mag, bolt, slide, pump, cyl (a revolver's cylinder).
+const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: { cut: [{ part: 'mag', mesh: '^part_2_', box: [0.42, 0.55, 0.38, 1.01] }] }, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^ak body': { rear: 0.3 } } },
+  aks: { names: { mag: 'magazine_0$' } }, mp5: { cut: [{ part: 'mag', mesh: 'Reciever', box: [0.59, 0.76, 0.28, 1.01] }] }, deagle: { hideMat: '^Bullet$', names: { mag: '^(Magazine|MagazineBase|BaseInside)_low' } }, shotgun_m4: {},
+  shotgun_870: { cut: [{ part: 'pump', box: [0.62, 0.84, 0.2, 0.46] }] }, sniper: {}, g_bizon: { cut: [{ part: 'mag', box: [0.54, 0.94, 0.32, 0.68] }] }, g_p90: { cut: [{ part: 'mag', box: [0.47, 0.76, -0.01, 0.06] }] },
+  g_r8: { cut: [{ part: 'cyl', box: [0.39, 0.6, 0.33, 0.55] }] } };   // (and per-model nudges in metres after the automatic fit)
+export const realFit = (mid) => REAL_FIT[mid] || null;   // (tests check its patterns against the files)
+const cutCache = new Map(), mergeCache = new Map();
+export const realStats = new Map();   // per model file: what was cut out and merged (tests and the harness read it)
+const subGeo = (geo, tris) => { const g = new THREE.BufferGeometry(), ix = geo.index, out = new (geo.attributes.position.count > 65535 ? Uint32Array : Uint16Array)(tris.length * 3);
+  for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a);   // the same vertex data, another list of triangles: no copy
+  for (let i = 0; i < tris.length; i++) for (let k = 0; k < 3; k++) out[i * 3 + k] = ix ? ix.getX(tris[i] * 3 + k) : tris[i] * 3 + k;
+  g.setIndex(new THREE.BufferAttribute(out, 1)); return g; };
+function realParts(src, F, box, tw, mid) {
+  if (!tw.names && !tw.cut) return;
+  F.updateMatrixWorld(true);
+  const made = {}, grp = (k) => { if (!made[k]) { made[k] = new THREE.Group(); made[k].name = k; src.add(made[k]); made[k].updateMatrixWorld(true); } return made[k]; };
+  for (const [k, re0] of Object.entries(tw.names || {})) { const re = new RegExp(re0), list = []; src.traverse((o) => { if (o.isMesh && re.test(o.name)) list.push(o); }); for (const o of list) grp(k).attach(o); }
+  const inv = new THREE.Matrix4().copy(F.matrixWorld).invert(), M = new THREE.Matrix4(), v = new THREE.Vector3(), kz = 1 / (box.max.z - box.min.z), ky = 1 / (box.max.y - box.min.y);
+  for (const c of tw.cut || []) {
+    const re = new RegExp(c.mesh || '.'), list = []; src.traverse((o) => { if (o.isMesh && re.test(o.name) && !/_piece$/.test(o.name)) list.push(o); });
+    for (const o of list) {
+      const key = o.geometry.uuid + '|' + c.part + c.box.join(','); let S = cutCache.get(key);
+      if (S === undefined) {
+        const geo = o.geometry, P = geo.attributes.position, ix = geo.index, sel = [], rest = []; M.multiplyMatrices(inv, o.matrixWorld);
+        for (const pc of meshPieces(geo)) { let d0 = 9, d1 = -9, h0 = 9, h1 = -9;
+          for (const t of pc) for (let k = 0; k < 3; k++) { v.fromBufferAttribute(P, ix ? ix.getX(t * 3 + k) : t * 3 + k).applyMatrix4(M); const d = (box.max.z - v.z) * kz, h = (box.max.y - v.y) * ky; d0 = Math.min(d0, d); d1 = Math.max(d1, d); h0 = Math.min(h0, h); h1 = Math.max(h1, h); }
+          const into = d0 >= c.box[0] && d1 <= c.box[1] && h0 >= c.box[2] && h1 <= c.box[3]; for (const t of pc) (into ? sel : rest).push(t); }
+        S = sel.length && rest.length ? { part: subGeo(geo, sel), keep: subGeo(geo, rest), n: sel.length } : null; cutCache.set(key, S);
+        const st = realStats.get(mid) || {}; st[c.part] = (st[c.part] || 0) + (S ? S.n : 0); realStats.set(mid, st);
+      }
+      if (!S) continue;
+      const pm = new THREE.Mesh(S.part, o.material); pm.name = c.part + '_piece'; o.parent.add(pm); pm.position.copy(o.position); pm.quaternion.copy(o.quaternion); pm.scale.copy(o.scale); pm.updateMatrixWorld(true);
+      o.geometry = S.keep; grp(c.part).attach(pm);
+    }
+  }
+}
+// What is left of the model once its moving parts are in the game's groups never moves: meshes that share a material
+// become one mesh (one draw call), in the model root's space. The G3 came as 86 meshes, the M4 as 32. Built once per file.
+function realMerge(src, mid, tierKey, keepRe) {
+  src.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(src.matrixWorld).invert(), M = new THREE.Matrix4(), by = new Map();
+  src.traverse((o) => { if (!o.isMesh || o === src || o.isSkinnedMesh || !o.visible || (keepRe && keepRe.test(o.name)) || o.geometry.groups.length || o.geometry.morphAttributes.position) return;
+    for (let p = o.parent; p && p !== src; p = p.parent) if (!p.visible) return;
+    const A = o.geometry.attributes, sig = Object.keys(A).sort().map((n) => n + A[n].itemSize + A[n].array.constructor.name[0] + (A[n].normalized ? 'n' : '') + (A[n].isInterleavedBufferAttribute ? 'I' : '')).join(',');
+    if (/I/.test(sig)) return; const k = o.material.uuid + '|' + sig; (by.get(k) || by.set(k, []).get(k)).push(o); });
+  let saved = 0;
+  for (const [k, list] of by) {
+    if (list.length < 2) continue;
+    const ck = mid + '|' + tierKey + '|' + k + '|' + list.length; let geo = mergeCache.get(ck);
+    if (!geo) {
+      let nv = 0, ni = 0; for (const o of list) { nv += o.geometry.attributes.position.count; ni += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; }
+      geo = new THREE.BufferGeometry(); const A0 = list[0].geometry.attributes, out = {}, index = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
+      for (const n of Object.keys(A0)) out[n] = new A0[n].array.constructor(nv * A0[n].itemSize);
+      let vo = 0, io = 0;
+      for (const o of list) {
+        const g = o.geometry.clone(); M.multiplyMatrices(inv, o.matrixWorld); g.applyMatrix4(M); const flip = M.determinant() < 0, n = g.attributes.position.count, ix = g.index;
+        for (const nm of Object.keys(A0)) out[nm].set(g.attributes[nm].array.subarray(0, n * A0[nm].itemSize), vo * A0[nm].itemSize);
+        const cnt = ix ? ix.count : n; for (let i = 0; i < cnt; i += 3) { const a = ix ? ix.getX(i) : i, b = ix ? ix.getX(i + 1) : i + 1, c = ix ? ix.getX(i + 2) : i + 2; index[io++] = vo + a; index[io++] = vo + (flip ? c : b); index[io++] = vo + (flip ? b : c); }
+        vo += n; g.dispose();
+      }
+      for (const n of Object.keys(A0)) geo.setAttribute(n, new THREE.BufferAttribute(out[n], A0[n].itemSize, A0[n].normalized));
+      geo.setIndex(new THREE.BufferAttribute(index, 1)); geo.computeBoundingBox(); geo.computeBoundingSphere(); mergeCache.set(ck, geo);
+    }
+    const m = new THREE.Mesh(geo, list[0].material); m.name = 'static'; m.castShadow = list[0].castShadow; m.frustumCulled = false; m.renderOrder = list[0].renderOrder; src.add(m);
+    for (const o of list) o.parent.remove(o); saved += list.length - 1;
+  }
+  const st = realStats.get(mid) || {}; st['merged_' + tierKey] = saved; realStats.set(mid, st);
+}
 const realCache = new Map();
 export function releaseRealGuns() { for (const p of realCache.values()) p.then((R) => R && R.m && R.m.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); })); }
 // (the files' materials take the map's light like every other body: baked shade, players' shadows, the ground's sky light. The
@@ -1118,8 +1245,8 @@ export function realReady(id) {
   if (realLoaded.has(mid)) return true;
   realGunFile(mid, 'lo').then(() => realLoaded.add(mid)); return false;
 }
-function realGun(g, mid, id, cg, hands, tex, cbox = null) {
-  realGunFile(mid, hands && HQ ? 'hi' : 'lo').then((R) => {
+function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
+  realGunFile(mid, (hands || full) && HQ ? 'hi' : 'lo').then((R) => {
     if (!R || !R.auto) return;
     const src = R.m.scene.clone(true), { g: F, box } = canonGun(src, R.auto), cb = cbox ? cbox.clone() : new THREE.Box3();
     if (!cbox) for (const [k, geo] of Object.entries(cg.geos)) if (k !== 'ironpost' && !k.startsWith('o~')) { geo.computeBoundingBox(); cb.union(geo.boundingBox); }
@@ -1134,7 +1261,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
     if (tw.hideMat) { const re = new RegExp(tw.hideMat); src.traverse((o) => { if (o.isMesh && re.test(o.material.name || '')) o.visible = false; }); }   // a display piece that came with the file: the Deagle's loose cartridge hung in the air under the barrel
     // per-part fixes (REAL_FIT parts): the AK's butt pad is mapped onto a pale, fully metallic patch of the atlas and read
     // as a white block; it is black rubber
-    if (hands) src.traverse((o) => { if (o.isMesh) o.material = vmGunMat(o.material); });
+    src.traverse((o) => { if (o.isMesh) o.material = realMat(o.material, hands); });
     for (const [re, f] of Object.entries(tw.parts || {})) src.traverse((o) => { if (o.isMesh && new RegExp(re).test(o.name) && f.rear && !o.geometry.userData.rear) {
       // the AK's receiver end (rear trunnion and dust cover lip) is painted pale grey in the file: the faces at the back of
       // the receiver that look back down the gun take the receiver's own dark steel (a vertex tint, once per shared mesh)
@@ -1148,26 +1275,41 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
     if (cg) realAnchors(g, F, mid, cg);
     if (cg) { realSights(g, F, mid); sockets(g); }   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
     if (hands) {
-      const P = gunParts(src);
+      realParts(src, F, box, tw, mid); g.updateMatrixWorld(true);   // parts the file names its own way, or has only as a shell inside a bigger mesh
+      const P = gunParts(src), cyl = src.getObjectByName('cyl');
+      if (cyl) {   // a revolver's cylinder: on a crane hinged under its left side, so it swings out to the left (rotation.z) for the reload
+        const bb = new THREE.Box3().setFromObject(cyl), piv = new THREE.Group(); g.worldToLocal(bb.min); g.worldToLocal(bb.max);
+        piv.position.set(Math.min(bb.min.x, bb.max.x) + Math.abs(bb.max.x - bb.min.x) * 0.3, Math.min(bb.min.y, bb.max.y) - 0.002, (bb.min.z + bb.max.z) / 2); g.add(piv); g.updateMatrixWorld(true); piv.attach(cyl); ud.cyl = piv;
+        if (!ud.magGroup && ud.leftArm) { ud.magGroup = new THREE.Group(); g.add(ud.magGroup); ud.magPos = piv.position.clone().add(new THREE.Vector3(-0.02, 0.015, 0)); } }   // (an empty stand-in for the magazine, at the open cylinder: the reload's hand path and timing run off it, so the speed-loader hand goes to the cylinder)
+      // no magazine to be had from the model (it is one shell, the magazine inside the grip): the built magazine stands in,
+      // drawn only while it is out of the gun (game.js reloadPose)
+      if (!P.mag && ud.magGroup && !ud.cyl && !(W_BY_ID[id] || {}).shellReload && (W_BY_ID[id] || {}).reload) { ud.magGroup.traverse((c) => { if (c.isMesh) c.visible = true; }); ud.magGroup.visible = false; ud.magGhost = true; }
+      if (P.mag && !ud.magGroup && ud.leftArm) { const mgp = new THREE.Group(), bb = new THREE.Box3().setFromObject(P.mag); g.add(mgp); g.updateMatrixWorld(true); ud.magGroup = mgp; ud.magPos = g.worldToLocal(bb.getCenter(new THREE.Vector3())); }   // the built stand-in had no magazine of its own (a drum, a top-mounted box): the model's is the one the reload moves
       if (P.mag && ud.magGroup) ud.magGroup.attach(P.mag);
       if (P.slide && ud.slide) ud.slide.attach(P.slide);
       if (P.pump && ud.pump) ud.pump.attach(P.pump);
       if (P.bolt || P.boltback) { const bg = new THREE.Group(); g.add(bg); g.updateMatrixWorld(true); if (P.bolt) bg.attach(P.bolt); if (P.boltback) bg.attach(P.boltback); ud.bolt = bg; ud.boltTravel = mid === 'sniper' ? 0.09 : mid === 'ak_tactical' || mid === 'aks' ? 0.1 : 0.07; }
+      g.updateMatrixWorld(true); for (const k of ['mag', 'slide', 'pump', 'bolt', 'boltback']) if (P[k]) realMerge(P[k], mid, 'hi:' + k, null);   // a part of many meshes (a belt of loose rounds) moves as one
+      if (cyl) realMerge(ud.cyl, mid, 'hi:cyl', null);
     }
+    realMerge(src, mid, hands && HQ ? 'hi' : full && HQ ? 'hi-full' : 'lo', tw.parts ? new RegExp(Object.keys(tw.parts).join('|')) : null);   // what is left never moves: one mesh per material
+    g.updateMatrixWorld(true);   // (the merged meshes are new: the paint below is placed by where each mesh sits in the gun)
     if (tex) {   // a skin: painted side-on along the gun (u along the barrel, v up), over the model's own finish
       const du = cb.max.z - cb.min.z || 1, dv = cb.max.y - cb.min.y || 1, inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
-      src.traverse((o) => {
-        if (!o.isMesh) return;
-        const base = o.material, m = base.clone(), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-        m.onBeforeCompile = (sh) => {
+      const paint = (o) => {
+        if (!o.isMesh || isBuiltArm(o) || !o.visible) return;
+        const base = o.material, m = base.clone(), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), wornU = base.userData.wear ? wearUniforms(0.3 + 1.1 * (tex.userData.float ?? 0.15), 1) : null;   // the item's own wear value: Factory New barely marked, Battle-Scarred chipped to the steel
+        m.onBeforeCompile = (sh, rr) => {
+          if (base.onBeforeCompile) base.onBeforeCompile.call(m, sh, rr); if (wornU) Object.assign(sh.uniforms, wornU);   // the model material's own passes first (first-person clamp, wear): paint chips where the edges wear
           Object.assign(sh.uniforms, { skinMap: { value: tex }, skinM: { value: M }, skinB: { value: new THREE.Vector4(cb.max.z, du, cb.min.y, dv) } });
           sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 skinM; varying vec3 vGunP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGunP = (skinM * vec4(position, 1.0)).xyz;');
           sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D skinMap; uniform vec4 skinB; varying vec3 vGunP;')
             .replace('#include <map_fragment>', '#include <map_fragment>\n\t{ vec4 sk = texture2D(skinMap, vec2((skinB.x - vGunP.z) / skinB.y, (vGunP.y - skinB.z) / skinB.w)); float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = sk.rgb * mix(0.55, 1.35, smoothstep(0.0, 0.5, l)); }');
         };
-        m.customProgramCacheKey = () => 'realgun-skin';
+        m.customProgramCacheKey = () => 'realgun-skin' + (base.customProgramCacheKey ? base.customProgramCacheKey() : '');
         o.material = m;
-      });
+      };
+      src.traverse(paint); if (hands) for (const part of [ud.slide, ud.pump]) if (part) part.traverse(paint);   // the slide and the forend are painted with the gun (they were left bare steel in first person); magazine, bolt and cylinder stay bare
     }
     ud.real = mid;
   });
@@ -1266,36 +1408,132 @@ function realSights(g, F, mid) {
 // first person: the gun sits 40 cm from the eye with the sun often behind you, so any flat face turned to the camera
 // mirrors the sun at full strength (the AK's receiver end read as a white block). The gun's own sun highlight is kept
 // below white and its finish never polished below roughness 0.45; reflections of the sky and the fill are untouched
-const vmMats = new WeakMap();
-function vmGunMat(m) {
-  if (vmMats.has(m)) return vmMats.get(m);
-  const c = m.clone(), prev = m.onBeforeCompile, key = m.customProgramCacheKey;
-  c.onBeforeCompile = (sh, r) => { if (prev) prev.call(c, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = max(roughnessFactor, 0.45);')
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.45));'); };
-  c.customProgramCacheKey = () => (key ? key.call(m) : '') + '-vmgun';
-  vmMats.set(m, c); return c;
+// ---- wear on the real models (Medium and up) -------------------------------------------------------------------------
+// The files bring their own colour, normal, roughness and metal maps; what they lack is use. One shared 128 px tiling
+// texture (built here once, 64 KB, no download) carries four kinds of mark: R hairline scratches, G slow blotches (where
+// dust settles and where hands rub), B fingerprint ridges, A fine grain. The shader lays them over the model's own maps
+// in its texture space, and reads how sharply the surface turns (screen derivatives) to wear edges through: a metal
+// part polishes bright along its edges, paint and polymer scuff paler and smoother there, dust dulls the hollows (the
+// model's own occlusion map), an oil film darkens and gloss-coats patches of steel, and smooth plastic shows prints.
+// Which treatment a pixel gets comes from the model's own metalness and roughness there, so steel, polymer, wood and
+// rubber on one mesh each wear their own way. No extra meshes or draw calls; two texture reads. Low tiers skip it all.
+let wearTexC = null;
+export function wearTexture() {
+  if (wearTexC) return wearTexC;
+  const N = 128, d = new Uint8Array(N * N * 4); let sd = 1234567; const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const lat = (n) => { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = rnd(); return a; };
+  const L = [[8, lat(8), 0.5], [16, lat(16), 0.3], [32, lat(32), 0.2]];   // tiling value noise, three octaves
+  const noise = (x, y) => { let v = 0; for (const [n, a, w] of L) { const fx = x / N * n, fy = y / N * n, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const g = (i, j) => a[((j % n + n) % n) * n + ((i % n + n) % n)]; v += w * ((g(x0, y0) * (1 - sx) + g(x0 + 1, y0) * sx) * (1 - sy) + (g(x0, y0 + 1) * (1 - sx) + g(x0 + 1, y0 + 1) * sx) * sy); } return v; };
+  const R = new Float32Array(N * N), B = new Float32Array(N * N);
+  for (let k = 0; k < 70; k++) {   // scratches: straight hairlines, mostly along one direction (the way a gun goes in and out of a holster or a rack), wrapping at the edges
+    let x = rnd() * N, y = rnd() * N; const a = (rnd() < 0.7 ? 0.2 : 1.6) + (rnd() - 0.5) * 0.7, len = 6 + rnd() * rnd() * 70, w = 0.35 + rnd() * 0.65, dx = Math.cos(a), dy = Math.sin(a);
+    for (let t = 0; t < len; t += 0.5) { const fade = Math.sin(Math.PI * t / len); for (let o = -1; o <= 1; o++) { const px = ((Math.round(x - dy * o) % N) + N) % N, py = ((Math.round(y + dx * o) % N) + N) % N, i = py * N + px; R[i] = Math.max(R[i], w * fade * (o ? 0.25 : 1)); } x += dx * 0.5; y += dy * 0.5; }
+  }
+  const prints = Array.from({ length: 5 }, () => [rnd() * N, rnd() * N, 9 + rnd() * 6, rnd() * 3.14, 0.6 + rnd() * 0.4]);   // fingerprints: oval patches of concentric ridges
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let b = 0;
+    for (const [cx, cy, r, a, e] of prints) { let ux = x - cx, uy = y - cy; ux -= Math.round(ux / N) * N; uy -= Math.round(uy / N) * N; const px = ux * Math.cos(a) + uy * Math.sin(a), py = (uy * Math.cos(a) - ux * Math.sin(a)) / e, q = Math.hypot(px, py);
+      if (q < r) b = Math.max(b, (0.5 + 0.5 * Math.sin(q * 2.6 + Math.atan2(py, px) * 1.5 + noise(x * 3, y * 3) * 3)) * (1 - (q / r) ** 3)); }
+    B[y * N + x] = b; }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; d[i * 4] = Math.round(255 * Math.min(1, R[i])); d[i * 4 + 1] = Math.round(255 * Math.min(1, Math.max(0, (noise(x, y) - 0.25) * 2))); d[i * 4 + 2] = Math.round(255 * B[i]); d[i * 4 + 3] = Math.round(255 * rnd()); }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  return (wearTexC = t);
+}
+const WEAR_GLSL = `
+#ifdef USE_MAP
+  {
+    vec4 gwA = texture2D(gWearT, vMapUv * gWearS.x), gwB = texture2D(gWearT, vMapUv * gWearS.y + 0.37);   // fine marks, and the slow patches that say where they gather
+    vec3 gdn = fwidth(normalize(vNormal)); float gcurv = length(gdn) / (length(fwidth(vViewPosition)) + 1e-5);   // how sharply the surface turns, per metre
+    float gmet = step(0.5, metalnessFactor), gK = gWearK.x;
+    float gedge = smoothstep(70.0, 300.0, gcurv) * smoothstep(0.25, 0.6, gwB.g + gwA.a * 0.35) * clamp(gK, 0.0, 1.4);
+    float gscr = gwA.r * smoothstep(0.3, 0.6, gwB.g) * clamp(gK * 1.2, 0.0, 1.0);
+    float glum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    // edges: bare polished steel on metal and on paint over metal; on polymer, wood and rubber a paler, smoother rub
+    vec3 gbare = mix(mix(diffuseColor.rgb, vec3(glum), 0.5) * 1.35 + 0.05, vec3(0.62, 0.63, 0.66), max(gmet, gWearK.y));
+    diffuseColor.rgb = mix(diffuseColor.rgb, gbare, gedge * 0.85);
+    metalnessFactor = mix(metalnessFactor, 1.0, gedge * max(gmet, gWearK.y));
+    roughnessFactor = mix(roughnessFactor, 0.28 + 0.2 * (1.0 - max(gmet, gWearK.y)), gedge);
+    // scratches: a bright hairline through the finish on metal, a pale scuff on everything else
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.06, gscr * (0.35 + 0.35 * gmet));
+    roughnessFactor = mix(roughnessFactor, mix(min(1.0, roughnessFactor + 0.2), max(0.1, roughnessFactor * 0.45), gmet), gscr);
+    // oil on steel: a darker, glossier film in patches; fingerprints on anything smooth: ridges of skin oil
+    float goil = smoothstep(0.55, 0.8, gwB.g) * gmet * 0.7 * gWearK.z;
+    roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.6, goil); diffuseColor.rgb *= 1.0 - goil * 0.1;
+    float gprint = gwA.b * smoothstep(0.35, 0.15, gwB.g) * (1.0 - smoothstep(0.45, 0.8, roughnessFactor)) * gWearK.z;
+    roughnessFactor = clamp(roughnessFactor + gprint * 0.22, 0.04, 1.0); diffuseColor.rgb *= 1.0 + gprint * 0.06;
+    // dust: a pale matte film, thickest in the hollows the model's own occlusion map marks and in slow patches
+    float gdust = smoothstep(0.5, 0.95, gwB.g * 0.55 + gwA.a * 0.3 + 0.1) * gWearK.w * 0.45;
+    #ifdef USE_AOMAP
+      gdust = clamp(gdust + (1.0 - texture2D(aoMap, vAoMapUv).r) * 1.4 * gWearK.w, 0.0, 1.0);
+    #endif
+    gdust *= 1.0 - gedge;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.39, 0.34), gdust * 0.3); roughnessFactor = mix(roughnessFactor, 0.95, gdust * 0.6); metalnessFactor *= 1.0 - gdust * 0.5;
+  }
+#endif`;
+// the wear numbers of a material: x how worn (0 factory new .. 1.4 battle scarred), y paint over metal (1: edges chip to
+// steel even where the model's own map says not metal: skins), z oil and prints, w dust
+const wearUniforms = (k = 0.6, paint = 0) => ({ gWearT: { value: wearTexture() }, gWearS: { value: new THREE.Vector2(6.0, 2.3) }, gWearK: { value: new THREE.Vector4(k, paint, 1, 0.55 + 0.4 * Math.min(1, k)) } });
+function wearPatch(sh, U) {
+  Object.assign(sh.uniforms, U);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D gWearT; uniform vec2 gWearS; uniform vec4 gWearK;').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>' + WEAR_GLSL);
+}
+// first person: the gun sits 40 cm from the eye with the sun often behind you, so any flat face turned to the camera
+// mirrors the sun at full strength (the AK's receiver end read as a white block). The gun's own sun highlight is kept
+// below white and its finish never polished below roughness 0.45; reflections of the sky and the fill are untouched
+const vmClamp = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = max(roughnessFactor, 0.45);')
+  .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.45));'); };
+// a real model's material as the game draws it: worn (Medium and up), and tamed for the first-person view
+const realMats = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap()];
+function realMat(m, hands) {
+  const wear = HQ && m.isMeshStandardMaterial && !m.transparent, C = realMats[(hands ? 1 : 0) + (wear ? 2 : 0)];
+  if (!wear && !hands) return m;
+  if (C.has(m)) return C.get(m);
+  const c = m.clone(), prev = m.onBeforeCompile, key = m.customProgramCacheKey, U = wear ? wearUniforms() : null;
+  c.onBeforeCompile = (sh, r) => { if (prev) prev.call(c, sh, r); if (hands) vmClamp(sh); if (wear) wearPatch(sh, U); };   // (the clamp first: the wear then works on the clamped roughness)
+  c.customProgramCacheKey = () => (key ? key.call(m) : '') + (hands ? '-vmgun' : '') + (wear ? '-wear' : '');
+  if (wear) { c.extensions = { ...(c.extensions || {}), derivatives: true }; c.userData.wear = U; }
+  C.set(m, c); return c;
 }
 let armMatC = null;
 export const isBuiltArm = (o) => !!armMatC && o.material === armMatC;   // the built arms (fparms.js hides them while the real arms hold the gun)
 const armMat = () => armMatC || (armMatC = HQ ? gunSurface(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.9, envMapIntensity: 0.4 }), 'gcloth', { tile: 22, normal: 1.6, albedo: 1.0, rough: 0.1 }) : new THREE.MeshMatcapMaterial({ vertexColors: true, matcap: matcapTex('satin') }));   // woven sleeve / glove fabric
+// muzzle flashes: four shapes painted once into one small picture (a tight star, a ragged burst, a long-tongued one, a
+// fat ball), and every shot picks one, turns it, and sizes it by the gun and by chance, so no two shots flash alike
 let flashTex = null;
-function muzzleFlash(z, k = 1) {
-  if (!flashTex) {
-    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-    const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,220,120,.9)'); gr.addColorStop(0.6, 'rgba(255,140,40,.35)'); gr.addColorStop(1, 'rgba(255,100,0,0)');
-    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-    x.globalCompositeOperation = 'lighter'; x.strokeStyle = 'rgba(255,230,160,.8)'; x.lineWidth = 3; for (let a = 0; a < 6; a++) { x.beginPath(); x.moveTo(32, 32); x.lineTo(32 + Math.cos(a) * 30, 32 + Math.sin(a) * 30); x.stroke(); }
-    flashTex = new THREE.CanvasTexture(c);
+function flashAtlas() {
+  if (flashTex) return flashTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); let sd = 97; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 4; k++) {
+    const cx = 32 + (k & 1) * 64, cy = 32 + (k >> 1) * 64, R = [22, 28, 20, 30][k];
+    x.save(); x.beginPath(); x.rect(cx - 32, cy - 32, 64, 64); x.clip(); x.globalCompositeOperation = 'lighter';
+    const gr = x.createRadialGradient(cx, cy, 0, cx, cy, R); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(0.25, 'rgba(255,220,120,.9)'); gr.addColorStop(0.6, 'rgba(255,140,40,.35)'); gr.addColorStop(1, 'rgba(255,100,0,0)');
+    x.fillStyle = gr; x.fillRect(cx - 32, cy - 32, 64, 64);
+    const n = [6, 9, 4, 5][k];
+    for (let a = 0; a < n; a++) { const an = a / n * 6.283 + rnd() * 0.7, len = (k === 2 && a === 0 ? 31 : 14 + rnd() * 16), wd = 1.5 + rnd() * (k === 3 ? 5 : 3);
+      x.strokeStyle = `rgba(255,${200 + Math.round(rnd() * 40)},${120 + Math.round(rnd() * 60)},${0.5 + rnd() * 0.4})`; x.lineWidth = wd; x.lineCap = 'round'; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(an) * len, cy + Math.sin(an) * len); x.stroke(); }
+    x.restore();
   }
-  const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  return (flashTex = new THREE.CanvasTexture(c));
+}
+function muzzleFlash(z, k = 1) {
+  const tex = flashAtlas().clone(); tex.repeat.set(0.5, 0.5); tex.needsUpdate = true;   // (shares the picture; its own corner of it)
+  const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const a = new THREE.Mesh(new THREE.PlaneGeometry(0.16 * k, 0.16 * k), m); g.add(a);
   const b = new THREE.Mesh(new THREE.PlaneGeometry(0.1 * k, 0.26 * k), m); b.rotation.y = Math.PI / 2; b.position.z = -0.08 * k; g.add(b);
   const c2 = b.clone(); c2.rotation.set(0, Math.PI / 2, Math.PI / 2); g.add(c2);
-  g.position.set(0, 0.006, -z); g.visible = false;
+  g.position.set(0, 0.006, -z); g.visible = false; g.userData.tex = tex;
   return g;
 }
-
+// a shot: this flash's shape, turn and size for it. Bigger for a shotgun or a long rifle cartridge; a suppressor hides
+// most of it (a dim flicker on some shots, nothing on others)
+const FLASH_K = { pistol: 1, zeus: 0.5, smg: 0.85, rifle: 1, heavy: 1.25, sniper: 1.35 };
+export function fireFlash(flash, w, sup = false) {
+  if (!flash) return;
+  const t = flash.userData.tex, c = (Math.random() * 4) | 0; if (t) t.offset.set((c & 1) * 0.5, (c >> 1) * 0.5);
+  const s = (FLASH_K[w && w.cat] || 1) * (sup ? 0.3 : 1) * (0.7 + Math.random() * 0.6);
+  flash.rotation.z = Math.random() * 6.283; flash.scale.set(s * (0.85 + Math.random() * 0.3), s * (0.85 + Math.random() * 0.3), s * (0.6 + Math.random() * 0.9));
+  flash.visible = !(sup && Math.random() < 0.5);
+}
 // ---- knives ---------------------------------------------------------------------------------------------------------
 export function makeKnife(knifeId, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = true) {
   const k = KNIFE_BY_ID[knifeId], model = k ? k.model : 'default', g = new THREE.Group();

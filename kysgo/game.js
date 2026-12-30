@@ -34,14 +34,15 @@ import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMy
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
 import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
-import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow } from './models.js';
+import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
+import { createGunFx, portOf } from './gunfx.js';
 import { budgetCache } from './lru.js';
 // how much room a prop has under a roof (0 = open sky): tall plants are potted and sized to the room
 const roomAbove = (Wx, p) => { const y = Wx.H(Math.floor(p.x), Math.floor(p.z)), r = Wx.roofAt ? Wx.roofAt(p.x, p.z) : -99; return r > y + 1 ? r - y : 0; };
-import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT } from './vmanim.js';
+import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT, handlingOf, VmRecoil, lateK, tpKick, tpReloadOf } from './vmanim.js';
 let pmT = 0;
 
 const SET_KEY = 'cs:settings:v1';
@@ -780,7 +781,7 @@ export default function start({ cfg, E, N, smoke }) {
     function resetLevel() {   // the last level's leftovers: other players' bodies, smoke, drops, decals, grenades in the air
       for (const [id, r] of rigs) { if (id === myId) continue; dropRig(r); rigs.delete(id); }
       st.players.clear(); st.bomb = null; onFx([]); onDrops([]);
-      for (const d of decals) fx.remove(d); decals.length = 0; if (cfx) cfx.clear();
+      for (const d of decals) fx.remove(d); decals.length = 0; if (cfx) cfx.clear(); gunFx.clear();
       for (const [id, f] of flying) { fx.remove(f.m); flying.delete(id); }
       if (SC) SC.reset();
     }
@@ -1110,6 +1111,7 @@ export default function start({ cfg, E, N, smoke }) {
     const vmKeyOf = (it, wid, team, knife, att) => `${wid}|${SC && SC.melee ? 'saber' : ''}|${it && it.skin ? it.skin.uid : ''}|${team}|${knife ? knife.uid : ''}|${att ? (att.optic || '') + (att.muzzle || '') : ''}|${armsOf(myId, team).join('')}`;
     const vmPre = new Map();   // first-person guns built ahead of their first draw (warmLoadout)
     let vmOld = null, vmOldKind = 'rifle';   // the weapon being put away while the next comes up
+    const vmRec = new VmRecoil();   // the view model's recoil springs (vmanim.js)
     let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false; const vmProbe = [1, 1, 1], armsBy = new Map();
     function setViewModel() {
       const it = me.cur === 4 ? { wid: me.nades[me.nadeSel] } : me.inv[me.cur];
@@ -1144,6 +1146,7 @@ export default function start({ cfg, E, N, smoke }) {
         vmArms = armsBy.get(sleeve + !!bareArm) || makeArms(sleeve, !!bareArm); if (vmArms) { armsBy.set(sleeve + !!bareArm, vmArms); if (!vmArms.root.parent) vmScene.add(vmArms.root); hideBuiltArms(vm, true); }
       }
       me.deploy = wid === 'knife' ? 0.25 : G_BY_ID[wid] ? 0.35 : (W_BY_ID[wid] || {}).cat === 'pistol' ? 0.35 : (W_BY_ID[wid] || {}).cat === 'sniper' ? 0.7 : 0.5; me.scoped = 0; audio.play('deploy');   // quick draws: fast-paced, R6-like
+      vm.userData.hand = handlingOf(W_BY_ID[wid]); vmRec.reset();   // weight and recoil of this gun (looks only)
       me.deployD = me.deploy; vm.userData.cls = vmClass(W_BY_ID[wid] || (wid === 'knife' ? { cat: 'knife' } : null), vm.userData);
       me.inspect = 0;
       // the first time a weapon is drawn after you spawn (or buy / pick it up) the action is worked once (vmanim.js)
@@ -1176,7 +1179,8 @@ export default function start({ cfg, E, N, smoke }) {
     const reloadStyle = (id) => RSTYLE[id] || ((W_BY_ID[id] || {}).cat === 'pistol' ? { tilt: 0.25, charge: 'slide' } : { tilt: 0.42, charge: 'pull' });
     function reloadPose(vm, w, k) {
       const ud = vm.userData, arm = ud.leftArm, mg = ud.magGroup;
-      if (k < 0 || !w) { arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0); if (mg) { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = true; } if (arm.userData.shell) arm.userData.shell.visible = false; return; }
+      if (ud.cyl) ud.cyl.rotation.z = 0;
+      if (k < 0 || !w) { arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0); if (mg) { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = !ud.magGhost; } if (arm.userData.shell) arm.userData.shell.visible = false; return; }
       const hand = ud.leftHand;
       if (w.shellReload) {   // one shell per cycle: the hand dips for a shell and thumbs it into the loading port
         const c = Math.sin(k * Math.PI), dip = Math.sin(k * Math.PI * 2);
@@ -1190,6 +1194,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (S.flick) vm.rotation.z += 0.35 * Math.exp(-Math.pow((k - 0.2) / 0.05, 2));       // flick the empty out
       if (S.cover) { vm.rotation.z += 0.18 * Math.sin(Math.PI * sm(0.05, 0.9, k)); vm.position.x -= 0.02 * tilt; }
       if (S.cyl) { vm.rotation.z += 0.3 * tilt; vm.rotation.x -= 0.25 * Math.exp(-Math.pow((k - 0.3) / 0.06, 2)); }   // swing out, tip up to drop the empties
+      if (S.cyl && ud.cyl) ud.cyl.rotation.z = 1.15 * sm(0.08, 0.2, k) * (1 - sm(0.66, 0.78, k));   // the cylinder itself swings out on its crane and snaps shut
       if (S.dual) vm.position.y -= 0.03 * tilt;
       const atMag = _rv.copy(ud.magPos).add(_rv2.set(0, -0.03, 0.02)), below = ud.magPos.clone().add(S.top ? _rv2.set(0.06, 0.3, 0.05) : S.cover ? _rv2.set(0.12, -0.3, 0.1) : _rv2.set(0.05, -0.38, 0.12));
       // an empty gun: the thumb drops the magazine and it falls free while the hand is already on its way to the pouch;
@@ -1226,60 +1231,38 @@ export default function start({ cfg, E, N, smoke }) {
         else if (k < 0.6) { mg.visible = true; mg.position.copy(tgt).sub(atMag); mg.rotation.set(0.2 * (1 - sm(0.36, 0.6, k)) * (k > 0.36 ? 1 : 0.6), 0, 0); }   // in the hand: out (tactical), the fresh one up, rocked in
         else { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = true; }
       }
+      if (mg && ud.magGhost) mg.visible = mg.visible && k > 0.05 && k < 0.61;   // a stand-in magazine (models.js): only seen out of the gun
       const jolt = Math.exp(-Math.pow((k - 0.61) / 0.02, 2)) * (S.heavy ? 0.02 : 0.012) + (!rack ? 0 : S.charge === 'slide' ? Math.exp(-Math.pow((k - 0.72) / 0.02, 2)) * 0.025 : S.charge === 'slap' ? Math.exp(-Math.pow((k - 0.84) / 0.015, 2)) * 0.03 : Math.exp(-Math.pow((k - (S.charge === 'pull' && ud.bolt ? 0.835 : 0.85)) / 0.025, 2)) * 0.02);   // the mag seats, then the action slams home
       vm.position.z += jolt;
     }
 
     // ---- effects: tracers, impacts, smokes, fires, grenades in flight, drops, bomb ----
     const fx = new THREE.Group(); scene.add(fx);
-    const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 0.6 });
-    const tracers = [];
-    // a tracer is the round in flight: a short bright streak that travels from the muzzle to where it hit at the
+    // tracers, spent cases and muzzle smoke live in gunfx.js: fixed pools, four draw calls in all, scaled by S.fxDensity.
+    // A tracer is the round in flight: a short bright streak that travels from the muzzle to where it hit at the
     // cartridge's real speed (ballistics.js: an AWP crosses Dust's longest street, 123 m, in 0.14 s; a Glock in 0.34 s).
     // The hit itself is decided at the trigger pull (see KYSGO.md, Stage 10: travel time)
-    const tracer = (a, b, wid) => { if (tracers.length > 24) { const t = tracers.shift(); fx.remove(t.l); t.l.geometry.dispose(); }
-      const cal = calOf(wid), v = cal ? cal.v : 700, L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1e-3, S = Math.min(L, Math.max(0.8, v * 0.004));
-      const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...a)]); const l = new THREE.Line(g, tracerMat); l.frustumCulled = false; fx.add(l);
-      tracers.push({ l, a, b, L, S, v, s: 0, t: L / v + 0.02 }); };
-    const tickTracer = (q, dt) => { q.s = Math.min(q.L, q.s + q.v * dt); const k1 = q.s / q.L, k0 = Math.max(0, q.s - q.S) / q.L, P = q.l.geometry.attributes.position, a = q.a, b = q.b;
-      P.setXYZ(0, a[0] + (b[0] - a[0]) * k0, a[1] + (b[1] - a[1]) * k0, a[2] + (b[2] - a[2]) * k0); P.setXYZ(1, a[0] + (b[0] - a[0]) * k1, a[1] + (b[1] - a[1]) * k1, a[2] + (b[2] - a[2]) * k1); P.needsUpdate = true; };
-    // spent brass: flies out of the ejection port, tumbles, bounces and tinkles, then lies there a while
-    // each gun throws its own cartridge's case (ballistics.js): a bottle-necked rifle case, a straight pistol case, a
-    // red shotgun hull with its brass head; brass, nickel or the AK's lacquered steel
-    const caseGeos = new Map(), caseMats = {};
-    const caseGeo = (c) => { const k = c.dia + ':' + c.len + ':' + c.neck + c.metal; if (caseGeos.has(k)) return caseGeos.get(k);
-      const r = c.dia / 2, L = c.len, pts = c.neck ? [[0, 0], [r * 1.02, 0], [r * 1.02, L * 0.04], [r * 0.92, L * 0.06], [r, L * 0.09], [r * 0.95, L * 0.76], [r * 0.62, L * 0.84], [r * 0.6, L], [0, L]] : [[0, 0], [r * 1.03, 0], [r * 1.03, L * 0.06], [r * 0.95, L * 0.1], [r, L * 0.13], [r * 0.98, L], [0, L]];
-      const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y - L / 2)), P.hqModels ? 10 : 6); g.rotateX(Math.PI / 2);
-      if (c.metal === 'shell') { const pa = g.attributes.position, col = new Float32Array(pa.count * 3); for (let i = 0; i < pa.count; i++) { const brass = pa.getZ(i) < -L / 2 + L * 0.28; col[i * 3] = brass ? 0.78 : 0.55; col[i * 3 + 1] = brass ? 0.58 : 0.05; col[i * 3 + 2] = brass ? 0.25 : 0.04; } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
-      caseGeos.set(k, g); return g; };
-    const caseMat = (metal) => caseMats[metal] || (caseMats[metal] = !P.hqModels ? lam(metal === 'steel' ? '#5a5848' : metal === 'nickel' ? '#c8c8c2' : metal === 'shell' ? '#a8201c' : '#c8a048')
-      : metal === 'shell' ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 })
-      : new THREE.MeshStandardMaterial({ color: metal === 'steel' ? '#57553f' : metal === 'nickel' ? '#cfcfca' : '#c89a48', metalness: metal === 'steel' ? 0.55 : 1, roughness: metal === 'steel' ? 0.5 : 0.28 }));
-    const casings = [];
-    // o: the ejection port; (rx, rz): out to the gun's right; (ax, az): forward. Brass flies right, up and a little back
-    function ejectCasing(o, rx, rz, ax, az, cal) {
-      if (!cal || cal.noEject) return;
-      let c = casings.length >= P.casings ? casings.shift() : null;   // cases on the ground at once (each one a draw): Ultra 40, Medium/High 24, Xbox 16, Performance 10; 8 s each
-      if (!c) c = { m: new THREE.Mesh(caseGeo(cal), caseMat(cal.metal)) };
-      c.m.geometry = caseGeo(cal); c.m.material = caseMat(cal.metal); c.cal = cal;
-      const shell = cal.metal === 'shell', sp = shell ? 0.7 : 1;
-      c.m.position.set(o.x + rx * 0.16 + ax * 0.32, o.y - 0.08, o.z + rz * 0.16 + az * 0.32); c.m.rotation.set(Math.random() * 6, Math.random() * 6, 0);
-      c.v = new THREE.Vector3(rx * (1.6 + Math.random()) * sp - ax * 0.3, (1.6 + Math.random() * 0.8) * sp, rz * (1.6 + Math.random()) * sp - az * 0.3); c.spin = (18 + Math.random() * 10) * (shell ? 0.6 : 1); c.t = 0; c.bounced = 0;
-      fx.add(c.m); casings.push(c);
+    const fxD = () => S.fxDensity ?? 1;
+    const gunFx = createGunFx({ scene: fx, hq: !!P.hqModels, density: fxD, ground: (x, z, y) => (W ? W.groundAt(x, z, y) : 0), top: (x, z) => (W && W.topAt ? W.topAt(x, z) : -1e9),
+      onBounce: (x, y, z, hull, wall) => audio.at('case', x, y, z, cam, wall ? 12 : 14, wall ? 'metal' : hull ? 'shell' : W ? W.matName(W.mat[W.idx(Math.floor(x), Math.floor(z))]) : 'concrete') });
+    const tracer = (a, b, wid) => { const cal = calOf(wid); gunFx.tracer(a[0], a[1], a[2], b[0], b[1], b[2], cal ? cal.v : 700); };
+    // a point on the first-person gun (gun space) as a place in the world. The gun is drawn by its own camera with its own
+    // field of view, so the point is carried across to the same place on the screen
+    const _fpv = new THREE.Vector3(), _ej = new THREE.Vector3(), _ed = new THREE.Vector3();
+    const fpWorld = (v, out = _fpv) => { vm.updateWorldMatrix(true, false); out.copy(v).applyMatrix4(vm.matrixWorld); const r = Math.tan(vmCam.fov * Math.PI / 360) / Math.tan(cam.fov * Math.PI / 360); out.x *= r; out.y *= r; return out.applyMatrix4(cam.matrixWorld); };
+    // spent brass: out of the gun's own ejection port, the way that gun throws it (gunfx.js portOf), sized by its
+    // cartridge (ballistics.js); it tumbles, bounces and tinkles, then lies there a while
+    function ejectFP(w, cal) {   // your own gun
+      if (!vm || !vm.userData.grip || !cal) return; const Q = portOf(w), g = vm.userData.grip;
+      fpWorld(_ej.set(g.x + Q[0], g.y + Q[1], g.z + Q[2]), _ej); _ed.set(Q[3], Q[4], Q[5]).transformDirection(vm.matrixWorld).transformDirection(cam.matrixWorld);
+      gunFx.eject(_ej.x, _ej.y, _ej.z, _ed.x, _ed.y, _ed.z, Q[6], cal, me.vx || 0, me.vz || 0);
     }
-    function stepCasings(dt) {
-      stepDrops(dt);
-      for (let i = casings.length - 1; i >= 0; i--) {
-        const c = casings[i]; c.t += dt;
-        if (c.t > 8) { fx.remove(c.m); casings.splice(i, 1); continue; }
-        if (c.bounced > 2) continue;
-        const px = c.m.position.x, pz = c.m.position.z;
-        c.v.y -= 9.8 * dt; c.m.position.addScaledVector(c.v, dt); c.m.rotation.x += c.spin * dt; c.m.rotation.z += c.spin * 0.7 * dt;
-        if (W && W.topAt && W.topAt(c.m.position.x, c.m.position.z) > c.m.position.y + 0.02) { c.m.position.x = px; c.m.position.z = pz; c.v.x *= -0.3; c.v.z *= -0.3; if (c.bounced < 1) audio.at('case', px, c.m.position.y, pz, cam, 12, 'metal'); }   // a case that hits a wall drops off it (it used to fall inside the wall)
-        const g = W ? W.groundAt(c.m.position.x, c.m.position.z, c.m.position.y + 0.3) : 0;
-        if (c.m.position.y < g + 0.005) { c.m.position.y = g + 0.005; if (c.v.y < -0.6) { c.v.y *= -0.35; c.v.x *= 0.5; c.v.z *= 0.5; c.spin *= 0.5; c.bounced++; if (c.bounced === 1) audio.at('case', c.m.position.x, c.m.position.y, c.m.position.z, cam, 14, c.cal && c.cal.metal === 'shell' ? 'shell' : W.matName(W.mat[W.idx(Math.floor(c.m.position.x), Math.floor(c.m.position.z))])); } else { c.bounced = 3; c.m.rotation.set(Math.PI / 2, Math.random() * 6, 0); } }
-      }
+    function ejectTP(rg, w, cal, o, ax, az) {   // someone else's: from the gun in their hands (or beside the shot's origin if they are not drawn)
+      const gm = rg && rg.tpGun && rg.tpGun.visible && rg.tpGun.children[0], Q = portOf(w);
+      if (gm && gm.userData.grip) { const g = gm.userData.grip; gm.updateWorldMatrix(true, false); _ej.set(g.x + Q[0], g.y + Q[1], g.z + Q[2]).applyMatrix4(gm.matrixWorld); _ed.set(Q[3], Q[4], Q[5]).transformDirection(gm.matrixWorld); gunFx.eject(_ej.x, _ej.y, _ej.z, _ed.x, _ed.y, _ed.z, Q[6], cal); }
+      else gunFx.eject(o[0] - az * 0.16 + ax * 0.32, o[1] - 0.08, o[2] + ax * 0.16 + az * 0.32, -az * 0.8, 0.6, ax * 0.8, 2.4, cal);
     }
+    function stepCasings(dt) { stepDrops(dt); gunFx.tick(dt); }
     // what a bullet throws up depends on what it hit
     const IMPACT = { metal: { colors: ['#fff3c0', '#ffd27a', '#ffffff'], n: 8, speed: 3.2, up: 0.3, size: 0.012, life: 0.22 }, cred: 'metal', cblue: 'metal', cgreen: 'metal', corange: 'metal', bus: 'metal', potty: 'metal',
       wood: { colors: ['#8a5a2a', '#c89a5a', '#5a3a1a'], n: 6, speed: 1.8, up: 0.6, size: 0.018, life: 0.6 }, crate: 'wood', darkwood: 'wood', fence: 'wood',
@@ -1636,10 +1619,10 @@ export default function start({ cfg, E, N, smoke }) {
       const w = W_BY_ID[m.wid] || {}; const snd = typeof m.s === 'string' ? m.s : shotSound(m.wid, null, false);
       audio.at(snd, m.o[0], m.o[1], m.o[2], cam, w.silenced || m.sup ? 25 : w.cat === 'knife' ? 12 : 110);
       if (cfx && w.cat !== 'knife' && w.cat !== 'zeus') { const L = m.e ? Math.hypot(m.e[0] - m.o[0], m.e[1] - m.o[1], m.e[2] - m.o[2]) || 1 : 1, dx = m.e ? (m.e[0] - m.o[0]) / L : 0, dz = m.e ? (m.e[2] - m.o[2]) / L : 0; cfx.muzzle(m.o[0] + dx * 0.8, m.o[1] - 0.1, m.o[2] + dz * 0.8, w.silenced || m.sup ? 0.25 : 0.8); if (m.e) cfx.tracer({ x: m.o[0], y: m.o[1], z: m.o[2] }, { x: m.e[0], y: m.e[1], z: m.e[2] }); }
-      if (w.cat && w.cat !== 'knife' && w.cat !== 'zeus' && m.e && Math.hypot(m.o[0] - cam.position.x, m.o[2] - cam.position.z) < 15) { const L = Math.hypot(m.e[0] - m.o[0], m.e[2] - m.o[2]) || 1, ax = (m.e[0] - m.o[0]) / L, az = (m.e[2] - m.o[2]) / L; ejectCasing({ x: m.o[0], y: m.o[1], z: m.o[2] }, -az, ax, ax, az, calOf(m.wid)); }   // other players' brass, near you
+      if (w.cat && w.cat !== 'knife' && w.cat !== 'zeus' && m.e && Math.hypot(m.o[0] - cam.position.x, m.o[2] - cam.position.z) < 15) { const L = Math.hypot(m.e[0] - m.o[0], m.e[2] - m.o[2]) || 1, ax = (m.e[0] - m.o[0]) / L, az = (m.e[2] - m.o[2]) / L; ejectTP(rigs.get(m.id), w, calOf(m.wid), m.o, ax, az); gunFx.shot(m.id, m.o[0] + ax * 0.8, m.o[1] - 0.1, m.o[2] + az * 0.8, w.cat === 'pistol' ? 0.6 : 1, !!m.sup); }   // other players' brass and barrel smoke, near you
       if (m.e && w.cat !== 'knife') { tracer(m.o, m.e, m.wid); if (parts) parts.emit(m.e[0], m.e[1], m.e[2], { n: 3, colors: ['#8a8070', '#ffd27a'], speed: 1.2, up: 0.5, size: 0.03, life: 0.35 }); }
       if (m.id === specId && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { specKick = Math.min(specKick + (W_BY_ID[m.wid].kick || 0.02) * 0.9, 0.09); specFlashT = 0.045; }
-      const r = rigs.get(m.id); if (r) { r.flashT = 0.05; if (r.soldier && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') soldierEvent(r, 'fire'); }
+      const r = rigs.get(m.id); if (r) { r.flashT = 0.05; { const gf = r.tpGun && r.tpGun.children[0]; if (gf && gf.userData.flash) fireFlash(gf.userData.flash, W_BY_ID[m.wid], !!m.sup); } if (r.soldier && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { soldierEvent(r, 'fire'); tpKick(r, W_BY_ID[m.wid]); } }
     }
     function onBomb(b) { st.bomb = b ? { s: b.state, x: b.x, y: b.y, z: b.z, t: b.timer, site: b.site } : null; }
     function onDrops(d) { st.drops = d || []; syncDrops(); }
@@ -1860,7 +1843,7 @@ export default function start({ cfg, E, N, smoke }) {
           for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < 8 && Math.abs(q.y - data.y) < 4) soldierShove(rg2, bx || 0.01, bz, 1.9 * (1 - bd / 8)); }   // the blast wave: everyone standing within 8 m is rocked away from it
           // the blast moves what lies loose: bodies already down (their ragdoll wakes) and spent cases on the floor
           for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, 5, 6);
-          for (const c of casings) { const dx = c.m.position.x - data.x, dz = c.m.position.z - data.z, d = Math.hypot(dx, dz); if (d < 4) { const k = 7 * (1 - d / 4) / Math.max(0.3, d); c.v.set(dx * k, 2.5 + 3 * (1 - d / 4), dz * k); c.bounced = 0; c.spin = 20; } } }
+          gunFx.blast(data.x, data.z, 4); }
         if (data.type === 'flash') flashBy(data);
       }
       if (type === 'emote' && data && EMOTE_BY_ID[data.e]) {
@@ -2046,9 +2029,9 @@ export default function start({ cfg, E, N, smoke }) {
       const adsSpread = () => { const [st0, mv, jp] = w.inacc || [0.005, 0.03, 0.1]; return st0 * 0.25 + (me.onGround ? 0 : jp) + Math.max(0, speedOf(me) / (w.speed * U) - 0.34) * mv * 0.5; };
       const RH = rhK(), rc = { up: 0, side: 0 },   // recoil moves your view (below), so bullets always go where the crosshair is
         sp = (adsOn ? adsSpread() : spreadOf(w, me, me.scoped > 0, me.spray)) * (me.flash > 1 ? 1.3 : 1);
-      me.shotK = 1; me.shotRoll = Math.random() - 0.5;
-      if (w.cat !== 'knife' && w.cat !== 'zeus') { const fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw), cal = calOf(w.id), pumped = w.shellReload && !w.auto; const ej = () => ejectCasing({ x: eye.x + fx2 * 0.2, y: eye.y - 0.04, z: eye.z + fz2 * 0.2 }, Math.cos(me.yaw) * S.hand, -Math.sin(me.yaw) * S.hand, fx2, fz2, cal); if (pumped || w.cat === 'sniper' && w.rpm < 60) setTimeout(ej, pumped ? 300 : 520); else ej(); }   // a pump gun throws its hull when it is racked, a bolt-action when the bolt comes back
-      if (parts && w.cat !== 'knife' && w.cat !== 'zeus' && Math.random() < 0.5) { const fx2 = -Math.sin(me.yaw) * Math.cos(me.pitch), fy2 = Math.sin(me.pitch), fz2 = -Math.cos(me.yaw) * Math.cos(me.pitch); parts.smoke(eye.x + fx2 * 1.0 + Math.cos(me.yaw) * 0.12 * S.hand, eye.y + fy2 * 1.0 - 0.08, eye.z + fz2 * 1.0 - Math.sin(me.yaw) * 0.12 * S.hand, { size: 0.12, life: 0.8, alpha: 0.3 }); }   // a wisp of muzzle smoke
+      me.shotK = 1; me.shotRoll = Math.random() - 0.5; vmRec.kick(handlingOf(w), me.ads);
+      if (w.cat !== 'knife' && w.cat !== 'zeus') { const fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw), cal = calOf(w.id), pumped = w.shellReload && !w.auto; const ej = () => ejectFP(w, cal); if (pumped || w.cat === 'sniper' && w.rpm < 60) setTimeout(ej, pumped ? 300 : 520); else ej(); }   // a pump gun throws its hull when it is racked, a bolt-action when the bolt comes back
+      if (parts && w.cat !== 'knife' && w.cat !== 'zeus' && Math.random() < 0.5 * Math.min(1, fxD())) { const fx2 = -Math.sin(me.yaw) * Math.cos(me.pitch), fy2 = Math.sin(me.pitch), fz2 = -Math.cos(me.yaw) * Math.cos(me.pitch); parts.smoke(eye.x + fx2 * 1.0 + Math.cos(me.yaw) * 0.12 * S.hand, eye.y + fy2 * 1.0 - 0.08, eye.z + fz2 * 1.0 - Math.sin(me.yaw) * 0.12 * S.hand, { size: 0.12, life: 0.8, alpha: 0.3 }); }   // a wisp of muzzle smoke
       me.spray++; me.sprayT = 0.4 + 60 / w.rpm; me.lastGun = w.id; me.lastShotAt = performance.now(); me.lastScoped = me.scoped > 0;
       if (w.zoom && me.scoped && w.cat === 'sniper') me.unscopeAfterShot = true;
       const players = shotTargets();
@@ -2095,10 +2078,11 @@ export default function start({ cfg, E, N, smoke }) {
       toHost('shot', { w: w.id, h: hits.map((h) => ({ id: h.id, group: h.group, pen: +h.pen.toFixed(2) })), o: [eye.x, eye.y, eye.z], e: end ? [end.x, end.y, end.z] : null, sup: sup ? 1 : 0 });
       if (end && w.cat !== 'zeus') tracer([eye.x + Math.cos(me.yaw) * 0.15 * S.hand, eye.y - 0.1, eye.z - Math.sin(me.yaw) * 0.15 * S.hand], [end.x, end.y, end.z], w.id);
       if (cfx && w.cat !== 'zeus') { const fx3 = -Math.sin(me.yaw), fz3 = -Math.cos(me.yaw); cfx.muzzle(eye.x + fx3 * 0.7, eye.y - 0.1, eye.z + fz3 * 0.7, sup ? 0.25 : 1); if (end) cfx.tracer(eye, end);
-        if (me.spray >= 4 && !sup) { const sx = eye.x + fx3 * 0.6 + Math.cos(me.yaw) * 0.12 * S.hand, sy = eye.y - 0.1, sz = eye.z + fz3 * 0.6 - Math.sin(me.yaw) * 0.12 * S.hand; setTimeout(() => cfx && cfx.barrelSmoke(sx, sy, sz), 160); } }
+        if (me.spray >= 4 && !sup && fxD() > 0) { const sx = eye.x + fx3 * 0.6 + Math.cos(me.yaw) * 0.12 * S.hand, sy = eye.y - 0.1, sz = eye.z + fz3 * 0.6 - Math.sin(me.yaw) * 0.12 * S.hand; setTimeout(() => cfx && cfx.barrelSmoke(sx, sy, sz), 160); } }
       audio.play(sup ? supSound(w) : shotSound(w.id, it.skin, false), sup ? 0.45 : 0.8); padBuzz('fire', 1);
       if (parts && w.cat !== 'zeus') { const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw), fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw); parts.emit(eye.x + rx * 0.18 * S.hand + fx2 * 0.35, eye.y - 0.12, eye.z + rz * 0.18 * S.hand + fz2 * 0.35, { n: 1, colors: [w.pellets > 1 ? '#c8321e' : '#d4a640'], speed: 2.2, up: 0.9, size: w.cat === 'sniper' ? 0.05 : 0.035, life: 1.2, dir: { x: rx * S.hand, y: 0.3, z: rz * S.hand } }); }
-      if (vm && vm.userData.flash) { vm.userData.flash.visible = true; vm.userData.flash.rotation.z = Math.random() * 6.3; vm.userData.flash.scale.setScalar(0.8 + Math.random() * 0.5); flashT = 0.04; }
+      if (vm && vm.userData.flash) { fireFlash(vm.userData.flash, w, sup); flashT = 0.04;   // a different flash every shot (models.js); the barrel heats (gunfx.js: smoke after a long burst)
+        if (w.cat !== 'zeus') { fpWorld(vm.userData.flash.position); gunFx.shot(myId, _fpv.x, _fpv.y, _fpv.z, w.cat === 'pistol' ? 0.6 : w.cat === 'heavy' && !w.pellets ? 1.3 : 1, sup); } }
       if (it.ammo === 0 && it.reserve > 0) setTimeout(() => { if (me.inv[me.cur] === it && it.ammo === 0) startReload(); }, 250);
     }
     function knife(heavy) {
@@ -2349,7 +2333,6 @@ export default function start({ cfg, E, N, smoke }) {
 
       // grenades in flight (visual)
       for (const [id, f] of flying) { nadeStep(W, f.n, dt); f.m.position.set(f.n.x, f.n.y + 0.06, f.n.z); if (!f.n.rest) { const sp = Math.hypot(f.n.vx, f.n.vy, f.n.vz); f.m.rotation.x += dt * (f.n.roll ? sp / 0.06 * 0.5 : Math.min(14, 3 + sp * 0.7)); if (f.n.roll && sp > 0.2) f.m.rotation.y = Math.atan2(f.n.vx, f.n.vz); } f.n.age += dt; if (f.n.age > 8) { fx.remove(f.m); flying.delete(id); } }
-      for (let i = tracers.length - 1; i >= 0; i--) { tracers[i].t -= dt; if (tracers[i].s !== undefined) tickTracer(tracers[i], dt); if (tracers[i].t <= 0) { fx.remove(tracers[i].l); tracers[i].l.geometry.dispose(); tracers.splice(i, 1); } }
       for (let i = puffs.length - 1; i >= 0; i--) { puffs[i].t -= dt; puffs[i].m.scale.setScalar(1 + (0.25 - puffs[i].t) * 6); if (puffs[i].t <= 0) { fx.remove(puffs[i].m); puffs.splice(i, 1); } }
       // bomb beeps
       if (st.bomb && st.bomb.s === 'planted' && st.bomb.t != null) { bombBeep -= dt; const rate = Math.max(0.12, Math.min(1, st.bomb.t / 30)); if (bombBeep <= 0) { bombBeep = rate; audio.at('beep', st.bomb.x, st.bomb.y, st.bomb.z, cam, 50); } }
@@ -2434,7 +2417,8 @@ export default function start({ cfg, E, N, smoke }) {
         r.t += dt;
         if (p.alive && sp > 3.6 && !(spectating && p.id === spectating.id)) { r.stepT = (r.stepT || 0) - dt * sp / 3.3; if (r.stepT <= 0) { r.stepT = 1; audio.at('step', p.x, p.y, p.z, cam, 28, W.matName(W.mat[W.idx(Math.floor(p.x), Math.floor(p.z))])); } }
         if (r.emote) { r.emote.t += dt; if (r.emote.t > r.emote.dur || sp > 0.5 || !p.alive) r.emote = null; }
-        if (r.soldier && p.rl && !r.wasRl) { soldierEvent(r, 'reload'); if (cfx) setTimeout(() => cfx && cfx.dropMag(p.x, p.y + 1.0, p.z, p.yaw || 0), 300); } r.wasRl = !!p.rl;
+        if (r.soldier && p.rl && !r.wasRl) { r.reloadS = tpReloadOf(W_BY_ID[p.wid]); soldierEvent(r, 'reload'); if (cfx) setTimeout(() => cfx && cfx.dropMag(p.x, p.y + 1.0, p.z, p.yaw || 0), 300); } if (r.soldier && p.rl && r.wasRl && r.reloadS && r.reloadS.cls === 'shell' && !(r.reloadT > 0)) soldierEvent(r, 'reload');   // shell by shell: the hand feeds the port again for each one
+        r.wasRl = !!p.rl;
         if (r.soldier) setGear(r, p.armor || 0, p.helmet);
         if (r.soldier) { const bb = st.bomb, dfz = bb && bb.s === 'planted' && bb.d > 0 && p.team === 'CT' && p.alive && Math.hypot(bb.x - p.x, bb.z - p.z) < 1.8 ? bb.d : 0, dCam = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);
           r.plantK = p.planting || 0; r.defuseK = dfz;
@@ -2509,7 +2493,8 @@ export default function start({ cfg, E, N, smoke }) {
         const dep = 0, rel = me.reload > 0 && !animReload ? 0.12 : 0;   // (the draw is drawPose below)
         const ud0 = vm.userData; ud0.lhHold = null; ud0.holdSpin = 0;
         if (me.ads > 0.05 || me.reload > 0) { if (!me.inspectStyle) me.inspect = 0; me.flourishT = 0; }   // aiming or reloading cuts an inspect and the flourish
-        vm.position.set(base.x + Math.sin(bob) * 0.008 * Math.min(1, sp / 4), base.y + Math.abs(Math.cos(bob)) * 0.006 * Math.min(1, sp / 4) - dep - rel - me.crouch * 0.01, base.z + camKick * 1.4);
+        const bobK = Math.min(1, sp / 4) * ((vm.userData.hand || {}).bob || 1);   // a heavier gun bounces more with each step
+        vm.position.set(base.x + Math.sin(bob) * 0.008 * bobK, base.y + Math.abs(Math.cos(bob)) * 0.006 * bobK - dep - rel - me.crouch * 0.01, base.z + camKick * 1.4);
         { const k = 1 - Math.min(1, me.ads); vm.position.x += (S.vmX || 0) * k; vm.position.y += (S.vmY || 0) * k; vm.position.z += (S.vmZ || 0) * k; }   // the player's viewmodel offsets (not while aiming: sights stay centred)
         // the gun's own camera keeps a 16:9 screen's sideways framing on wider screens (phones in landscape are ~2.2:1):
         // the same vertical angle there showed the arms and gun small and thin next to the PC picture
@@ -2541,17 +2526,17 @@ export default function start({ cfg, E, N, smoke }) {
         me.sprintK = (me.sprintK || 0) + ((me.sprinting ? 1 : 0) - (me.sprintK || 0)) * Math.min(1, dt * 10);
         { // the feel of holding a real gun: it lags behind your aim, breathes, tilts as you strafe, dips when you land,
           // and each shot kicks it back and up with a little roll before it settles
-          const F = me.vmF || (me.vmF = { x: 0, y: 0, vx: 0, vy: 0, t: 0 }), aim = 1 - 0.75 * me.ads;
-          for (const [a, k] of [['x', -lookDX], ['y', lookDY]]) { F['v' + a] += (k * 0.6 - 90 * F[a] - 14 * F['v' + a]) * dt; F[a] += F['v' + a] * dt; F[a] = Math.max(-1.2, Math.min(1.2, F[a])); }
+          const F = me.vmF || (me.vmF = { x: 0, y: 0, vx: 0, vy: 0, t: 0 }), aim = 1 - 0.75 * me.ads, HD = vm.userData.hand || handlingOf(null);
+          for (const [a, k] of [['x', -lookDX], ['y', lookDY]]) { F['v' + a] += (k * 0.6 * HD.sway - 90 * HD.swayK * F[a] - 14 * F['v' + a]) * dt; F[a] += F['v' + a] * dt; F[a] = Math.max(-1.2, Math.min(1.2, F[a])); }
           F.t += dt; const br = Math.sin(F.t * 1.7), still = 1 - Math.min(1, sp / 2);
           const side = (me.vx * Math.cos(me.yaw) - me.vz * Math.sin(me.yaw)) / 6;
           me.landK = Math.max(0, (me.landK || 0) - dt * 3); me.shotK = Math.max(0, (me.shotK || 0) - dt * 14);
           vm.position.x += F.x * 0.012 * aim; vm.position.y += (F.y * 0.01 + br * 0.0016 * still) * aim - me.landK * 0.035 * Math.sin(Math.min(1, me.landK) * Math.PI);
-          vm.position.z += me.shotK * 0.022;
-          vm.rotation.y += F.x * 0.05 * aim; vm.rotation.x += (F.y * 0.035 + br * 0.004 * still) * aim + me.shotK * 0.05;
-          vm.rotation.z += (F.x * 0.06 - Math.max(-1, Math.min(1, side)) * 0.07) * aim + me.shotK * (me.shotRoll || 0) * 0.05;
+          vmRec.step(dt); vmRec.apply(vm, 1, S.hand);   // each shot: thrown back, the muzzle up, a roll, then home on its springs (per gun: vmanim.js handlingOf)
+          vm.rotation.y += F.x * 0.05 * aim; vm.rotation.x += (F.y * 0.035 + br * 0.004 * still) * aim;
+          vm.rotation.z += (F.x * 0.06 - Math.max(-1, Math.min(1, side)) * 0.07) * aim;
         }
-        movePose(vm, vm.userData.cls || 'rifle', { sprintK: me.sprintK, bob, vy: me.vy || 0, air: !me.onGround, crouch: me.crouch || 0, hand: S.hand });   // sprint carry, jump, crouch (vmanim.js)
+        movePose(vm, vm.userData.cls || 'rifle', { sprintK: me.sprintK, bob, vy: me.vy || 0, air: !me.onGround, crouch: me.crouch || 0, hand: S.hand, heft: (vm.userData.hand || {}).heft || 0 });   // sprint carry, jump, crouch (vmanim.js)
         if (vm.userData.sc == null) vm.userData.sc = vm.scale.x;
         vm.scale.setScalar(vm.userData.sc);
         if (me.inspect > 0 && me.inspectStyle) applyInspect(vm, me.inspectStyle, (2.2 - me.inspect) / 2.2);
@@ -2584,8 +2569,8 @@ export default function start({ cfg, E, N, smoke }) {
         { // draw, the first draw's flourish, inspect (vmanim.js): after the reload and action parts above, which they move too
           const cls = ud.cls || 'rifle';
           if (me.deploy > 0 && me.deployD) { const hD = vmOld ? (me.holsterD || 0) : 0, k = 1 - me.deploy / me.deployD, kh = hD > 0 ? Math.min(1, (me.deployD - me.deploy) / hD) : 1;
-            if (vmOld && kh < 1) { vm.visible = false; vmOld.visible = me.alive && !rp && !spectating && !cine; vmOld.position.copy(vmOld.userData.base); vmOld.rotation.set(0, vmOld.userData.ry || 0, 0); holsterPose(vmOld, vmOld.userData.cls || 'rifle', kh); }
-            else { if (vmOld) { vmScene.remove(vmOld); vmOld = null; } drawPose(vm, cls, hD > 0 ? Math.max(0, (k * me.deployD - hD) / Math.max(1e-3, me.deployD - hD)) : k); } }
+            if (vmOld && kh < 1) { vm.visible = false; vmOld.visible = me.alive && !rp && !spectating && !cine; vmOld.position.copy(vmOld.userData.base); vmOld.rotation.set(0, vmOld.userData.ry || 0, 0); holsterPose(vmOld, vmOld.userData.cls || 'rifle', kh, (vmOld.userData.hand || {}).heft || 0); }
+            else { if (vmOld) { vmScene.remove(vmOld); vmOld = null; } drawPose(vm, cls, hD > 0 ? Math.max(0, (k * me.deployD - hD) / Math.max(1e-3, me.deployD - hD)) : k, (ud.hand || {}).heft || 0); } }
           else if (vmOld) { vmScene.remove(vmOld); vmOld = null; }
           if (me.deploy <= 0 && me.flourishT > 0 && me.flourishD) { me.flourishT = Math.max(0, me.flourishT - dt); flourishPose(vm, cls, 1 - me.flourishT / me.flourishD, ud); }
           if (me.inspect > 0 && !me.inspectStyle && me.inspectD) inspectPose(vm, cls, 1 - me.inspect / me.inspectD, ud);
@@ -2601,7 +2586,7 @@ export default function start({ cfg, E, N, smoke }) {
           }
         }
         if (me.ads > 0.001 && (vm.userData.sight || vm.userData.iron)) {   // aim down sights: bring the sight line onto the view line
-          const sc = vm.userData.sc, sg = vm.userData.sight || vm.userData.iron, k = me.ads, pistolV = (W_BY_ID[(curWeapon() || {}).id] || {}).cat === 'pistol';
+          const sc = vm.userData.sc, sg = vm.userData.sight || vm.userData.iron, k = lateK(me.ads, (vm.userData.hand || {}).late || 0), pistolV = (W_BY_ID[(curWeapon() || {}).id] || {}).cat === 'pistol';
           const realS = !vm.userData.optic && vm.userData.sightSrc;   // a real model's own measured sights (models.js realSights)
           const relief = vm.userData.optic ? (EYE_RELIEF[vm.userData.optic] || 0.2) : realS ? (vm.userData.sightRelief || (pistolV ? 0.5 : EYE_RELIEF.iron)) : pistolV ? 0.5 : EYE_RELIEF.iron;
           const drop = realS ? 0 : pistolV ? 0.055 : 0.004;   // real sights sit on the crosshair; the built ones keep the eye a hair above the line so the hands stay under it
@@ -2611,9 +2596,11 @@ export default function start({ cfg, E, N, smoke }) {
           const sy = sg.y * ca - sg.z * sa, sz = sg.y * sa + sg.z * ca;
           vm.position.lerp(new THREE.Vector3(-sg.x * sc, -sy * sc - drop, -relief - sz * sc + camKick * 0.6), k);
           vm.rotation.set(vm.rotation.x * (1 - k) + (camKick * 0.8 + pa) * k, vm.rotation.y * (1 - k), vm.rotation.z * (1 - k));
+          vmRec.apply(vm, 0.5 * k, S.hand);   // aimed in the sights still jump with each shot (half as far: the eye stays on them)
           const arc = Math.sin(k * Math.PI);   // R6-style: the gun rolls in and dips slightly on its way up to the eye, then settles dead level
           vm.rotation.z += arc * 0.16 * S.hand; vm.position.y -= arc * 0.014; vm.position.x += arc * 0.01 * S.hand;
         }
+        if (vm.userData.flash && vm.visible && gunFx.heatOf(myId) > 0.25) { fpWorld(vm.userData.flash.position); gunFx.muzzleAt(myId, _fpv.x, _fpv.y, _fpv.z); }   // a hot barrel smokes from where the muzzle is now
         if (vmArms) { const hold = vmOld && vmOld.visible ? vmOld : vm; vmArms.root.visible = hold.visible; if (hold.visible) poseArms(vmArms, hold, hold === vm ? vmKind : vmOldKind); }   // the hands onto the gun as it now sits (or the one being put away)
         else if (!armsLate && P.hqModels && armsReady()) { armsLate = true; vmKey = ''; setViewModel(); }   // the arms file arrived after the gun was made: once, again with them
       } else if (vmArms) vmArms.root.visible = false;
