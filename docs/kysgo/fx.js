@@ -5,20 +5,28 @@ import { ITEM_BY_ID, KNIFE_BY_ID } from './skins.js';
 import { cloudCanvas } from './textures.js';
 
 // ---- particles: a fixed pool of tiny boxes, gravity + bounce on the floor height, no garbage ----
+// All of them are one instanced mesh: one draw call for the lot (they were 220 separate meshes, one draw call each),
+// with a colour per box. Its buffers are only sent to the GPU on frames where a box is alive.
 export class Particles {
   constructor(scene, groundAt, n = 220) {
-    this.scene = scene; this.geo = new THREE.BoxGeometry(1, 1, 1); this.mats = new Map(); this.p = []; this.groundAt = groundAt;
-    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.geo, this.mat('#ffffff')); m.visible = false; m.matrixAutoUpdate = true; scene.add(m); this.p.push({ m, t: 0, vx: 0, vy: 0, vz: 0, g: 1, spin: 0 }); }
-    this.i = 0;
+    this.scene = scene; this.geo = new THREE.BoxGeometry(1, 1, 1); this.groundAt = groundAt; this.cols = new Map(); this.live = 0; this.i = 0;
+    this.im = new THREE.InstancedMesh(this.geo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), n); this.im.frustumCulled = false; this.im.visible = false;
+    this.im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this._o = new THREE.Object3D(); this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.p = [];
+    for (let i = 0; i < n; i++) { this.im.setMatrixAt(i, this._zero); this.im.setColorAt(i, this.col('#ffffff')); this.p.push({ i, t: 0, x: 0, y: 0, z: 0, rx: 0, ry: 0, s: 0, vx: 0, vy: 0, vz: 0, g: 1, spin: 0 }); }
+    this.im.instanceColor.setUsage(THREE.DynamicDrawUsage); scene.add(this.im);
   }
-  mat(c) { if (!this.mats.has(c)) this.mats.set(c, new THREE.MeshBasicMaterial({ color: c })); return this.mats.get(c); }
+  col(c) { if (!this.cols.has(c)) this.cols.set(c, new THREE.Color(c)); return this.cols.get(c); }
+  place(q) { const o = this._o; o.position.set(q.x, q.y, q.z); o.rotation.set(q.rx, q.ry, 0); o.scale.setScalar(q.s); o.updateMatrix(); this.im.setMatrixAt(q.i, o.matrix); }
   emit(x, y, z, { n = 8, colors = ['#ffffff'], speed = 2, up = 1, size = 0.05, life = 0.6, g = 1, spread = 1, dir = null } = {}) {
     for (let k = 0; k < n; k++) {
       const q = this.p[this.i = (this.i + 1) % this.p.length], a = Math.random() * Math.PI * 2, s = speed * (0.4 + Math.random() * 0.8);
-      q.m.material = this.mat(colors[k % colors.length]); q.m.visible = true; q.m.position.set(x, y, z); q.m.scale.setScalar(size * (0.6 + Math.random() * 0.8));
+      if (q.t <= 0) this.live++;
+      this.im.setColorAt(q.i, this.col(colors[k % colors.length])); q.x = x; q.y = y; q.z = z; q.rx = 0; q.ry = 0; q.s = size * (0.6 + Math.random() * 0.8);
       q.vx = Math.cos(a) * s * spread + (dir ? dir.x * speed : 0); q.vz = Math.sin(a) * s * spread + (dir ? dir.z * speed : 0); q.vy = up * (0.5 + Math.random()) * speed + (dir ? dir.y * speed : 0);
-      q.t = life * (0.6 + Math.random() * 0.8); q.g = g; q.spin = (Math.random() - 0.5) * 20;
+      q.t = life * (0.6 + Math.random() * 0.8); q.g = g; q.spin = (Math.random() - 0.5) * 20; this.place(q);
     }
+    if (n > 0) { this.im.visible = true; this.im.instanceMatrix.needsUpdate = true; this.im.instanceColor.needsUpdate = true; }
   }
   // soft smoke and dust: round, see-through puffs that grow, drift up and fade (muzzle smoke, impact dust)
   smoke(x, y, z, { n = 1, color = '#c8c4bc', size = 0.15, grow = 1.6, life = 1.0, rise = 0.25, drift = 0.15, alpha = 0.45 } = {}) {
@@ -41,15 +49,17 @@ export class Particles {
       const k = 1 - q.t / q.life; q.m.position.x += q.vx * dt; q.m.position.y += q.vy * dt; q.m.position.z += q.vz * dt;
       q.m.scale.setScalar(q.s0 * (1 + q.grow * k)); q.m.material.opacity = q.a * (1 - k) * Math.min(1, k * 8);
     }
+    if (!this.live) { if (this.im.visible) this.im.visible = false; return; }
     for (const q of this.p) {
       if (q.t <= 0) continue;
-      q.t -= dt; if (q.t <= 0) { q.m.visible = false; continue; }
-      q.vy -= 14 * q.g * dt; const m = q.m.position;
-      m.x += q.vx * dt; m.y += q.vy * dt; m.z += q.vz * dt;
-      const gr = this.groundAt(m.x, m.z);
-      if (m.y < gr) { m.y = gr; q.vy *= -0.35; q.vx *= 0.6; q.vz *= 0.6; }
-      q.m.rotation.x += q.spin * dt; q.m.rotation.y += q.spin * dt * 0.7;
+      q.t -= dt; if (q.t <= 0) { this.live--; this.im.setMatrixAt(q.i, this._zero); continue; }
+      q.vy -= 14 * q.g * dt;
+      q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+      const gr = this.groundAt(q.x, q.z);
+      if (q.y < gr) { q.y = gr; q.vy *= -0.35; q.vx *= 0.6; q.vz *= 0.6; }
+      q.rx += q.spin * dt; q.ry += q.spin * dt * 0.7; this.place(q);
     }
+    this.im.instanceMatrix.needsUpdate = true;
   }
 }
 

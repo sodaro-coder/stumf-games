@@ -88,3 +88,24 @@ export async function uploads() {
   per(30); const wet = per(600);
   check('a max-gore kill costs about half the uploads over its first 10 s (was about 20 a frame)', wet > 0 && wet < 14, wet.toFixed(2) + ' per frame');
 }
+
+export async function particles() {
+  console.log('particles: every small box is drawn in one call');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const { Particles } = await import(new URL('fx.js', K));
+  const scene = new THREE.Scene(), P = new Particles(scene, () => 0, 220);
+  check('one object in the scene for the whole pool (was 220 meshes, one draw call each)', scene.children.length === 1 && scene.children[0].isInstancedMesh && scene.children[0].count === 220, scene.children.length + ' object');
+  const im = scene.children[0];
+  check('nothing is drawn while no particle is alive', im.visible === false);
+  P.emit(3, 2, 4, { n: 30, colors: ['#ff0000', '#00ff00'], speed: 2, life: 0.6 });
+  const m = new THREE.Matrix4(), pos = new THREE.Vector3(), c = new THREE.Color(); let at = 0, red = 0, green = 0;
+  for (let i = 0; i < 220; i++) { im.getMatrixAt(i, m); pos.setFromMatrixPosition(m); if (Math.abs(pos.x - 3) < 1e-6 && Math.abs(pos.y - 2) < 1e-6 && Math.abs(pos.z - 4) < 1e-6 && m.elements[0] !== 0) { at++; im.getColorAt(i, c); if (c.r > 0.9 && c.g < 0.1) red++; if (c.g > 0.9 && c.r < 0.1) green++; } }
+  check('30 boxes start where they were emitted, in the colours asked for', im.visible && P.live === 30 && at === 30 && red === 15 && green === 15, `${at} placed, ${red} red, ${green} green`);
+  const v0 = im.instanceMatrix.version; for (let i = 0; i < 12; i++) P.tick(1 / 60);
+  let moved = 0, below = 0; for (let i = 0; i < 220; i++) { im.getMatrixAt(i, m); pos.setFromMatrixPosition(m); if (m.elements[0] !== 0 || m.elements[5] !== 0) { if (Math.hypot(pos.x - 3, pos.z - 4) > 0.01) moved++; if (pos.y < -1e-6) below++; } }
+  check('they fly, fall and never sink through the floor', moved === 30 && below === 0 && im.instanceMatrix.version > v0, `${moved} moved`);
+  for (let i = 0; i < 120; i++) P.tick(1 / 60);
+  const v1 = im.instanceMatrix.version; for (let i = 0; i < 60; i++) P.tick(1 / 60);
+  check('when the last one dies the mesh is hidden and nothing more is uploaded', P.live === 0 && im.visible === false && im.instanceMatrix.version === v1);
+  P.emit(0, 1, 0, { n: 300 }); check('asking for more than the pool holds reuses the oldest, never more than 220 alive', P.live === 220);
+}
