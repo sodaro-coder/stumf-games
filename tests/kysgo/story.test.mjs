@@ -110,3 +110,22 @@ export async function hold() {
   check('during the wait only Enter (twice) skips, so jumping cannot do it', /e\.code === 'Enter' && performance\.now\(\) < holdEnd/.test(cl) && /this\.event\('hold', \{ t: st\.holdUntil - this\.clock \}\)/.test(sim));
   check('a skipped scene ends its slow motion', /this\.flushDirs\(\); this\.slowT = 0; this\.slowK = 1;/.test(sim));
 }
+
+export async function after() {
+  clock.on();
+  console.log('story: a scene that shows what a thing reveals plays after the player uses it (it used to play first)');
+  for (const [id, char, i, expectGun] of [['r1', 'ricky', 2, 'glock(sw)'], ['m27', 'ricky', 1, null], ['o1', 'cancer', 3, null], ['w3', 'ricky', 2, null], ['s1', 'ricky', 3, null]]) {
+    const T = mission(id, { char }); T.toObj(i); T.skip();
+    const o = T.m.objectives[i], first = o.scene[0][1];
+    const cutsBefore = T.evs.filter((e) => e.type === 'cut' && e.data.lines.some((l) => l.text === first)).length;
+    const kitBefore = guns(T.me);
+    const n0 = T.evs.length; T.toObj(i + 1);   // use the thing (the driver stands on the marker and holds USE)
+    let g = 0; while (!T.evs.slice(n0).some((e) => e.type === 'cut') && !T.match.result && g++ < 200) T.step(0.1);
+    const cutAfter = T.evs.slice(n0).find((e) => e.type === 'cut' && e.data.lines.some((l) => l.text === first));
+    check(`${id}: "${o.hint}" shows its scene only after it is used`, cutsBefore === 0 && !!cutAfter, `before ${cutsBefore}, after ${cutAfter ? 1 : 0}`);
+    if (expectGun) { T.skip(); T.step(0.3); check(`${id}: the gun from that scene arrives after it, and comes back after a death later on`, !kitBefore.includes(expectGun) && guns(T.me).includes(expectGun), `${kitBefore} -> ${guns(T.me)}`); }
+  }
+  // dying ON the use-it objective must not hand out what its scene gives (the scene has not happened yet)
+  const R = mission('r1', { char: 'ricky' }); R.toObj(2); R.skip(); R.match.kill(R.me, null, 'world', false, false); R.step(0.1); R.match.checkWin(); R.step(8); R.skip();
+  check('r1: a death before the case is opened does not hand out the gun inside it', R.match.obj === 2 && !guns(R.me).includes('glock(sw)'), guns(R.me));
+}

@@ -83,7 +83,8 @@ export class StoryMatch extends Match {
     // used to be gone for good after any death (an unarmed child against the boss, a knife against riflemen).
     const upto = this.kitObj != null ? this.kitObj : Math.max(this.obj, this.startObj), objs = this.mission.objectives || [];
     for (let j = 0; j <= upto && j < objs.length; j++) {
-      for (const line of (Array.isArray(objs[j].scene) ? objs[j].scene : [])) { const g = line && line[2] && line[2].give; if (g && g[0] === p.char) this.give2(p, g[1]); }
+      // (a scene that plays after its objective has only happened once that objective is behind you)
+      for (const line of (Array.isArray(objs[j].scene) && (j < upto || !objs[j].sceneAfter) ? objs[j].scene : [])) { const g = line && line[2] && line[2].give; if (g && g[0] === p.char) this.give2(p, g[1]); }
       if (j < upto && objs[j].give && objs[j].give[0] === p.char) this.give2(p, objs[j].give[1]);
     }
     this.sendInv(p);
@@ -137,8 +138,8 @@ export class StoryMatch extends Match {
   }
   cut(which) {
     let raw = (this.mission.cut || {})[which] || [];
-    if (!raw.length) return 0;
     if (which === 'out' && this.outPre) { raw = [...this.outPre, ...raw]; this.outPre = null; }
+    if (!raw.length) return 0;
     return this.scene(raw, which === 'in' ? `${this.mission.chapterName}: ${this.mission.name}` : '', which);
   }
   lines(raw) { return raw.map(([who, text, o]) => ({ who, name: who === 'boss' ? (this.boss && BOSSES[this.boss.bossKey] ? BOSSES[this.boss.bossKey].name : BOSS.name) : (CHARACTERS[who] || {}).name || SPEAKERS[who] || who, text, o: o || null })); }
@@ -386,7 +387,9 @@ export class StoryMatch extends Match {
     const cp = this.diffKey === 'hard' ? i - (i % 2) : i;   // Real Shoota: a checkpoint every second objective (as the difficulty card says)
     if (i > 0 && cp === i) this.event('checkpoint', { mission: this.mi, obj: i, runId: this.runId });   // the host saves here: a wipe or a reload resumes from this objective
     this.event('obj', { i, n: this.mission.objectives.length, hint: o.hint, kind: o.kind });
-    if (o.scene && !this.replay) this.scene(pre && Array.isArray(o.scene) ? [...pre, ...o.scene] : o.scene); else if (this.replay) this.replay = false;
+    // sceneAfter: the scene shows what using the thing reveals, so it plays when the objective is done (see the tick), not before the player has touched it
+    const own = o.sceneAfter ? null : o.scene, sc = pre && (Array.isArray(own) || !own) ? [...pre, ...(own || [])] : own;
+    if (sc && !this.replay) this.scene(sc); else if (this.replay) this.replay = false;
     this.talk(o.say);
     this.push(true);
   }
@@ -795,7 +798,7 @@ export class StoryMatch extends Match {
       // Lines spoken over play (walk-and-talk, a boss's taunt) are cleared on every screen when a scene starts, and a level's
       // end starts one. So a finished objective that leads into a scene, or ends the level, first lets those lines finish:
       // up to 20 s, or as long as they run on an objective marked hear (the long conversations). USE-skip ends the wait.
-      const nx0 = this.mission.objectives[this.obj + 1], cuts = !nx0 || (Array.isArray(nx0.scene) && nx0.scene.length > 0);
+      const nx0 = this.mission.objectives[this.obj + 1], cuts = !nx0 || (Array.isArray(nx0.scene) && nx0.scene.length > 0) || (o.sceneAfter && Array.isArray(o.scene));
       if (!st.heldDone && cuts && !this.replay && (this.talkEnd || 0) - this.clock > 0.3) {
         st.heldDone = true; st.holdUntil = this.clock + Math.min(this.talkEnd - this.clock, o.hear ? 150 : 20);
         this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint }); this.event('hold', { t: st.holdUntil - this.clock }); this.push(true); return;
@@ -806,6 +809,11 @@ export class StoryMatch extends Match {
       // scene follows, that scene starts in the same tick and the clients clear the talk queue for it, so these lines were
       // never seen or heard. They now open that scene, in order, with the same voices.
       const nx = this.mission.objectives[this.obj + 1], hasDone = o.done && o.done.length;
+      if (o.sceneAfter && Array.isArray(o.scene) && !this.replay) {   // what using it revealed, then whatever was said about it, then on with the level
+        const tail = [...o.scene, ...(hasDone ? o.done : [])];
+        if (nx) { this.begin(this.obj + 1, tail); return; }
+        this.outPre = tail; this.begin(this.obj + 1); return;
+      }
       if (hasDone && nx && Array.isArray(nx.scene) && nx.scene.length && !this.replay) { this.begin(this.obj + 1, o.done); return; }
       if (hasDone && !nx && ((this.mission.cut || {}).out || []).length) { this.outPre = o.done; this.begin(this.obj + 1); return; }
       this.talk(o.done); this.begin(this.obj + 1); return;
