@@ -18,7 +18,7 @@ g.matchMedia = () => ({ matches: false, addEventListener: noop });
 // one display frame: advance the clock and run what was queued
 export function frame(ms) { raf.now += ms; const q = raf.cbs.splice(0); for (const cb of q) cb(raf.now); }
 const _perfNow = performance.now.bind(performance);
-export function fakeClock(on) { performance.now = on ? () => raf.now : _perfNow; }
+export function fakeClock(on) { Object.defineProperty(globalThis.performance, 'now', { value: on ? () => raf.now : _perfNow, configurable: true, writable: true }); }
 let failed = 0, passed = 0;
 export function check(name, ok, detail = '') { if (ok) passed++; else failed++; console.log((ok ? '  ok   ' : '  FAIL ') + name + (detail ? '  [' + detail + ']' : '')); }
 export function summary() { console.log(`\n${passed} passed, ${failed} failed`); return failed; }
