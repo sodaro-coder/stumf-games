@@ -44,3 +44,26 @@ export default async function () {
   check('the simple hit puff turns pale too', /const noBlood = \(\) => \(S\.gore \?\? 2\) < 0;/.test(g));
   check('a change in the menu reaches a running match', /saveSettings: \(s\) => \{[^}]*fx\.setGore\(S\.gore \?\? 2\)/.test(g));
 }
+
+export async function wounds() {
+  console.log('wounds: a respawned player starts clean, and leftovers leave the scene');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const { createCombatFx } = await import(new URL('fx2.js', K));
+  const { world } = await import('./sim.test.mjs'); const W = world('barracks');
+  const scene = new THREE.Scene(), fx = createCombatFx({ scene, W, parts: { emit() {} }, audio: { play() {}, at() {} }, cam: new THREE.PerspectiveCamera(), hq: false });
+  fx.setGore(2);
+  const mk = () => { const g = new THREE.Group(), bone = new THREE.Object3D(); g.add(bone); scene.add(g); return { g, bone }; };
+  const a = mk(), b = mk(), dir = { x: 1, y: 0, z: 0 };
+  for (let i = 0; i < 3; i++) { fx.wound(a.bone, { x: 0, y: 1, z: 0 }, dir, 0.04); fx.wound(b.bone, { x: 0, y: 1, z: 0 }, dir, 0.04); }
+  const n = (r) => r.bone.children.length;
+  check('wounds attach to the player that was hit', n(a) === 3 && n(b) === 3, `${n(a)} and ${n(b)}`);
+  fx.clearWounds(a.g);
+  check('a respawn clears that player\'s wounds only', n(a) === 0 && n(b) === 3, `${n(a)} and ${n(b)}`);
+  fx.clearWounds();
+  check('a new round clears everybody\'s', n(b) === 0);
+  const before = fx.root.children.length; for (let i = 0; i < 5; i++) fx.dropMag(1, 1, 1, 0); fx.clear();
+  check('dropped magazines leave the scene when the map is cleared (were left attached)', fx.root.children.length <= before, `${before} -> ${fx.root.children.length}`);
+  const g = readFileSync(new URL('game.js', K), 'utf8'), u = readFileSync(new URL('ui.js', K), 'utf8');
+  check('the game clears wounds on respawn and on a new round', /r\.wasDead = false; if \(cfx && cfx\.clearWounds\) cfx\.clearWounds\(r\.g\)/.test(g) && /data\.phase === 'freeze' && cfx && cfx\.clearWounds\) cfx\.clearWounds\(\)/.test(g));
+  check('the hit marker is removed with the rest of the HUD', /this\.chatIn, this\.hm\]\) if \(e\) e\.remove\(\)/.test(u));
+}

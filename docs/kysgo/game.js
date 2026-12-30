@@ -1666,6 +1666,7 @@ export default function start({ cfg, E, N, smoke }) {
     function onEvent({ type, data }) {
       if (type === 'round') {
         st.round = data.n; st.score = data.score;
+        if (data.phase === 'freeze' && cfx && cfx.clearWounds) cfx.clearWounds();   // a new round: nobody carries wounds over
         if (data.phase === 'freeze' && !MODES[mode].kind) { for (const o of sprays.splice(0)) { scene.remove(o); o.material.map.dispose(); o.material.dispose(); o.geometry.dispose(); } }   // walls are cleaned between rounds
         if (data.phase === 'freeze' && W && W.breakables) for (const m of W.breakables) { const b = m.userData.breakable; if (!b.broken) continue; b.broken = false; m.visible = true; m.rotation.z = 0; if (m.userData.pane) m.userData.pane.visible = true; }   // fresh props every round
         const K = MODES[mode].kind;
@@ -2253,6 +2254,7 @@ export default function start({ cfg, E, N, smoke }) {
       for (const p of st.players.values()) {
         if (!rigs.has(p.id) && p.id !== myId && ++newRigs > 3) continue;
         const r = rigFor(p.id); r.g.visible = (p.alive || r.dieT != null) && !(r.gibbed && !p.alive);   // the dead stay where they fell until they respawn (was: gone after 6 s)
+        if (!p.alive) r.wasDead = true; else if (r.wasDead) { r.wasDead = false; if (cfx && cfx.clearWounds) cfx.clearWounds(r.g); }   // a new life starts without the last one's bullet wounds
         if (p.alive && (r.lost || r.gibbed || r.caps)) { if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(1); r.lost = null; r.gibbed = false; if (r.caps) { for (const c of r.caps) if (c.parent) c.parent.remove(c); r.caps = null; } }   // back in one piece on respawn
         if (!p.alive && r.dieT == null) r.dieT = 0.001;
         if (p.alive) r.dieT = null; else r.dieT += dt;

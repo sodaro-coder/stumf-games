@@ -1340,7 +1340,7 @@ export class Hud {
     this.q = (s) => $(s, this.el);
     this.last = {};
   }
-  destroy() { for (const e of [this.el, this.scope, this.ads, this.flash, this.hurtEl, this.panel, this.radioEl, this.chatIn]) if (e) e.remove(); }
+  destroy() { for (const e of [this.el, this.scope, this.ads, this.flash, this.hurtEl, this.panel, this.radioEl, this.chatIn, this.hm]) if (e) e.remove(); }
   set(k, sel, v, prop = 'textContent') { if (this.last[k] === v) return; this.last[k] = v; const e = this.q(sel); if (e) e[prop] = v; }
   vitals(hp, armor, helmet) {
     this.set('hp', '#hHp span:last-child', String(Math.max(0, Math.round(hp)))); this.q('#hHp').classList.toggle('low', hp <= 20);

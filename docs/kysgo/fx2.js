@@ -677,7 +677,8 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     wound(bone, p, dir, size = 0.04, exit = false, bleed = 0) { if (noBlood || (gore < 1 && exit)) return null; const m = wound(bone, p, dir, size, exit);
       if (m && bleed > 0 && gore > 0) { const wp = new THREE.Vector3(); fountains.push({ pos: () => (m.parent && m.visible ? m.getWorldPosition(wp) : null), dur: 0.01, dir: { x: 0, y: -1, z: 0 }, t: 0, acc: 0, drip: bleed }); }
       return m; },
-    clearWounds() { for (const m of wounds) { if (m.parent) m.parent.remove(m); } },
+    // under: one player's model (their wounds only, on respawn); none: every wound (a new round)
+    clearWounds(under = null) { for (const m of wounds) { if (!m.parent) continue; if (under) { let a = m.parent; while (a && a !== under) a = a.parent; if (!a) continue; } m.parent.remove(m); } },
     heart(x, y, z, dir, force = 1) { if (gore > 1 && !noBlood) organ(x, y, z, dir, force); },   // a torso blown open (max gore)
     fountain(pos, dur = 2.2, dir = { x: 0, y: 1, z: 0 }) { if (gore > 0 && !noBlood) fountains.push({ pos, dur: dur * (gore > 1 ? 1 : 0.5), dir, t: 0, acc: 0 }); },
     // a severed head or arm flying off with the shot (gore max), and the cap for the stump left behind (on a bone)
@@ -733,7 +734,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     clear() {
       for (const r of [holes.concrete, holes.wood, holes.metal, holes.soft, splats, sprays, drips, pools, scorches, gouges]) r.clear();
       for (const k of [...smokes.keys()]) api.smoke.remove(k); for (const k of [...fires.keys()]) api.fire.remove(k);
-      for (const m of mags) m.o.visible = false; mags.length = 0;
+      for (const m of mags) root.remove(m.o); mags.length = 0;
       for (const g of gibs) g.m.visible = false; flushGibs(); for (const o of organs) o.m.visible = false; dSA.fill(0); fountains.length = 0; pending.length = 0; for (const m of wounds) if (m.parent) m.parent.remove(m); for (const L of limbs) L.g.visible = false; for (const c of caps) { if (c.parent) c.parent.remove(c); c.visible = false; }
     },
   };
