@@ -68,4 +68,120 @@ export default async function () {
     const b = fx.counts(); let inst = 0; fx.root.traverse((o) => { if (o.isInstancedMesh && o.count > o.instanceMatrix.count) inst++; });
     check('400 max-gore kills and blasts: blood, soot and pieces stay inside their pools too', b.splats + b.sprays + b.drips + b.pools <= b.bloodCap && b.marks <= b.markCap && inst === 0, JSON.stringify(b));
   }
+
+  // ---- destruction: the host decides, one event per change, everyone mirrors ----
+  const { Destruct, createDestructFx, listBreakables, debrisStep, DEBRIS, BREAKS } = await import(new URL('destruct.js', K));
+  const { Match } = await import(new URL('sim.js', K)); const { MAPS } = await import(new URL('maps.js', K)); const { mapHash } = await import(new URL('pvs.js', K)); const { PVS_DATA } = await import(new URL('pvs_data.js', K)); const { BAKE } = await import(new URL('bake_data.js', K));
+  const host = (id) => { const Wh = world(id), sent = [], m = new Match({ W: Wh, mode: '5v5', mapId: id, botLevel: 'normal', send: (t, d) => { if (t === 'ev' && (d.type === 'brk' || d.type === 'brks')) sent.push(d.data); }, onLocal: () => {} }); return { W: Wh, m, sent, D: m.destruct }; };
+  const client = (id) => { const Wc = world(id), D = new Destruct(Wc), meshes = D.list.filter((b) => b.prop != null).map(() => ({ visible: true, rotation: { z: 0 }, userData: { pane: { visible: true } } })), r = rec();
+    const cfx = createCombatFx({ scene: new THREE.Scene(), W: Wc, parts: r, audio: r, cam: null, hq: false }), fx = createDestructFx({ scene: new THREE.Scene(), cfx, parts: r, audio: r }); fx.setWorld(Wc, () => D, meshes); return { W: Wc, D, fx, cfx, meshes, r }; };
+  const COPIED = ['dust', 'spaghettown', 'bazaar', 'overpants', 'nuke', 'ship', 'crust', 'yacht', 'range', 'town'];
+
+  console.log('glass: a round cracks a pane, the next drops it; one event each; the state is the host\'s and stays for the round');
+  {
+    const H = host('hospital'), C = client('hospital'), panes = H.D.list.filter((b) => b.kind === 'glass'), b = panes[1];
+    check('the nursery window has its four panes, found the same on every machine from the map alone', panes.length === 4 && C.D.list.length === H.D.list.length && C.D.list.every((q, i) => q.kind === H.D.list[i].kind && q.x === H.D.list[i].x), H.D.list.map((q) => q.kind).join(','));
+    const hashes = Object.keys(PVS_DATA).filter((id) => MAPS[id] && PVS_DATA[id].hash !== mapHash(MAPS[id].build())), bakes = Object.keys(BAKE).filter((id) => MAPS[id] && BAKE[id].key.split(':')[1] !== mapHash(MAPS[id].build()));
+    check('no map\'s height grid changed: every precompiled visibility set and light bake still fits', hashes.length === 0 && bakes.length === 0 && Object.keys(PVS_DATA).length >= 10 && ['barracks', 'hospital', 'mansion', 'outpost', 'wiener_house'].every((id) => BAKE[id]), [...hashes, ...bakes].join(',') || `${Object.keys(PVS_DATA).length} visibility sets, ${Object.keys(BAKE).length} bakes`);
+    check('the ten copied maps list no breakable cover and have exactly the panes they had', COPIED.every((id) => !MAPS[id].build().breaks) && COPIED.map((id) => MAPS[id].build().props.filter((q) => q.type === 'glass').length).join() === '0,2,2,2,0,0,0,0,0,0');
+    const a = [b.x - 0.4, b.y + 0.2, b.z + 4], e = [b.x - 0.4, b.y + 0.2, b.z - 4], eyeA = { x: a[0], y: a[1], z: a[2] }, eyeB = { x: e[0], y: e[1], z: e[2] }, h0 = Float32Array.from(H.W.h);
+    check('a pane is not in the way of a bullet, a bot\'s eyes or a body: sight through it is clear while it is whole', H.W.los(eyeA, eyeB) && H.W.ray(eyeA, { x: 0, y: 0, z: -1 }, 8) === null);
+    H.m.shotPath(a, e, 'glock'); const n1 = H.sent.length, s1 = H.D.state[b.i];
+    check('the first round: ONE event, the pane is cracked and still hangs', n1 === 1 && s1 === 1 && H.sent[0].length === 7 && H.sent[0][0] === b.i && H.sent[0][1] === 1 && JSON.stringify(H.sent[0]).length < 60, JSON.stringify(H.sent[0]));
+    C.D.apply(H.sent[0]); C.fx.play(H.sent[0]); const cracks = C.cfx.counts().marks;
+    check('a client shows the cracks (two marks in the shared mark pool), the pane still there, nothing falling', C.D.state[b.i] === 1 && cracks === 2 && C.meshes[b.prop].userData.pane.visible === true && C.fx.pieces === 0);
+    H.m.shotPath(a, e, 'glock'); check('the second: ONE more event, it is down', H.sent.length === 2 && H.sent[1][1] === 2 && H.D.state[b.i] === 2);
+    C.D.apply(H.sent[1]); C.fx.play(H.sent[1]); const pieces = C.fx.pieces;
+    check('the client drops the pane as pooled shards (one draw call), its cracks gone with it', C.meshes[b.prop].userData.pane.visible === false && pieces >= 12 && pieces <= C.fx.cap && C.cfx.counts().marks === 0 && C.fx.mesh.isInstancedMesh && C.fx.mesh.count <= C.fx.cap, `${pieces} shards of ${C.fx.cap}`);
+    for (let k = 0; k < 20; k++) H.m.shotPath(a, e, 'ak47');
+    check('it stays broken: twenty more rounds through the hole send nothing', H.sent.length === 2 && H.D.state[b.i] === 2);
+    check('glass never touched the collision grid or the sight lines', H.W.h.every((v, i) => v === h0[i]) && H.W.los(eyeA, eyeB));
+    for (let i = 0; i < 60 * 14; i++) C.fx.tick(1 / 60);
+    check('the shards fall, lie about and are taken away after their time (none left after 14 s)', C.fx.pieces === 0 && C.fx.mesh.visible === false);
+    // an AWP drops a whole pane at once; a frag takes the panes near it; a body through one takes it out
+    const H2 = host('hospital'), p0 = H2.D.list.filter((q) => q.kind === 'glass');
+    H2.m.shotPath([p0[0].x, p0[0].y, p0[0].z + 3], [p0[0].x, p0[0].y, p0[0].z - 3], 'awp');
+    check('a heavy round drops it in one (one event, straight to broken)', H2.sent.length === 1 && H2.sent[0][1] === 2);
+    H2.sent.length = 0; H2.m.brk(H2.D.blast(p0[2].x, p0[2].y - 0.5, p0[2].z + 1, 4));
+    check('a frag beside a pane takes it out, one event per pane', H2.D.state[p0[2].i] === 2 && H2.sent.length >= 1 && H2.sent.length <= 3 && new Set(H2.sent.map((q) => q[0])).size === H2.sent.length, H2.sent.length + ' events');
+    const H3 = host('mansion'), win = H3.D.list.find((q) => q.kind === 'glass'), pl = H3.m.add('p1', { name: 'A', team: 'CT' }); pl.alive = true; pl.x = win.x; pl.z = win.z - 3; pl.y = 1.0;
+    H3.m.brk(H3.D.touch(H3.m.players.values())); const far = H3.sent.length; pl.z = win.z + 0.1; H3.m.brk(H3.D.touch(H3.m.players.values())); H3.m.brk(H3.D.touch(H3.m.players.values()));
+    check('the mansion\'s back window has its pane, and a body going in through it breaks it (once)', !!win && far === 0 && H3.sent.length === 1 && H3.sent[0][0] === win.i && H3.sent[0][1] === 2, JSON.stringify(H3.sent));
+    // late joiner, new round
+    const snap = H2.D.snapshot(), late = client('hospital'); late.D.restore(snap); late.fx.sync();
+    check('someone joining late is sent what is broken and sees it so, with nothing replayed', snap.length === 2 * H2.D.state.filter((v) => v > 0).length && late.D.state.join() === H2.D.state.join() && late.meshes[p0[0].prop].userData.pane.visible === false && late.fx.pieces === 0 && late.r.sounds.length === 0, JSON.stringify(snap));
+    H2.m.event('round', { n: 2, phase: 'freeze', score: {} }); late.D.reset(); late.fx.sync();
+    check('a new round puts every pane back, on the host and on screen', H2.D.state.every((v) => v === 0) && H2.D.snapshot().length === 0 && late.meshes.every((q) => q.visible && q.userData.pane.visible));
+    const sp2 = host('spaghettown'), g2 = sp2.D.list.find((q) => q.kind === 'glass'), n = { x: Math.sin(g2.rot), z: Math.cos(g2.rot) };
+    sp2.m.shotPath([g2.x + n.x * 3, g2.y, g2.z + n.z * 3], [g2.x - n.x * 3, g2.y, g2.z - n.z * 3], 'ak47'); sp2.m.shotPath([g2.x + n.x * 3, g2.y, g2.z + n.z * 3], [g2.x - n.x * 3, g2.y, g2.z - n.z * 3], 'ak47');
+    check('the shop windows on the older maps break the same way (crack, then down): a game-wide system, their layout untouched', sp2.sent.length === 2 && sp2.sent[0][1] === 1 && sp2.sent[1][1] === 2);
+  }
+
+  console.log('props and cover: damage states, collision on the host mirrored by the event, late joiners, a new round');
+  {
+    const H = host('barracks'), C = client('barracks'), b = H.D.list.find((q) => q.kind === 'crate'), [x0, y0, z0, x1, y1, z1] = b.box, mid = { x: b.x, z: b.z };
+    const a = [x0 - 6, 0.6, b.z], e = [x0, 0.6, b.z], lowA = { x: x0 - 3, y: 0.7, z: b.z }, lowB = { x: x1 + 3, y: 0.7, z: b.z };
+    check('two crates on the parade ground are breakable cover, a metre high; it blocks a crouched line of sight', H.D.list.filter((q) => q.kind === 'crate').length === 2 && Math.abs(y1 - 1.1) < 1e-6 && y0 === 0 && H.W.topAt(mid.x, mid.z) > 1 && !H.W.los(lowA, lowB));
+    let shots = 0, dmgAt = 0; while (H.D.state[b.i] < 2 && shots < 40) { H.m.shotPath(a, e, 'ak47'); shots++; if (H.D.state[b.i] === 1 && !dmgAt) dmgAt = shots; }
+    check('rifle fire: damaged half way, broken after about eight rounds; ONE event for each of the two changes', H.sent.length === 2 && H.sent[0][1] === 1 && H.sent[1][1] === 2 && dmgAt >= 3 && dmgAt <= 5 && shots >= 6 && shots <= 9, `damaged at round ${dmgAt}, broken at ${shots}, ${H.sent.length} events`);
+    check('on the host the cover is gone from the collision grid: the floor is flat there and the sight line is open', H.W.topAt(mid.x, mid.z) === 0 && H.W.los(lowA, lowB) && H.W.ray(lowA, { x: 1, y: 0, z: 0 }, 6) === null);
+    const before = C.W.topAt(mid.x, mid.z); C.D.apply(H.sent[0]); C.fx.play(H.sent[0]); const mid1 = C.W.topAt(mid.x, mid.z), marks1 = C.cfx.counts().marks; C.D.apply(H.sent[1]); C.fx.play(H.sent[1]);
+    const p = { x: x0 - 1, y: 0, z: b.z }; C.W.move(p, 1.6, 0);
+    check('a client mirrors it from the two events alone: still cover when damaged (split boards shown), then walkable and see-through', before > 1 && mid1 > 1 && marks1 === 4 && C.W.topAt(mid.x, mid.z) === 0 && C.W.los(lowA, lowB) && p.x > x0 + 0.5 && C.fx.flattened() === 1 && C.fx.pieces >= 10 && C.fx.pieces <= C.fx.cap, `planks ${C.fx.pieces}`);
+    let tall = 0; for (const ch of C.W.chunks) { const pos = ch.geometry.attributes.position; for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0.05 && pos.getX(i) >= x0 - 0.06 && pos.getX(i) <= x1 + 0.06 && pos.getZ(i) >= z0 - 0.06 && pos.getZ(i) <= z1 + 0.06) tall++; }
+    check('the box is pressed out of the drawn world (no corner of it left standing)', tall === 0, tall + ' corners above the floor');
+    const late = client('barracks'); late.D.restore(H.D.snapshot()); late.fx.sync();
+    check('a late joiner gets the broken cover: same collision, same picture, no debris replayed', late.W.topAt(mid.x, mid.z) === 0 && late.fx.flattened() === 1 && late.fx.pieces === 0 && late.D.state.join() === H.D.state.join());
+    H.m.event('round', { n: 2, phase: 'freeze', score: {} }); C.D.reset(); C.fx.sync(); let back = 0; for (const ch of C.W.chunks) { const pos = ch.geometry.attributes.position; for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i) - 1.1) < 1e-4 && pos.getX(i) >= x0 - 0.01 && pos.getX(i) <= x1 + 0.01 && pos.getZ(i) >= z0 - 0.01 && pos.getZ(i) <= z1 + 0.01) back++; }
+    check('a new round stands it up again: collision, sight line and the drawn box', H.W.topAt(mid.x, mid.z) > 1 && !H.W.los(lowA, lowB) && C.W.topAt(mid.x, mid.z) > 1 && C.fx.flattened() === 0 && back >= 12 && mapHash(H.W.B) === BAKE.barracks.key.split(':')[1], back + ' corners back at 1.1 m');
+    H.sent.length = 0; H.m.brk(H.D.blast(b.x, 0.3, b.z + 1.4, 4)); const fragNear = H.D.state[b.i]; H.m.brk(H.D.blast(b.x, 0.3, b.z + 3.2, 4));
+    check('a frag at its foot breaks it, one at three metres only what is left of it', fragNear === 2 && H.sent.length === 1, 'state ' + fragNear);
+    // props: one hit, as before, but decided by the host and sent once
+    const tv = H.D.list.find((q) => q.kind === 'tv'), brl = H.D.list.find((q) => q.kind === 'barrel'); H.sent.length = 0;
+    H.m.shotPath([tv.x + 3, tv.y, tv.z], [tv.x - 3, tv.y, tv.z], 'glock'); H.m.shotPath([tv.x + 3, tv.y, tv.z], [tv.x - 3, tv.y, tv.z], 'glock'); H.m.shotPath([brl.x + 3, brl.y, brl.z], [brl.x - 1, brl.y, brl.z], 'glock'); H.m.shotPath([brl.x + 3, brl.y + 3, brl.z], [brl.x - 1, brl.y + 3, brl.z], 'glock');
+    check('a TV and a barrel break on the first hit, one event each, and a miss breaks nothing', H.sent.length === 2 && H.sent[0][0] === tv.i && H.sent[1][0] === brl.i && H.sent.every((q) => q[1] === 2));
+    const C2 = client('barracks'); for (const ev of H.sent) { C2.D.apply(ev); C2.fx.play(ev); }
+    check('on screen the TV is gone, the barrel knocked over, bits of each in the debris pool', C2.meshes[tv.prop].visible === false && C2.meshes[brl.prop].visible === true && C2.meshes[brl.prop].rotation.z > 0.2 && C2.fx.pieces > 4);
+    for (let k = 0; k < 60; k++) for (const q of C2.D.list) C2.fx.play([q.i, 2, q.x, q.y, q.z, 1, 0]);
+    check('sixty rounds of everything breaking at once stay inside the debris pool', C2.fx.pieces <= C2.fx.cap && C2.fx.mesh.count <= C2.fx.cap && C2.fx.mesh.instanceMatrix.count === C2.fx.cap, `${C2.fx.pieces} of ${C2.fx.cap}`);
+    check('a knife or a taser breaks nothing; junk events from a bad peer change nothing', (H.m.shotPath([tv.x + 1, tv.y, tv.z], [tv.x - 1, tv.y, tv.z], 'knife'), C2.D.apply([999, 2]) === null && C2.D.apply([0, 7]) === null && C2.D.apply('x') === null && C2.D.apply([0, 0]) === null));
+    const g = readFileSync(new URL('game.js', K), 'utf8'), sm = readFileSync(new URL('sim.js', K), 'utf8');
+    check('the game: only the host tests a shot\'s path; everyone mirrors and plays the event; a joiner is sent the state; nothing cosmetic is sent', /if \(isHost && match && match\.shotPath && m\.e\) match\.shotPath\(m\.o, m\.e, m\.wid\)/.test(g) && /if \(type === 'brk'\) \{ if \(W && dfx\) \{ brkOf\(\)\.apply\(data\); dfx\.play\(data\); \}/.test(g) && /type: 'brks', data: \{ m: mapId, s \}/.test(g) && !/smashAlong/.test(g) && /brk\(list\) \{ for \(let k = 0; k < list\.length; k\+\+\) this\.event\('brk', list\[k\]\); \}/.test(sm) && (g.match(/send\('ev', \{ type: 'brk/g) || []).length === 1);
+  }
+
+  console.log('debris and bodies: they land, stay out of walls, come to rest, and never gain energy (measured here, in node)');
+  {
+    const Wb = world('barracks'); let seed = 11; const rr = (a, b) => { seed = (seed * 1664525 + 1013904223) >>> 0; return a + seed / 4294967296 * (b - a); };
+    const spots = [[30, 27], [38, 46], [25, 23], [19.3, 10], [41, 46], [45.5, 46]]; let rest = 0, under = 0, inwall = 0, grow = 0, slow = 0, n = 0;
+    for (const [x, z] of spots) for (let i = 0; i < 200; i++) { const q = { x: x + rr(-0.4, 0.4), y: 0, z: z + rr(-0.4, 0.4), vx: rr(-6, 6), vy: rr(-2, 6), vz: rr(-6, 6), r: 0.02, rest: false }; q.y = Wb.topAt(q.x, q.z) + rr(0.3, 3);
+      const en = () => 0.5 * (q.vx ** 2 + q.vy ** 2 + q.vz ** 2) + DEBRIS.g * q.y, dt = i % 3 === 0 ? 1 / 20 : 1 / 60; let t = 0, E = en(); n++;
+      while (!q.rest && t < 12) { debrisStep(Wb, q, dt); t += dt; const e = en(); if (e > E + 1e-6) grow = Math.max(grow, e - E); E = e; if (q.y < Wb.topAt(q.x, q.z) + q.r - 1e-3) under++; }
+      if (q.rest) rest++; slow = Math.max(slow, t); if (Wb.topAt(q.x, q.z) > q.y + 0.2) inwall++; }
+    check('1200 pieces thrown about on flat ground, a ramp, by a crate, by walls and off a tower all come to rest', rest === n && slow < 8, `${rest}/${n}, the slowest in ${slow.toFixed(1)} s`);
+    check('none is ever under the floor or left inside a wall', under === 0 && inwall === 0, `under ${under}, in a wall ${inwall}`);
+    check('no step ever adds energy to a piece (60 Hz and 20 Hz frames)', grow === 0, 'most gained in a step: ' + grow.toExponential(1) + ' J/kg');
+    let through = 0; for (let i = 0; i < 300; i++) { const q = { x: 30, y: 1 + rr(0, 1), z: 27, vx: -60 * rr(0.5, 1), vy: 0, vz: rr(-20, 20), r: 0.02, rest: false }; for (let t = 0; t < 3; t += 0.05) debrisStep(Wb, q, 0.05); if (q.x < 2 || q.x > 62 || q.z < 2 || q.z > 52 || Wb.topAt(q.x, q.z) > q.y + 0.2) through++; }
+    check('fired at walls at up to 60 m/s with 50 ms frames, none goes through one', through === 0, through + ' of 300');
+    // bodies: a stand-in skeleton with the soldier's bone names and a person's proportions
+    const R = await import(new URL('ragdoll.js', K));
+    const rig = (x, y, z, yaw) => { const g = new THREE.Group(), B = {}, mk = (nm, par, px, py, pz) => { const bn = new THREE.Bone(); bn.name = nm; bn.position.set(px, py, pz); (par ? B[par] : g).add(bn); B[nm] = bn; };
+      mk('Hips', null, 0, 0.98, 0); mk('Spine', 'Hips', 0, 0.1, 0); mk('Spine1', 'Spine', 0, 0.12, 0); mk('Spine2', 'Spine1', 0, 0.12, 0); mk('Neck', 'Spine2', 0, 0.16, 0); mk('Head', 'Neck', 0, 0.1, 0); mk('HeadTop_End', 'Head', 0, 0.2, 0);
+      for (const [S, sg] of [['Left', 1], ['Right', -1]]) { mk(S + 'Shoulder', 'Spine2', 0.06 * sg, 0.12, 0); mk(S + 'Arm', S + 'Shoulder', 0.13 * sg, 0, 0); mk(S + 'ForeArm', S + 'Arm', 0.02 * sg, -0.27, 0); mk(S + 'Hand', S + 'ForeArm', 0.01 * sg, -0.26, 0.03); mk(S + 'UpLeg', 'Hips', 0.1 * sg, -0.06, 0); mk(S + 'Leg', S + 'UpLeg', 0, -0.44, 0.01); mk(S + 'Foot', S + 'Leg', 0, -0.42, -0.02); mk(S + 'ToeBase', S + 'Foot', 0, -0.06, 0.14); }
+      g.position.set(x, y, z); g.rotation.y = yaw; g.updateMatrixWorld(true); return { g, bones: B }; };
+    const MASS = { Hips: 3, Chest: 3, Neck: 1, HeadC: 1.2, LArm: 1, LFore: 0.8, LHand: 0.5, RArm: 1, RFore: 0.8, RHand: 0.5, LUp: 2, LLeg: 1.5, LFoot: 0.8, LToe: 0.3, RUp: 2, RLeg: 1.5, RFoot: 0.8, RToe: 0.3 };
+    const energy = (rd) => { let e = 0; for (const [nm, q] of Object.entries(rd.P)) e += MASS[nm] * (0.5 * q.p.distanceToSquared(q.o) * 3600 + 9.81 * q.p.y); return e; };
+    const cases = [[30, 27, { dir: { x: 1, y: 0, z: 0 }, imp: 12, at: 'Chest' }], [38, 46, { dir: { x: 0, y: 0, z: 1 }, imp: 8, at: 'Chest' }], [19.6, 10, { dir: { x: -1, y: 0, z: 0 }, imp: 20, at: 'Chest' }], [30, 27, { vel: { x: 6, y: 5, z: 2 } }], [43.5, 46, { vel: { x: 2.5, y: 0, z: 0 } }], [23.6, 21, { dir: { x: 1, y: 0, z: 0 }, imp: 30, at: 'HeadC' }], [30, 30, { dir: { x: 0, y: 0, z: -1 }, imp: 40, at: 'LUp' }], [41, 43, { vel: { x: -3, y: 2, z: 4 } }], [26.5, 21, { vel: { x: -5, y: 3, z: 0 } }]];
+    let vmax = 0, gain = 0, below = 0, inside = 0, stretch = 0, lying = 0, asleep = 0, bad = 0, runs = 0;
+    for (const [x, z, o] of cases) for (let k = 0; k < 4; k++) { const r = rig(x + rr(-0.2, 0.2), Wb.topAt(x, z), z + rr(-0.2, 0.2), rr(0, 6.28)), rd = R.startRagdoll(r, Wb, o); if (!rd) { bad++; continue; } runs++;
+      const L0 = rd.C.filter((c) => !c.min).map((c) => c.L); let e0 = energy(rd), eMax = e0;
+      for (let t = 0; t < 8.5; t += 1 / 60) { R.stepRagdoll(r, 1 / 60); const e = energy(rd); if (!Number.isFinite(e)) bad++; eMax = Math.max(eMax, e);
+        for (const q of Object.values(rd.P)) { vmax = Math.max(vmax, q.p.distanceTo(q.o) * 60); if (q.p.y < Wb.topAt(q.p.x, q.p.z) + q.rad - 0.02) below++; if (Wb.topAt(q.p.x, q.p.z) > q.p.y + 0.4) inside++; }
+        rd.C.filter((c) => !c.min).forEach((c, i) => { stretch = Math.max(stretch, Math.abs(c.a.p.distanceTo(c.b.p) - L0[i]) / L0[i]); }); }
+      gain = Math.max(gain, (eMax - e0) / e0); if (rd.asleep) asleep++; rd.C.filter((c) => !c.min).forEach((c, i) => { lying = Math.max(lying, Math.abs(c.a.p.distanceTo(c.b.p) - L0[i]) / L0[i]); }); }
+    check('36 bodies (shot, blown up, against a wall, on a ramp, off a tower, over a crate): every one comes to rest, none in the floor or in a wall', bad === 0 && asleep === runs && below === 0 && inside === 0, `${asleep}/${runs} asleep, below ${below}, inside ${inside}`);
+    check('none is ever thrown: no point over 12 m/s, total energy never more than 3% above what the hit gave it (before: up to 33 m/s and five times the energy against a crate)', vmax <= 12.01 && gain < 0.03, `top speed ${vmax.toFixed(1)} m/s, most energy gained ${(gain * 100).toFixed(1)}%`);
+    check('bones keep their length: under 45% off for an instant in the worst tumble, under 15% once he lies still', stretch < 0.45 && lying < 0.15, `worst in motion ${(stretch * 100).toFixed(0)}%, at rest ${(lying * 100).toFixed(0)}%`);
+    const rs = readFileSync(new URL('ragdoll.js', K), 'utf8');
+    check('the fixes behind those numbers are in: a lift is not speed, a limb starting in a wall is drawn out, the knee rule moves hip and foot too, 12 m/s cap', /p\.y \+= d; o\.y \+= d;/.test(rs) && /starts INSIDE a wall/.test(rs) && /H\.p\.addScaledVector\(fw, -s \* H\.w \* \(1 - tt\)\)/.test(rs) && /VMAX2 = \(12 \* STEP\) \*\* 2/.test(rs));
+  }
 }

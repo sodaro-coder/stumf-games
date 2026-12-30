@@ -388,6 +388,7 @@ function barracks(night = false) {
   B.ramp(36, 42, 40, 50, 0, 3.2, 'x', 'darkwood'); B.open(40, 42, 44, 50, 3.2, 'wood');     // watchtower: steps up to a lookout
   B.block(44, 42, 45, 50, 4.2, 'wood').block(40, 41, 45, 42, 4.2, 'wood').block(40, 50, 45, 51, 4.2, 'wood');
   B.block(24, 20, 26, 22, 1.1, 'crate').block(38, 32, 40, 34, 1.1, 'crate').block(22, 33, 24, 35, 0.8, 'darkwood');
+  B.breaks = [[24, 20, 26, 22], [38, 32, 40, 34]];   // the two crates on the parade ground can be shot to pieces (destruct.js): the cover goes with them
   B.zone('Bunks', 4, 4, 18, 17).zone('Mess Hall', 46, 4, 60, 17).zone('Infirmary', 4, 37, 18, 50).zone('Armory', 46, 37, 60, 50)
     .zone('Watchtower', 36, 41, 45, 51).zone('Parade Ground', 20, 17, 44, 37);
   B.site('A', 46, 4, 60, 16).site('B', 46, 38, 60, 50);
@@ -420,6 +421,7 @@ function hospital() {
   wall(34, 25, 39, 26); wall(42, 25, 50, 26); wall(50, 2, 52, 25);
   wall(52, 25, 57, 26); wall(60, 25, 68, 26);
   B.block(18, 10, 32, 11, 1.3, 'fence');                                                     // nursery window (waist-high glass rail)
+  for (let k = 0; k < 4; k++) B.prop('glass', 19.75 + k * 3.5, 10.5, { w: 3.4, h: 1.7, base: 0.04 });   // its panes: a round cracks one, the next drops it (never in the way of a bullet, a body or a bot's eyes)
   B.block(4, 6, 6, 18, 0.5, 'darkwood').block(9, 6, 11, 18, 0.5, 'darkwood').block(5, 3, 15, 4, 1.0, 'darkwood');   // chapel pews and altar
   B.block(36, 4, 40, 6, 0.8, 'darkwood').block(44, 14, 48, 16, 0.5, 'carpet');               // oncology: the doctor's desk, a sofa
   B.block(54, 4, 66, 6, 2.2, 'metal').block(54, 10, 66, 12, 2.2, 'metal').block(54, 16, 66, 18, 2.2, 'metal');   // records shelves
@@ -500,6 +502,7 @@ function wienerHouse() {
   B.block(16, 11, 21, 13, 0.6, 'carpet').block(26, 11, 29, 12, 1.0, 'darkwood');        // the couch, a cabinet
   B.block(5, 25, 8, 27, 0.55, 'cblue').block(10, 26, 12, 27, 0.4, 'crate');              // Danny's bed, his toy box
   B.block(15, 25, 20, 27, 0.6, 'cred');                                                 // their parents' bed
+  B.breaks = [[10, 26, 12, 27]];                                                        // Danny's toy box breaks (destruct.js)
   B.block(27, 18, 28, 18.5, 1.8, 'cred');                                               // her coat on the hook
   B.roof(4, 10, 30, 28, 3.0, 'roof').roof(29, 18, 30, 21, 2.3, 'plaster').roof(8, 10, 10, 11, 2.3, 'plaster');
   B.open(30, 15, 38, 24, 0.25, 'wood');                                                 // the porch
@@ -589,6 +592,7 @@ function mansion() {
   wall(47, 16, 51, 17); wall(54, 16, 62, 17);                                           // kitchen | garage (door x 51-54)
   B.block(12, 7, 16, 9, 0.8, 'darkwood').block(20, 6, 24, 8, 1.1, 'darkwood');           // study desk, bookcase
   B.block(14, 22, 18, 23, 1.2, 'metal');                                                // the display case
+  B.prop('glass', 17.5, 4.5, { w: 2.9, h: 2.1, base: 0.04 });                           // the back window has its pane: going in through it, or a round, takes it out
   B.block(31, 8, 34, 11, 0.8, 'darkwood').block(38, 8, 41, 11, 0.8, 'darkwood').block(31, 14, 34, 17, 0.8, 'darkwood').block(38, 14, 41, 17, 0.8, 'darkwood');   // ballroom tables
   B.block(50, 8, 58, 10, 0.95, 'trim').block(56, 12, 61, 14, 0.95, 'trim');              // kitchen island, counter
   B.block(49, 19, 53, 25, 1.4, 'cblue').block(56, 19, 60, 25, 1.4, 'cred');              // two of the seven cars
@@ -622,6 +626,7 @@ function outpost() {
   B.block(33, 34, 34, 35, 9, 'metal');                                                   // the mast
   B.house(52, 54, 66, 64, 2.8, 'concrete', 'concrete', [[52, 58, 53, 61], [58, 63, 61, 64]]); B.roof(52, 54, 66, 64, 2.8, 'concrete').roof(52, 58, 53, 61, 2.2, 'concrete').roof(58, 63, 61, 64, 2.2, 'concrete');   // the bunker
   B.block(64, 21, 67, 23, 1.1, 'crate').block(18, 43, 21, 45, 1.1, 'crate').block(48, 58, 51, 60, 1.2, 'cgreen');   // supply crates, a truck
+  B.breaks = [[64, 21, 67, 23], [18, 43, 21, 45]];                                       // the supply crates break under fire
   B.zone('Ridge', 36, 2, 56, 10).zone('Eastern Post', 62, 10, 72, 20).zone('Radio Station', 20, 32, 32, 42).zone('Command Bunker', 52, 54, 66, 64).zone('Treeline', 2, 66, 16, 80)
     .zone('Valley', 20, 12, 60, 50).zone('Road', 40, 60, 52, 80);
   B.site('A', 62, 10, 72, 20).site('B', 52, 54, 66, 64);

@@ -49,13 +49,18 @@ const paintMark = {
   },
   glass(g, s) {   // a bullet hole in a pane: a clean hole, a frosted crushed ring, straight cracks running out, a few rings joining them
     const c = s / 2; radial(g, s, 22, [[0, 'rgba(8,10,12,.95)'], [0.2, 'rgba(8,10,12,.9)'], [0.27, 'rgba(244,250,255,.95)'], [0.6, 'rgba(226,240,250,.5)'], [1, 'rgba(226,240,250,0)']]);
+    // every crack is drawn twice, a dark line with a bright one beside it: a crack catches the light on one edge and
+    // shades the other, so it shows against a bright room as well as a dark one (white alone vanished on a pale wall)
     const ang = []; for (let k = 0; k < 11; k++) ang.push(k / 11 * 6.28 + rnd(-0.2, 0.2));
-    g.strokeStyle = 'rgba(240,248,255,.9)'; g.lineWidth = 1.1; for (const a of ang) { const L = rnd(30, 58); g.beginPath(); g.moveTo(c + Math.cos(a) * 6, c + Math.sin(a) * 6); g.lineTo(c + Math.cos(a + rnd(-0.06, 0.06)) * L, c + Math.sin(a + rnd(-0.06, 0.06)) * L); g.stroke(); }
-    g.lineWidth = 0.8; g.strokeStyle = 'rgba(240,248,255,.6)'; for (const rr of [16, 27, 40]) for (let k = 0; k < ang.length; k++) { if (Math.random() < 0.45) continue; const a0 = ang[k], a1 = ang[(k + 1) % ang.length] + (k === ang.length - 1 ? 6.28 : 0), r1 = rr + rnd(-3, 3); g.beginPath(); g.moveTo(c + Math.cos(a0) * r1, c + Math.sin(a0) * r1); g.lineTo(c + Math.cos(a1) * r1, c + Math.sin(a1) * r1); g.stroke(); }
+    const ray = (a, L) => { const b = a + rnd(-0.06, 0.06); for (const [col, w, o] of [['rgba(18,26,32,.7)', 1.6, 0.9], ['rgba(244,250,255,.95)', 1.0, 0]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(c + Math.cos(a) * 6 + o, c + Math.sin(a) * 6 + o); g.lineTo(c + Math.cos(b) * L + o, c + Math.sin(b) * L + o); g.stroke(); } };
+    for (const a of ang) ray(a, rnd(30, 58));
+    for (const rr of [16, 27, 40]) for (let k = 0; k < ang.length; k++) { if (Math.random() < 0.45) continue; const a0 = ang[k], a1 = ang[(k + 1) % ang.length] + (k === ang.length - 1 ? 6.28 : 0), r1 = rr + rnd(-3, 3);
+      for (const [col, w, o] of [['rgba(18,26,32,.55)', 1.3, 0.8], ['rgba(244,250,255,.75)', 0.8, 0]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(c + Math.cos(a0) * r1 + o, c + Math.sin(a0) * r1 + o); g.lineTo(c + Math.cos(a1) * r1 + o, c + Math.sin(a1) * r1 + o); g.stroke(); } }
   },
   crack(g, s) {   // a pane that has taken several rounds: long cracks from edge to edge, no hole of its own (laid over the whole pane)
-    g.strokeStyle = 'rgba(240,248,255,.8)'; g.lineWidth = 1; const c = s / 2;
-    for (let k = 0; k < 9; k++) { let a = k / 9 * 6.28 + rnd(-0.3, 0.3), x = c + rnd(-8, 8), y = c + rnd(-8, 8); g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 6; j++) { a += rnd(-0.35, 0.35); x += Math.cos(a) * rnd(7, 11); y += Math.sin(a) * rnd(7, 11); g.lineTo(x, y); if (j === 2 && Math.random() < 0.6) { const b = a + rnd(0.5, 0.9) * (Math.random() < 0.5 ? -1 : 1); g.moveTo(x, y); g.lineTo(x + Math.cos(b) * rnd(8, 16), y + Math.sin(b) * rnd(8, 16)); g.moveTo(x, y); } } g.stroke(); }
+    const c = s / 2, paths = [];
+    for (let k = 0; k < 9; k++) { let a = k / 9 * 6.28 + rnd(-0.3, 0.3), x = c + rnd(-8, 8), y = c + rnd(-8, 8); const p = [[x, y]]; for (let j = 0; j < 6; j++) { a += rnd(-0.35, 0.35); x += Math.cos(a) * rnd(7, 11); y += Math.sin(a) * rnd(7, 11); p.push([x, y]); if (j === 2 && Math.random() < 0.6) { const b = a + rnd(0.5, 0.9) * (Math.random() < 0.5 ? -1 : 1); paths.push([[x, y], [x + Math.cos(b) * rnd(8, 16), y + Math.sin(b) * rnd(8, 16)]]); } } paths.push(p); }
+    for (const [col, w, o] of [['rgba(18,26,32,.6)', 1.5, 0.9], ['rgba(244,250,255,.85)', 0.9, 0]]) { g.strokeStyle = col; g.lineWidth = w; for (const p of paths) { g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x + o, y + o) : g.moveTo(x + o, y + o))); g.stroke(); } }   // (dark beside bright, as the bullet hole's cracks)
     radial(g, s, s / 2, [[0, 'rgba(230,242,250,.16)'], [0.7, 'rgba(230,242,250,.08)'], [1, 'rgba(230,242,250,0)']]);
   },
   dirt(g, s) {   // a divot in soil: dark turned earth, clods thrown round it
