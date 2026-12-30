@@ -720,7 +720,7 @@ export default function start({ cfg, E, N, smoke }) {
       else setTimeout(() => openHub(nxt ? nxt.chapterIndex : CHAPTERS.length), nxt ? 5500 : 9000);
     }
     function resetLevel() {   // the last level's leftovers: other players' bodies, smoke, drops, decals, grenades in the air
-      for (const [id, r] of rigs) { if (id === myId) continue; scene.remove(r.g); if (r.blob) scene.remove(r.blob); rigs.delete(id); }
+      for (const [id, r] of rigs) { if (id === myId) continue; dropRig(r); rigs.delete(id); }
       st.players.clear(); st.bomb = null; onFx([]); onDrops([]);
       for (const d of decals) fx.remove(d); decals.length = 0; if (cfx) cfx.clear();
       for (const [id, f] of flying) { fx.remove(f.m); flying.delete(id); }
@@ -873,6 +873,8 @@ export default function start({ cfg, E, N, smoke }) {
       scene.environment = envRT.texture; vmScene.environment = envRT.texture;
       es.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     }
+    // a player model leaving the scene: its name tag picture and bone texture leave the GPU with it
+    function dropRig(r) { scene.remove(r.g); if (r.blob) scene.remove(r.blob); if (r.tag) { r.tag.material.map.dispose(); r.tag.material.dispose(); r.tag = null; } r.g.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); }
     function buildMap(id) {
       gfx.bootMark(true); bootT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
       if (W) { scene.remove(W.group); if (W.dispose) W.dispose(); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }   // the placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
@@ -994,7 +996,7 @@ export default function start({ cfg, E, N, smoke }) {
       const rs = info.scale || (role === 'boss' ? BOSS.model.scale : 1);
       const key = agentId + team + (useS ? 'S' + soldierModelsV() + (P.hqModels ? 'h' : '') : '') + role + rs;   // rebuilt once the real soldier model arrives
       if (r0 && r0.key === key) return r0;
-      if (r0) { scene.remove(r0.g); if (r0.blob) scene.remove(r0.blob); }
+      if (r0) dropRig(r0);
       const a = AGENT_BY_ID[agentId] || AGENT_BY_ID[team === 'T' ? 'a_t_default' : 'a_ct_default'];
       const cl = role && CHARACTERS[role] && CHARACTERS[role].look, real = cl && useS && P.hqModels ? { ...cl, real: true, head: cl.skin || cl.head, hat: cl.realHat || cl.hat } : cl;   // squad characters on the realistic body (Medium and up)
       const look = role.startsWith('look:') ? STORY_LOOKS[info.look] : role === 'boss' ? BOSS_LOOK : role ? real : a.look;
@@ -1778,7 +1780,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (session) {
         session.on('_join', () => {});
         for (const t of ['hello', 'pose', 'shot', 'buy', 'nade', 'pickup', 'drop', 'dropc4', 'ammo', 'chat', 'emote', 'ability', 'skipVote', 'campReady', 'campHub', 'loadout']) session.on(t, (d, peer) => hostRecv(t, d, peer));
-        session.on('_leave', (_, peer) => { if (camp.party.delete(peer) && camp.phase === 'hub') broadcastHub(); camp.ready.delete(peer); if (match) { match.remove(peer); const r = rigs.get(peer); if (r) { scene.remove(r.g); if (r.blob) scene.remove(r.blob); rigs.delete(peer); } if (lobby) lobby.update({ players: [...match.players.values()].filter((q) => !q.bot).length }); } });
+        session.on('_leave', (_, peer) => { if (camp.party.delete(peer) && camp.phase === 'hub') broadcastHub(); camp.ready.delete(peer); if (match) { match.remove(peer); const r = rigs.get(peer); if (r) { dropRig(r); rigs.delete(peer); } if (lobby) lobby.update({ players: [...match.players.values()].filter((q) => !q.bot).length }); } });
       }
       if (solo) startMatch(); else showLobbyPanel();
     } else {
@@ -1802,7 +1804,7 @@ export default function start({ cfg, E, N, smoke }) {
       setTimeout(() => { if (!W) { toast('Could not reach that lobby'); quit(); } }, 20000);
     }
 
-    function setRoster(list) { st.roster = new Map(list.map((r) => [r.id, r])); const mine = st.roster.get(myId); if (mine) { if (mine.team !== me.team) { me.team = mine.team; vmKey = ''; setViewModel(); } } for (const [id, r] of rigs) if (!st.roster.has(id) && id !== myId) { scene.remove(r.g); if (r.blob) scene.remove(r.blob); rigs.delete(id); } }
+    function setRoster(list) { st.roster = new Map(list.map((r) => [r.id, r])); const mine = st.roster.get(myId); if (mine) { if (mine.team !== me.team) { me.team = mine.team; vmKey = ''; setViewModel(); } } for (const [id, r] of rigs) if (!st.roster.has(id) && id !== myId) { dropRig(r); rigs.delete(id); } }
     function applySnap(s) {
       st.phase = s.ph; st.timer = s.tm; st.round = s.r; st.score = s.sc;
       for (const a of s.p) {

@@ -50,5 +50,6 @@ export async function leaks() {
   check('the game frees the old map on every rebuild and after a menu map picture', /if \(W\) \{ scene\.remove\(W\.group\); if \(W\.dispose\) W\.dispose\(\);/.test(g) && /if \(Wd\.dispose\) Wd\.dispose\(\);/.test(g));
   check('a late light-bake download for a map already left is dropped', /if \(gone \|\| !buf/.test(w));
   check('the old sky is freed and can no longer overwrite the new map\'s reflections', /sky\.userData\.dispose\(\); sky = null;/.test(g) && /if \(!t \|\| g\.userData\.gone\) return;/.test(f) && /g\.userData\.onPhoto = null; geo\.dispose\(\); mat\.dispose\(\)/.test(f));
+  check('a player model that leaves or is rebuilt frees its name tag and bone texture', (g.match(/dropRig\(r0?\)/g) || []).length === 5 && (g.match(/scene\.remove\(r0?\.g\)/g) || []).length === 1 && /r\.tag\.material\.map\.dispose\(\)/.test(g) && /o\.skeleton\.dispose\(\)/.test(g));
   check('a tier without post effects or reflections frees their buffers', /if \(!P\.post\) freePost\(\);/.test(g) && /if \(!P\.env && envRT\) \{ envRT\.dispose\(\); envRT = null;/.test(g));
 }
