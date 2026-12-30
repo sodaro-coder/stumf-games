@@ -216,7 +216,10 @@ export class DynamicShadows {
     // the full one the two surfaces differ by a centimetre or two, so both margins are wider there (fine creases don't
     // self-shadow on those tiers; arms, guns, heads and other players still do).
     const tx = (2 * cfg.cascades[0].r) / cfg.cascades[0].size;
-    LIGHT.dsDyn.value.set(tx * 2 + (opt.lo ? 0.012 : 0.003), (opt.lo ? 0.06 : 0.015) / (160 - 0.5), 0.25, 0);
+    // how much sun a player's shadow leaves, on the ground and on bodies alike: a tenth where the map is filtered (a
+    // building's baked shadow next to it leaves none: at a quarter a player's shadow read as a paler, separate thing),
+    // a quarter with the single hard tap, whose texel steps would show more the darker it is
+    LIGHT.dsDyn.value.set(tx * 2 + (opt.lo ? 0.012 : 0.003), (opt.lo ? 0.06 : 0.015) / (160 - 0.5), cfg.pcf > 1 ? 0.1 : 0.25, 0);
   }
   // sunDir: unit vector toward the sun; eye: the view camera
   update(renderer, scene, eye, sunDir) {

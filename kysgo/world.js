@@ -121,7 +121,7 @@ const FAST_FS = `varying vec2 vUv; varying vec3 vWP; varying vec3 vWN;
 uniform sampler2D map; uniform sampler2D shTex; uniform sampler2D macroTex; uniform vec4 shInfo; uniform float bakeOn;
 uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyCol; uniform vec3 gndCol; uniform vec3 tint; uniform float mipBias;
 #ifdef DSHADOW
-uniform sampler2D dsTex0; uniform sampler2D dsTex1; uniform mat4 dsMat0; uniform mat4 dsMat1; uniform vec4 dsInfo;
+uniform sampler2D dsTex0; uniform sampler2D dsTex1; uniform mat4 dsMat0; uniform mat4 dsMat1; uniform vec4 dsInfo; uniform vec4 dsDyn;
 // 1 = lit, 0 = in a player's shadow. Cascade 0 (sharp, near) first, cascade 1 (wider) beyond it; fades out at the edge
 float dsTap(sampler2D t, vec2 uv, float z) { return step(z - 0.0015, texture2D(t, uv).r); }
 float dsCascade(sampler2D t, mat4 m, float texel) {
@@ -197,7 +197,7 @@ void main() {
   }
   vis = mix(1.0, vis, bakeOn); ao = mix(1.0, ao, bakeOn);
   #ifdef DSHADOW
-  if (vis > 0.01) vis *= mix(0.25, 1.0, dynShadow());   // players' shadows (they only fall where the sun reaches)
+  if (vis > 0.01) vis *= mix(dsDyn.z, 1.0, dynShadow());   // players' shadows (they only fall where the sun reaches); dsDyn.z: the sun a shadow leaves (graphics.js)
   #endif
   float ndl = max(dot(N, sunDir), 0.0);
   float gi = mix(1.0, bk.a * 2.0, bakeOn);   // baked sky visibility + bounced sunlight (0.5 in the texture = unchanged)
@@ -230,7 +230,7 @@ export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null
   const m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsLib.fog, map: { value: map }, bumpMap: { value: bump }, tint: { value: new THREE.Color(color) }, shTex: LIGHT.shTex, shInfo: LIGHT.shInfo, macroTex: LIGHT.macro, bakeOn: LIGHT.bake,
       sunDir: LIGHT.sunDir, sunCol: LIGHT.sunCol, skyCol: LIGHT.skyCol, gndCol: LIGHT.gndCol, nMap: { value: nmap }, nOn: { value: nmap ? 1 : 0 }, dMap: { value: detail }, mipBias: LIGHT.mipBias,
-      dsTex0: LIGHT.dsTex0, dsTex1: LIGHT.dsTex1, dsMat0: LIGHT.dsMat0, dsMat1: LIGHT.dsMat1, dsInfo: LIGHT.dsInfo },
+      dsTex0: LIGHT.dsTex0, dsTex1: LIGHT.dsTex1, dsMat0: LIGHT.dsMat0, dsMat1: LIGHT.dsMat1, dsInfo: LIGHT.dsInfo, dsDyn: LIGHT.dsDyn },
     vertexShader: FAST_VS, fragmentShader: FAST_FS, fog: true, side, defines: {},
   });
   if (bump) m.defines.BUMP = ''; if (macro) m.defines.MACRO = ''; if (shadows) m.defines.DSHADOW = '';
