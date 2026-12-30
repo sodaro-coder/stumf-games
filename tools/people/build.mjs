@@ -4,12 +4,15 @@
 // own bind matrices, so the game's animations move it with no retargeting at run time. Needs @napi-rs/canvas (dev
 // only, for resizing textures), resolved from the folder the tool is run in.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, statSync } from 'node:fs'; import { join, basename } from 'node:path'; import { createRequire } from 'node:module';
-import { M, V, loadObj, loadTarget, applyTarget, loadMhmat, loadMhclo, fit } from './mh.mjs'; import { PEOPLE, SKINS, FACES } from './people.mjs';
+import { M, V, loadObj, loadTarget, applyTarget, loadMhmat, loadMhclo, fit } from './mh.mjs'; import { PEOPLE as PEOPLE0, SKINS, FACES, HAIR, OPAQUE } from './people.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const MPFB = arg('mpfb'), ASSETS = arg('assets'), GAME = arg('game', 'kysgo'), OUT = arg('out', join(GAME, 'models/people')), ONLY = arg('only', '');
 const { createCanvas, loadImage } = createRequire(process.cwd() + '/')('@napi-rs/canvas');
 mkdirSync(OUT, { recursive: true });
 
+// each body's hair comes from the HAIR table (people.mjs): one or more pieces in place of the spec's own.  --try-hair a,b,c: man_tee with each of those styles as try_<style> (to choose by eye; not for the game)
+const hairOf = (p, list) => ({ ...p, wear: [...p.wear.filter((w) => !(w.as === 'hair' || w.as === 'hair_back')), ...list] });
+const TRY = arg('try-hair', ''), PEOPLE = TRY ? TRY.split(',').map((h) => ({ ...hairOf(PEOPLE0[0], [{ item: h, alpha: true, kind: 'hair', as: 'hair', neutral: true }]), name: 'try_' + h })) : PEOPLE0.map((p) => (HAIR[p.name] ? hairOf(p, HAIR[p.name]) : p));
 // ---- the game's skeleton, in the space its human meshes are modelled in (cm, z up, +y forward, the body's left at -x) ----
 const chars = JSON.parse(readFileSync(join(GAME, 'chars.json'), 'utf8')).characters[0], cbin = readFileSync(join(GAME, 'chars.bin')), cab = cbin.buffer.slice(cbin.byteOffset, cbin.byteOffset + cbin.byteLength);
 const ref = chars.meshes.find((m) => m.name === 'human_shirt'), BONES = chars.bones.map((b) => b.n.replace('mixamorig', '')), PARENT = chars.bones.map((b) => b.p), NB = BONES.length;
@@ -55,13 +58,14 @@ const find = (name, mat) => { const p = index.get(name + (mat ? '.mat' : '')); i
 
 // ---- textures: resized and written once ----
 const texDone = new Map();
-async function texture(src, key, size, neutral = false) {   // neutral: the cloth's weave and folds in light grey, for the game to dye any colour
+async function texture(src, key, size, neutral = false, strand = false) {   // strand: hair. Its light and dark strands are pulled apart, so a dark dye still shows them   // neutral: the cloth's weave and folds in light grey, for the game to dye any colour
   if (neutral) key += '_n';   // -> [file name, has see-through parts]. WebP: small, and it keeps the cut-outs (hair, lashes, belt loops, frayed hems)
   if (texDone.has(key)) return texDone.get(key);
   const img = await loadImage(src), k = Math.min(1, size / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k), c = createCanvas(w, h), g = c.getContext('2d');
   g.drawImage(img, 0, 0, w, h); const id = g.getImageData(0, 0, w, h), d = id.data; let clear = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 128) clear++;
-  if (neutral) { let sum = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] >= 128) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; } const k2 = 200 / Math.max(20, sum / Math.max(1, n));
-    for (let i = 0; i < d.length; i += 4) { const l = Math.min(255, (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) * k2); d[i] = d[i + 1] = d[i + 2] = l; } g.putImageData(id, 0, 0); }
+  if (neutral) { let sum = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] >= 128) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; } let k2 = 200 / Math.max(20, sum / Math.max(1, n));
+    if (strand) { const hist = new Uint32Array(256); let tot = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] >= 128) { const l = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]); if (l > 24) { hist[l]++; tot++; } } let acc = 0, p70 = 128; for (let l = 0; l < 256; l++) { acc += hist[l]; if (acc >= tot * 0.7) { p70 = l; break; } } k2 = 185 / Math.max(20, p70); }   // hair: levelled by its lit strands (a texture that is half black background must not turn its strands to flat white)
+    for (let i = 0; i < d.length; i += 4) { let l = Math.min(255, (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) * k2); if (strand) l = 255 * Math.min(1, Math.max(0.3, Math.pow(l / 200, 1.4) * 0.8)); d[i] = d[i + 1] = d[i + 2] = l; } g.putImageData(id, 0, 0); }
   const alpha = clear > w * h * 0.004, name = key + '.webp', big = Math.max(w, h);
   // cut-outs: the colour of the solid texels is spread into the clear ones around them, so a filtered or blended edge
   // (a lash, a brow hair, a strand's tip) takes its own colour and not the white or black the painter left behind it
@@ -149,6 +153,9 @@ async function build(spec) {
   const invOff = put(inv), hide = new Set(), under = new Set(), covered = new Set();
   const worn = [];
   for (const item of spec.wear) { const it = typeof item === 'string' ? { item } : item; if (it.make) continue; const clo = loadMhclo(find(it.item)), obj = loadObj(clo.obj), p = fit(clo, v), gp = new Float64Array(p.length); for (let i = 0; i < p.length / 3; i++) toGame(p, gp, i);
+    if (it.cut === 'back') { const yc = J.Head.head[1] - 1.5, nw = it.narrow || 99; it.keep = (f) => f.c.some((c) => gp[c[0] * 3 + 1] < yc - 0.3 && Math.abs(gp[c[0] * 3]) < nw - 0.3); for (let i = 0; i < gp.length; i += 3) { gp[i + 1] = Math.min(yc, gp[i + 1]); gp[i] = Math.max(-nw, Math.min(nw, gp[i])); } }   // only what hangs behind the ears, its points beyond that brought onto the edge: straight sides, no stair-steps
+    if (it.trim) { let lo = 1e9, hi = -1e9; for (let i = 2; i < gp.length; i += 3) { lo = Math.min(lo, gp[i]); hi = Math.max(hi, gp[i]); } const zt = lo + (hi - lo) * it.trim, k0 = it.keep; it.keep = (f) => (!k0 || k0(f)) && f.c.every((c) => gp[c[0] * 3 + 2] > zt); }   // the lowest part left off (this style's texture ends in a black band)
+    if (it.squash) { let top = -1e9; for (let i = 2; i < gp.length; i += 3) top = Math.max(top, gp[i]); const z0 = J.Head.head[2] + 4; for (let i = 2; i < gp.length; i += 3) if (gp[i] < z0) gp[i] = z0 - (z0 - gp[i]) * it.squash; }   // long hair shortened from the ears down: its tips keep their feathered ends
     if (!it.keepBody) { for (const d of clo.del) hide.add(d); if (!it.kind) for (const r of clo.verts) for (let k = 0; k < 3; k++) under.add(r[k]); }   // skin the item says it covers, and skin its cloth hangs from
     const skin = (vi) => { const r = clo.verts[vi], m = new Map(); for (let k = 0; k < 3; k++) for (const [b, w] of SKIN[r[k]]) m.set(b, (m.get(b) || 0) + w * Math.max(0, r[3 + k])); return m.size ? m : new Map([[bi('Hips'), 1]]); };
     // skin that lies under the cloth: within 3 cm of a point of it that is not at an opening (a cuff, a collar or a hem)
@@ -170,11 +177,11 @@ async function build(spec) {
     if (process.env.DEBUG_BONES === name) { let n = 0; for (let j = 0; j < g.n && n < 6; j++) { let b = 0, w = -1; for (let k = 0; k < 4; k++) if (g.SW[j * 4 + k] > w) { w = g.SW[j * 4 + k]; b = g.SI[j * 4 + k]; } if (BONES[b] === 'RightShoulder') { n++; console.log('odd vert', j, [g.P[j * 3], g.P[j * 3 + 1], g.P[j * 3 + 2]].map((x) => x.toFixed(1)).join(','), [0, 1, 2, 3].map((k) => BONES[g.SI[j * 4 + k]] + ':' + g.SW[j * 4 + k]).join(' ')); } } }
     if (process.env.DEBUG_SPIKE === name) { let n = 0; for (let j = 0; j < g.n && n < 12; j++) { const v0 = [g.P[j * 3], g.P[j * 3 + 1], g.P[j * 3 + 2]], ps = []; for (let k = 0; k < 4; k++) if (g.SW[j * 4 + k]) ps.push([BONES[g.SI[j * 4 + k]], g.SW[j * 4 + k], M.pt(Mb[g.SI[j * 4 + k]], v0)]);
       let spread = 0; for (const a2 of ps) for (const b2 of ps) spread = Math.max(spread, V.len(V.sub(a2[2], b2[2]))); if (spread > 6) { n++; console.log('spike', j, v0.map((x) => x.toFixed(1)).join(','), ps.map((q) => q[0] + ':' + q[1] + '@' + q[2].map((x) => x.toFixed(0)).join(',')).join('  ')); } } }
-    const [tex, cut, tw] = mat.diffuse && existsSync(mat.diffuse) ? await texture(mat.diffuse, o.texKey || basename(mat.diffuse).replace(/\.\w+$/, ''), o.size || 1024, !!o.neutral) : [null, false, 0], alpha = o.kind === 'skin' || o.kind === 'eye' || o.kind === 'teeth' ? false : cut || !!o.alpha;
+    const [tex, cut, tw] = mat.diffuse && existsSync(mat.diffuse) ? await texture(mat.diffuse, o.texKey || basename(mat.diffuse).replace(/\.\w+$/, ''), o.size || 1024, !!o.neutral, o.kind === 'hair' && !o.soft) : [null, false, 0], alpha = o.kind === 'skin' || o.kind === 'eye' || o.kind === 'teeth' || o.opaque ? false : cut || !!o.alpha;   // opaque: a garment whose texture is clear only between its uv islands (cut out, the seams show as specks)
     let iris; if (o.kind === 'eye') { const fr = [-1e9, -1e9], acc = [[0, 0, 0], [0, 0, 0]], ov = obj.v; for (let i = 0; i < ov.length; i += 3) { const k = ov[i] < 0 ? 0 : 1; fr[k] = Math.max(fr[k], ov[i + 2]); }   // (the mesh as modelled: z forward)
       for (const f of obj.faces) for (const [vi, ti] of f.c) { const k = ov[vi * 3] < 0 ? 0 : 1; if (ti >= 0 && ov[vi * 3 + 2] > fr[k] - 0.003) { acc[k][0] += obj.vt[ti * 2]; acc[k][1] += obj.vt[ti * 2 + 1]; acc[k][2]++; } }
       iris = [acc[0][0] / acc[0][2], acc[0][1] / acc[0][2], acc[1][0] / acc[1][2], acc[1][1] / acc[1][2]].map((x) => +x.toFixed(4)); }   // where each pupil is in the eye texture (the middle of each ball's front ring)
-    parts.push({ name, tex, tw, alpha, ...(iris ? { iris } : {}), ...(o.soft ? { soft: true } : {}), two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
+    parts.push({ name, tex, tw, alpha, ...(iris ? { iris } : {}), ...(o.dye ? { dye: o.dye } : {}), ...(o.soft ? { soft: true } : {}), two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
        color: tex ? null : (mat.color || [0.6, 0.6, 0.6]), kind: o.kind || 'cloth', n: g.n, tris: g.I.length / 3, i32: g.I.BYTES_PER_ELEMENT === 4, pos: put(g.P), nrm: put(g.N), uv: put(g.U), si: put(g.SI), sw: put(g.SW), idx: put(g.I) }); };
   await add('body', base, gv, (vi) => SKIN[vi], bodyFaces, skinMat, { size: spec.skinSize || 2048, kind: 'skin' });
   for (const it of spec.wear) if (it.make === 'briefs') {   // trunks: the body's own surface from the hips to the top of the thighs, lifted 4 mm off the skin (no pack has men's swimwear)
@@ -183,13 +190,13 @@ async function build(spec) {
     const gh = new Float64Array(gv); for (let i = 0; i < gh.length / 3; i++) gh[i * 3 + 2] = Math.min(hi, Math.max(lo, gh[i * 3 + 2]));
     await add(it.as || 'legs', base, gh, (vi) => SKIN[vi], (f) => f.g === 'body' && f.c.some(ok) && f.c.every((c) => Math.abs(gv[c[0] * 3]) < 30), { color: [1, 1, 1] }, { puff: 0.4, kind: 'cloth' }); }
   const overTop = worn.find((w) => w.it.as === 'top' && !w.it.tucked); let hem = Infinity; if (overTop) { for (let i = 2; i < overTop.gp.length; i += 3) hem = Math.min(hem, overTop.gp[i]); }
-  for (const w of worn) await add(w.it.as || w.clo.name || basename(w.clo.obj, '.obj'), w.obj, w.gp, w.skin, w.it.as === 'legs' && overTop ? (f) => !f.c.every((c) => w.gp[c[0] * 3 + 2] > hem + 2.5) : null, w.mat, { alpha: !!w.it.alpha, soft: !!w.it.soft, two: !!w.it.two || !!w.it.alpha, kind: w.it.kind || 'cloth', size: w.it.size, neutral: !!w.it.neutral, puff: w.it.puff ?? (w.it.kind ? 0 : 0.5) });   // cloth sits 5 mm off the fitted surface
+  for (const w of worn) await add(w.it.as || w.clo.name || basename(w.clo.obj, '.obj'), w.obj, w.gp, w.skin, w.it.as === 'legs' && overTop ? (f) => !f.c.every((c) => w.gp[c[0] * 3 + 2] > hem + 2.5) : w.it.keep ? w.it.keep : null, w.mat, { dye: w.it.dye, opaque: OPAQUE.has(w.it.item), alpha: !!w.it.alpha, soft: !!w.it.soft, two: !!w.it.two || !!w.it.alpha, kind: w.it.kind || 'cloth', size: w.it.size, neutral: !!w.it.neutral, puff: w.it.puff ?? (w.it.kind ? 0 : 0.5) });   // cloth sits 5 mm off the fitted surface
   writeFileSync(join(OUT, spec.name + '.bin'), Buffer.concat(chunks));
   const meta = { v: 1, name: spec.name, bones: BONES, inv: invOff, scale: +scale.toFixed(4), parts, credit: 'Body, skin, hair and clothes: MakeHuman community assets, CC0 (see models/CREDITS.txt)' };
   writeFileSync(join(OUT, spec.name + '.json'), JSON.stringify(meta));
   const tri = parts.reduce((s, p) => s + p.tris, 0); console.log(spec.name, parts.length, 'parts', parts.reduce((s, p) => s + p.n, 0), 'verts', tri, 'triangles', (off / 1e6).toFixed(2), 'MB', 'size x' + scale.toFixed(3), parts.map((p) => p.name + ':' + p.tris).join(' '));
 }
 for (const p of PEOPLE) if (!ONLY || p.name === ONLY) await build(p);
-for (const sk of SKINS) { const m = loadMhmat(find(sk, true)); await texture(m.diffuse, basename(m.diffuse).replace(/\.\w+$/, ''), 2048); }   // skins any body can wear
-if (!ONLY || process.env.ZONES) zones();
-writeFileSync(join(OUT, 'used.json'), JSON.stringify([...USED].sort(), null, 1));   // every pack item that went into the build (for models/CREDITS.txt)
+if (!TRY) for (const sk of SKINS) { const m = loadMhmat(find(sk, true)); await texture(m.diffuse, basename(m.diffuse).replace(/\.\w+$/, ''), 2048); }   // skins any body can wear
+if ((!ONLY && !TRY) || process.env.ZONES) zones();
+if (!TRY) writeFileSync(join(OUT, 'used.json'), JSON.stringify([...USED].sort(), null, 1));   // every pack item that went into the build (for models/CREDITS.txt)

@@ -50,3 +50,17 @@ export const FACES = {
   // grandma: age in the nose, ears, eyes and cheeks; a mouth that still smiles
   woman_old_dress: F({ 'head/head-age-incr': 0.5, 'nose/nose-scale-vert-incr': 0.3, 'nose/nose-point-down': 0.3, 'ears/*-ear-lobe-incr': 0.4, 'ears/*-ear-scale-incr': 0.3, 'eyes/*-eye-bag-incr': 0.6, 'cheek/*-cheek-volume-decr': 0.3, 'cheek/*-cheek-trans-down': 0.4, 'mouth/mouth-upperlip-volume-decr': 0.5, 'mouth/mouth-lowerlip-volume-decr': 0.3, 'mouth/mouth-angles-up': 0.3, 'chin/chin-jaw-drop-incr': 0.2, 'neck/neck-double-incr': 0.4 }),
 };
+
+// ---- hair: which style each body wears (in place of the one in its spec above). Styles with strands that show.
+const H = (item, o = {}) => ({ item, alpha: true, kind: 'hair', as: 'hair', neutral: true, ...o });
+export const HAIR = {
+  // the gamer: a full short cut with loose strands over it (the cap covers the scalp, the strand cards break its outline)
+  man_tee: [H('short02'), H('cortu_short_messy_hair', { as: 'hair_top', dye: 'hair' })],
+  man_work: [H('afro01')],
+  man_trunks: [H('short01')],
+  man_sweater: [H('short04')], man_gloves: [H('short02')],
+  // Florida Man's mullet: slicked back and short on top and at the sides, long at the back (long hair kept only behind the ears, shortened to the shoulders)
+  man_shorts: [H('short04'), H('long01', { as: 'hair_back', dye: 'hair', cut: 'back', narrow: 9.5, trim: 0.14, squash: 0.6 })],
+};
+// garments with no real cut-outs: drawn solid
+export const OPAQUE = new Set(['namuhekam_male_polo_shirt']);
