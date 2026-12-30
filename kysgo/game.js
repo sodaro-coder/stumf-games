@@ -635,7 +635,7 @@ export default function start({ cfg, E, N, smoke }) {
     // tier switches that live outside the map: post defines and target, models, the dynamic player shadows
     let dsh = null;
     const applyTier = () => {
-      Q = gfx.q; P = gfx.p; audio.setTier(gfx.tier === 'low' || gfx.tier === 'potato' ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
+      Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
       if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); }   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
       applyTier.done = true;
       if (P.chars) loadChars(P.hqModels ? true : undefined);   // a step down from Ultra swaps the 2K soldiers for the 1K ones
@@ -649,13 +649,22 @@ export default function start({ cfg, E, N, smoke }) {
     addEventListener('resize', resize); resize();
     renderer.autoClear = false;
     let scale = gfx.pixelBand(devicePixelRatio || 1).start;
-    const mkGov = () => { const b = gfx.pixelBand(devicePixelRatio || 1); return E.qualityGovernor((s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); }, { start: b.start, max: b.max, min: b.min, targetMs: b.targetMs }); };
+    const mkGov = (from) => { const b = gfx.pixelBand(devicePixelRatio || 1); return E.qualityGovernor((s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); }, { start: from != null ? Math.max(b.min, Math.min(b.max, from)) : b.start, max: b.max, min: b.min, targetMs: b.targetMs }); };   // from: carry on at this scale (a console step that is not a new profile)
     let govMin = gfx.pixelBand(devicePixelRatio || 1).min;
-    let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0;
+    let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0, secT = 0, secN = 0, secLate = 0, playT = 0, capAcc = 0;
     on(window, 'pagehide', () => gfx.bootMark(false)); on(document, 'visibilitychange', () => { if (document.hidden) gfx.bootMark(false); });   // left normally: not a crash
     // Auto: still under ~40 fps at the lowest resolution step -> one preset down (the map is rebuilt lighter)
+    // the console's Auto (graphics.js autoTick), once a second: an extra it added goes, pixels drop, or a profile down,
+    // within seconds of missed frames; an extra comes on only after 20 clean seconds at the top of the band
+    const autoAct = (act) => {
+      if (act === 'step') { applyTier(); buildMap(mapId); vmKey = ''; setViewModel(); toast('Graphics: ' + gfx.name + ' to keep it smooth'); }
+      else if (act === 'boost' || act === 'unboost') { P = gfx.p; post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0; }
+      govMin = gfx.pixelBand(devicePixelRatio || 1).min; gov = mkGov(act === 'step' ? null : gfx.wantScale ?? scale);
+    };
     const autoCheck = (dt) => {
       if (!AUTO || !W || uiOpen || dt > 0.5) return;
+      if (gfx.xbox) { secT += dt; secN++; playT += dt; if (dt > 0.0234) secLate++;   // late: the frame missed its 60 Hz slot (1.4 x 16.7 ms)
+        if (secT >= 1) { const act = gfx.autoTick({ avg: secT / secN, late: secLate / secN, scale, band: gfx.pixelBand(devicePixelRatio || 1), dpr: devicePixelRatio || 1, t: playT }); secT = 0; secN = 0; secLate = 0; if (act) { autoAct(act); perfSum = 0; perfN = 0; return; } } }
       perfSum += dt; perfN++; if (perfSum < 4) return;
       const avg = perfSum / perfN; perfSum = 0; perfN = 0;
       if (bootT >= 0 && (bootT += 4) > 20) { bootT = -1; gfx.bootMark(false, true); }   // 20 s of play survived: the phone holds this tier
@@ -889,7 +898,7 @@ export default function start({ cfg, E, N, smoke }) {
     // a player model leaving the scene: its name tag picture and bone texture leave the GPU with it
     function dropRig(r) { scene.remove(r.g); if (r.blob) scene.remove(r.blob); if (r.tag) { r.tag.material.map.dispose(); r.tag.material.dispose(); r.tag = null; } r.g.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); }
     function buildMap(id) {
-      gfx.bootMark(true); bootT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
+      gfx.bootMark(true); bootT = 0; playT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
       if (W) { scene.remove(W.group); if (W.dispose) W.dispose(); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }   // the placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
       mapId = id; const wx = weather && WEATHER[weather] && weather !== 'day' ? weather : null;
       W = buildWorld(E, wx ? { ...MAPS[id], build: () => applyWeather(MAPS[id].build(), wx) } : MAPS[id], scene, Q, { ...gfx.worldOpts(), dynShadows: dsh ? P.shadows.cascades.length : 0, prebaked: BAKE[id] });
@@ -897,7 +906,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (precip) { precip.dispose(); precip = null; }
       audio.occlude((x, y, z, L) => W.los({ x: L.x, y: L.y, z: L.z }, { x, y: y + 1.0, z }));
       audio.indoor(() => { const c = cam.position, r = W.roofAt ? W.roofAt(c.x, c.z) : -99; return r > c.y ? 1 : 0; });   // under a roof: shots ring in the room
-      if (W.B.precip && gfx.tier !== 'potato') precip = new Precip(scene, W.B.precip, gfx.tier === 'low' ? 1200 : 2600);
+      if (W.B.precip && P.precip) precip = new Precip(scene, W.B.precip, P.precip);
       const B = W.B;
       if (sky) { scene.remove(sky); if (sky.userData.dispose) sky.userData.dispose(); sky = null; }
       if (!P.env && envRT) { envRT.dispose(); envRT = null; envHdrOf = null; scene.environment = null; vmScene.environment = null; }   // a tier without reflections gives the old sky map back
@@ -915,7 +924,7 @@ export default function start({ cfg, E, N, smoke }) {
       W.spinners = []; W.breakables = []; for (const p of B.props) { const m = makeProp({ ...p, y: W.H(Math.floor(p.x), Math.floor(p.z)), fit: roomAbove(W, p) }); W.group.add(m); if (culler) culler.add(m, p.x, p.z); if (m.userData.spin) W.spinners.push(m.userData.spin); if (m.userData.breakable) W.breakables.push(m); }
       if (W.placements && W.placements.length) { W.models = placeModels(W.placements, { hq: P.hqModels && P.props.hq && !gfx.mobile, far: P.props.near, max: P.props.max }); W.group.add(W.models); }   // real crates, barrels, windows, shutters and litter (glb.js), instanced
       if (!parts) parts = new Particles(scene, (x, z, y) => (W ? W.groundAt(x, z, (y ?? 60) - 0.3, 0.05) : 0));   // the floor under the particle itself (it used to be the highest thing within 40 cm: dust from a wall hit jumped onto the wall's top)
-      if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !['potato', 'low'].includes(gfx.tier), ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
+      if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !P.lite, ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
       hud.radarBase(W);
@@ -1198,7 +1207,7 @@ export default function start({ cfg, E, N, smoke }) {
     // o: the ejection port; (rx, rz): out to the gun's right; (ax, az): forward. Brass flies right, up and a little back
     function ejectCasing(o, rx, rz, ax, az, cal) {
       if (!cal || cal.noEject) return;
-      let c = casings.length >= (gfx.tier === 'ultra' ? 40 : P.hqModels ? 24 : 10) ? casings.shift() : null;   // cases on the ground at once (each one a draw): Ultra 40, Medium/High 24, Performance 10; 8 s each
+      let c = casings.length >= P.casings ? casings.shift() : null;   // cases on the ground at once (each one a draw): Ultra 40, Medium/High 24, Xbox 16, Performance 10; 8 s each
       if (!c) c = { m: new THREE.Mesh(caseGeo(cal), caseMat(cal.metal)) };
       c.m.geometry = caseGeo(cal); c.m.material = caseMat(cal.metal); c.cal = cal;
       const shell = cal.metal === 'shell', sp = shell ? 0.7 : 1;
@@ -1280,7 +1289,7 @@ export default function start({ cfg, E, N, smoke }) {
     function syncDrops() {
       const keep = new Set();
       for (const d of st.drops) { keep.add(d.id); if (dropObjs.has(d.id)) continue; const sk = d.skin, si = sk ? itemInfo(sk) : null; const m = makeGun(d.wid, sk && si ? skinTexture(sk, si) : null, undefined, undefined, false); const yaw = Math.random() * 6.28; m.rotation.set(0, yaw, Math.PI / 2); m.position.set(d.x, d.y + 0.04, d.z); fx.add(m); dropObjs.set(d.id, m);
-        if (dropsSeen && flyDrops.length < ({ ultra: 12, high: 8, medium: 6 }[gfx.tier] || 3) && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) < 60) {
+        if (dropsSeen && flyDrops.length < P.drops && Math.hypot(d.x - cam.position.x, d.z - cam.position.z) < 60) {
           const a = Math.random() * 6.28, T = 0.55 + Math.random() * 0.2; let sx = d.x + Math.cos(a) * 0.5, sz = d.z + Math.sin(a) * 0.5, sy = d.y + 1.15;
           m.position.set(sx, sy, sz); m.rotation.set(Math.random() * 3, yaw, Math.random() * 3);
           for (const r of rigs.values()) { const gm = r.tpGun && r.tpGun.children[0]; if (r.dieT != null && r.dieT < 1.5 && gm && Math.hypot(r.x - d.x, r.z - d.z) < 3) {   // a body's gun falls out of its hand, from where the hand held it
@@ -2256,6 +2265,9 @@ export default function start({ cfg, E, N, smoke }) {
     }, (alpha, dt) => {
       if (!W) return;
       gov(dt); fpsM(dt); autoCheck(dt);
+      // frame cap (Battery Saver): the game still steps and reads input on every screen frame, only the drawing is
+      // skipped, so the last picture stays up and the GPU rests
+      let draw = true; if (P.fpsCap > 0) { capAcc += dt; if (capAcc + 0.002 < 1 / P.fpsCap) draw = false; else capAcc = Math.min(capAcc - 1 / P.fpsCap, 1 / P.fpsCap); }
       const kcNow = performance.now() / 1000; if (!rp && (!kc || kcNow < kc.start)) kcRecord(kcNow);
       if (!rp && mode !== 'story') mRecord(kcNow);
       const kcFr = rp ? null : kcApply(kcNow);
@@ -2524,7 +2536,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (W) W.sortChunks(cam);
       if (culler) culler.update(cam.position, (x, z) => W.groundAt(x, z, cam.position.y));
       if (W.models && (pmT -= dt) <= 0) { pmT = 0.25; W.models.userData.update(cam.position.x, cam.position.z); }   // real props: full detail near, light far
-      if (dsh && W) {   // the player shadow map: on High and below every soldier casts with his light mesh
+      if (dsh && W && draw) {   // the player shadow map: on High and below every soldier casts with his light mesh
         if (P.shadowLo) for (const r of rigs.values()) if (r.model && r.body && r.geoLo) { r.shG = r.body.geometry; r.body.geometry = r.geoLo; }
         dsh.update(renderer, scene, cam, LIGHT.sunDir.value);
         if (P.shadowLo) for (const r of rigs.values()) if (r.shG) { r.body.geometry = r.shG; r.shG = null; }
@@ -2535,7 +2547,8 @@ export default function start({ cfg, E, N, smoke }) {
       animateGlow(now, dt);   // Mythic finishes and outfits: pulsing, crawling veins
       if (precip) precip.update(cam, dt);   // rain / snow around the camera
       tickDecoys(dt);
-      if (postOn()) {
+      if (!draw) { /* capped: the picture already on screen stays */ }
+      else if (postOn()) {
         const rt = postTarget(); renderer.setRenderTarget(rt);
         renderer.clear(); renderer.render(scene, cam);
         post.mat.uniforms.camNF.value.set(cam.near, cam.far, Math.tan(cam.fov * Math.PI / 360));

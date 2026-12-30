@@ -1,7 +1,9 @@
 // GraphicsSettingsManager: the one place that decides how the game is drawn. Five tiers (Potato and Ultra around the
-// three core ones: Low, Medium, High); every renderer, world, model and post-processing switch reads its profile
-// instead of comparing quality numbers. Also here: the short-range dynamic sun shadows for players (Medium and up,
-// cascaded and soft-filtered on High) and the post-processing defines.
+// three core ones: Low, Medium, High) and two profiles built for one job each (Xbox Optimized, Battery Saver); every
+// renderer, world, model and post-processing switch reads its profile instead of comparing quality numbers or tier
+// names. A player can change single settings on top of any profile (shown as Custom). Also here: the short-range
+// dynamic sun shadows for players (Medium and up, soft-filtered on High), the post-processing defines and the rolling
+// frame-time numbers Auto and the performance box read.
 //
 // The lighting pipeline stays baked: the environment's sun shadows and ambient occlusion come from the lightmap
 // (world.js), players and props are lit by interpolating the baked light-probe grid. The dynamic shadow map is the only
@@ -14,6 +16,13 @@ export const TIERS = ['potato', 'low', 'medium', 'high', 'ultra'];
 // phone that cannot hold even Performance, or a graphics crash), shown as Performance (saver)
 export const TIER_NAMES = ['Performance (saver)', 'Performance', 'Medium', 'High', 'Ultra'];
 export const QSTEPS = [0.5, 0.75, 1, 1.5, 2];   // the saved setting's numbers (settings and Auto memory use these)
+// two profiles stand beside the ladder and are never reached by stepping along it. Their saved numbers sit between the
+// ladder's, so every setting saved before they existed still means what it meant.
+export const EXTRA = { xbox: 1.25, battery: 0.25 };
+export const PROFILE_IDS = [...TIERS, 'xbox', 'battery'];
+export const PROFILE_NAMES = { potato: TIER_NAMES[0], low: TIER_NAMES[1], medium: TIER_NAMES[2], high: TIER_NAMES[3], ultra: TIER_NAMES[4], xbox: 'Xbox Optimized', battery: 'Battery Saver' };
+export const codeOf = (tier) => EXTRA[tier] ?? QSTEPS[TIERS.indexOf(tier)];
+const XBOX_LADDER = ['potato', 'low', 'medium', 'xbox'];   // what Auto walks on the console: its own profile on top, never High or Ultra by itself
 
 // what each tier turns on. Numbers are engine parameters, not hints:
 //  texSize      which shipped photo maps stream in (512 / 1024 px);  nmSize: their normal maps (hero surfaces keep texSize)
@@ -35,38 +44,61 @@ export const QSTEPS = [0.5, 0.75, 1, 1.5, 2];   // the saved setting's numbers (
 //  charLod      metres: soldiers nearer than this draw the full mesh, further the light one;  shadowLo: the player shadow
 //               map draws every soldier with the light mesh (a shadow 10 m wide cannot show 48k triangles of detail)
 //  ragdolls     bodies that may be falling limp at once (ragdoll.js); more deaths at the same moment use the death clip
-//  pixel        render scale band for the frame-time governor: start / max as multiples of the screen's pixel ratio
+//  pixel        render scale band for the frame-time governor: start / max as multiples of the screen's pixel ratio;
+//               or { px, maxPx, minPx }: a number of pixels to draw whatever the screen reports (the console: a TV);
+//               or { fixed, dprCap }: one scale the governor leaves alone (fixed x the screen's pixel ratio, up to dprCap)
+//  lite         the light sound set and plain combat effects;   precip: rain / snow flakes;   casings: spent cases on
+//               the ground at once;   drops: dropped guns drawn tumbling at once
+//  fpsCap       frames drawn per second at most (0 = every frame the screen shows)
+//  budget       megabytes of textures / geometry this profile is meant to stay under (estimated from sizes, see memEstimate)
 const BASE = {
   texSize: 512, mipBias: 0, nearestMip: false, normalMaps: false, detail: false, macro: true, aniso: 1, bakeK: 4, probes: true,
   shadows: null, post: false, bloom: 0, grade: false, ssao: false, ssr: 0, msaa: 0, fxaa: false,
-  hqModels: false, nmSize: 512, props: { hq: false, near: 0, max: 40 }, charLod: 6, shadowLo: true, ragdolls: 2, dress: true, clouds: true, env: false, chars: true, pixel: { start: 1, max: 1, min: 0.4 }, targetMs: 25,   // frame-time targets: Performance 30-60 fps (25 ms keeps 40 with room), Medium/High a steady 60, Ultra 60-120
+  hqModels: false, nmSize: 512, props: { hq: false, near: 0, max: 40 }, charLod: 6, shadowLo: true, ragdolls: 2, dress: true, clouds: true, env: false, chars: true, lite: false, precip: 2600, casings: 10, drops: 3, fpsCap: 0, budget: null, pixel: { start: 1, max: 1, min: 0.4 }, targetMs: 25,   // frame-time targets: Performance 30-60 fps (25 ms keeps 40 with room), Medium/High a steady 60, Ultra 60-120
 };
 export const PROFILES = {
   // integrated graphics at its weakest: everything that costs per pixel is off
-  potato: { ...BASE, q: 0.5, ragdolls: 1, mipBias: 1.5, nearestMip: true, macro: false, bakeK: 2, probes: false, dress: false, clouds: false, pixel: { start: 0.5, max: 0.5, min: 0.4 } },
+  potato: { ...BASE, q: 0.5, lite: true, precip: 0, ragdolls: 1, mipBias: 1.5, nearestMip: true, macro: false, bakeK: 2, probes: false, dress: false, clouds: false, pixel: { start: 0.5, max: 0.5, min: 0.4 } },
   // LOW: maximum fps. Higher mip bias, no dynamic shadows (lightmaps only), no post-processing at all, no AA
-  low: { ...BASE, q: 0.75, mipBias: 1, nearestMip: true, clouds: false, pixel: { start: 0.75, max: 0.75, min: 0.4 } },
+  low: { ...BASE, q: 0.75, lite: true, precip: 1200, mipBias: 1, nearestMip: true, clouds: false, pixel: { start: 0.75, max: 0.75, min: 0.4 } },
   // MEDIUM: balanced. Full-resolution textures (bias 0), short-range player shadows, colour grade + quarter-res bloom, FXAA
   medium: { ...BASE, q: 1, texSize: 1024, normalMaps: true, aniso: 4, shadows: { cascades: [{ r: 9, size: 1024 }], pcf: 1 },
-    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 45 }, charLod: 3.5, ragdolls: 4, env: true, pixel: { start: 1, max: 1, min: 0.55 }, targetMs: 16.7 },
+    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 45 }, charLod: 3.5, ragdolls: 4, env: true, casings: 24, drops: 6, pixel: { start: 1, max: 1, min: 0.55 }, targetMs: 16.7 },
   // HIGH: built for integrated graphics (a Ryzen 3200U / Vega 3 mini PC holds it): the realism comes from what is nearly
   // free at run time. Baked lightmaps and light probes, a photographed HDR sky for reflections (PMREM, once per map),
   // scanned PBR textures with detail normals, ONE soft sun cascade for players only, and one composite pass (ACES, grade,
   // quarter-resolution bloom, vignette, grain, FXAA). No SSAO, no SSR, no MSAA: those cost bandwidth an iGPU hasn't got.
   // The render scale drops (to 0.6) before the frame rate does.
   high: { ...BASE, q: 1.5, texSize: 1024, normalMaps: true, detail: true, aniso: 8, bakeK: 6, shadows: { cascades: [{ r: 10, size: 2048 }], pcf: 4 },
-    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 55 }, charLod: 4, ragdolls: 6, env: true, pixel: { start: 1, max: 1, min: 0.6 }, targetMs: 17 },
-  // ULTRA: the showcase, for a console (Edge on Xbox: picked automatically there) or a real graphics card. Everything
-  // High has, plus what a console GPU affords live: one big soft sun cascade (9-tap filtered), SSAO, screen-space
-  // reflections on wet and polished floors, 2x MSAA, 16x filtering, the finest lightmap, more blood and debris, and up
-  // to 1.5x the screen's pixels where the frame time allows it.
+    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 55 }, charLod: 4, ragdolls: 6, env: true, casings: 24, drops: 8, pixel: { start: 1, max: 1, min: 0.6 }, targetMs: 17 },
+  // ULTRA: the showcase, for a real graphics card (picked by hand; Auto never starts here, not on a console either).
+  // Everything High has, plus one big soft sun cascade (9-tap filtered), SSAO, screen-space reflections on wet and
+  // polished floors, 2x MSAA, 16x filtering, the finest lightmap, more blood and debris, and up to 1.5x the screen's
+  // pixels where the frame time allows it.
   ultra: { ...BASE, q: 2, texSize: 1024, normalMaps: true, detail: true, aniso: 16, bakeK: 8, shadows: { cascades: [{ r: 14, size: 4096 }], pcf: 9 },
-    post: true, bloom: 1, grade: true, ssao: true, ssr: 32, msaa: 2, hqModels: true, nmSize: 1024, props: { hq: true, near: 12, max: 1e9 }, charLod: 10, shadowLo: false, ragdolls: 10, env: true, gore: 2, pixel: { start: 1, max: 1.5, min: 0.75 }, targetMs: 16.7 },
+    post: true, bloom: 1, grade: true, ssao: true, ssr: 32, msaa: 2, hqModels: true, nmSize: 1024, props: { hq: true, near: 12, max: 1e9 }, charLod: 10, shadowLo: false, ragdolls: 10, env: true, gore: 2, casings: 40, drops: 12, pixel: { start: 1, max: 1.5, min: 0.75 }, targetMs: 16.7 },
+  // XBOX OPTIMIZED: what Auto picks in Edge on an Xbox, built to hold 60 fps on a Series S as well as a Series X.
+  // Nothing here was measured on a console: it assumes a GPU that is short of memory bandwidth at 4K, a browser tab
+  // the system closes when it grows too large, and a TV that may report 1080p or 4K. So it is High's nearly-free
+  // realism (baked light and probes, sky reflections, scanned 1K textures with 512 normal maps) with ONE 2048 sun
+  // cascade, one composite pass (bloom, grade, FXAA), no SSAO, no SSR, no MSAA, the light soldier mesh beyond 3.5 m,
+  // fewer bodies, cases and tumbling guns at once, and 1080p worth of pixels that gives ground (down to 720p worth)
+  // before the frame rate does. Auto may add to it on measured headroom (boosts below) and takes that back at once.
+  xbox: { ...BASE, q: 1.5, texSize: 1024, normalMaps: true, detail: true, aniso: 4, bakeK: 6, shadows: { cascades: [{ r: 10, size: 2048 }], pcf: 4 },
+    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 50 }, charLod: 3.5, ragdolls: 4, env: true, casings: 16, drops: 6, precip: 2000,
+    pixel: { px: 1920 * 1080, maxPx: 1920 * 1080, minPx: 1280 * 720 }, targetMs: 16.7, budget: { texMB: 400, geoMB: 96 } },
+  // BATTERY SAVER: a laptop or phone off the charger. Half the frames (30 a second), about a third of the pixels, no
+  // dynamic shadows, no post-processing, the light sound set. Picked by hand only.
+  battery: { ...BASE, q: 0.75, lite: true, precip: 800, mipBias: 1, nearestMip: true, clouds: false, ragdolls: 1, casings: 6, drops: 2, props: { hq: false, near: 0, max: 30 }, fpsCap: 30, pixel: { fixed: 0.6, dprCap: 1.5 }, targetMs: 33.3 },
 };
+// what Auto may add to Xbox Optimized, one step at a time, while measured frames hold (see autoTick): first more pixels
+// (up to 1440p worth), then ambient occlusion. Each is dropped the moment frames are missed.
+export const XBOX_BOOSTS = [{ maxPx: 2560 * 1440 }, { ssao: true }];
 // after the graphics driver crashed: Auto restarts on a light tier; a quality the player fixed themselves stays fixed, one step lower
-export const afterCrash = (quality, tier) => { const q = +quality || 0; if (!q) return { quality: 0, autoq: tier === 'high' || tier === 'ultra' ? 0.75 : 0.5 };
+export const afterCrash = (quality, tier) => { const q = +quality || 0; if (!q) return { quality: 0, autoq: tier === 'high' || tier === 'ultra' || tier === 'xbox' ? 0.75 : 0.5 };
+  if (Math.abs(q - EXTRA.xbox) < 0.01) return { quality: 1, autoq: null }; if (Math.abs(q - EXTRA.battery) < 0.01) return { quality: 0.5, autoq: null };   // the two side profiles: Medium under Xbox Optimized, the lightest under Battery Saver
   const i = QSTEPS.reduce((b, s, k) => (Math.abs(s - q) < Math.abs(QSTEPS[b] - q) ? k : b), 0); return { quality: QSTEPS[Math.max(0, i - 1)], autoq: null }; };
-export const tierOf = (q) => { let best = 0; QSTEPS.forEach((s, i) => { if (Math.abs(s - q) < Math.abs(QSTEPS[best] - q)) best = i; }); return TIERS[best]; };
+export const tierOf = (q) => { for (const k in EXTRA) if (Math.abs(EXTRA[k] - q) < 0.01) return k; let best = 0; QSTEPS.forEach((s, i) => { if (Math.abs(s - q) < Math.abs(QSTEPS[best] - q)) best = i; }); return TIERS[best]; };
 
 // desktop / mini-PC integrated graphics (shared memory): AMD APUs (Vega 3/6/8, "AMD Radeon(TM) Graphics"), Intel UHD/Iris/HD
 export const isIntegrated = (r) => /Radeon\(TM\) (Vega \d+ )?Graphics|Radeon Vega \d|Vega \d+ Graphics|AMD Radeon Graphics|Intel.*(UHD|Iris|HD) Graphics/i.test(String(r || ''));
@@ -82,17 +114,25 @@ export class GraphicsSettingsManager {
   // its cores / memory / platform, and later steps down (or remembers headroom) from measured frame times.
   constructor(setting = 0, env = {}) {
     this.auto = !setting;
-    this.xbox = /Xbox/i.test(((env.navigator || (typeof navigator !== 'undefined' ? navigator : {})).userAgent) || '');   // Edge on Xbox Series X: Ultra tuned for it
     const nav = env.navigator || (typeof navigator !== 'undefined' ? navigator : {});
+    this.xbox = /Xbox/i.test(nav.userAgent || '');   // Edge on Xbox (Series X or S: the UA does not say which reliably): its own profile and Auto ladder
     this.iosVer = iosVersion(nav); this.ios = this.iosVer > 0; this.iphone = /iPhone|iPod/.test(nav.userAgent || ''); this.phone = /Mobi|Android/i.test(nav.userAgent || ''); this.mobile = this.ios || this.phone; this.hq = true;
+    this.boost = 0; this.scaleCeil = Infinity; this.wantScale = null; this.climb = { bad: 0, good: 0, lock: 0, back: 60, since: -1e9, ceilUntil: 0 };
     let q = setting;
     if (this.auto) {
-      const saved = +(store.get('cs:autoq') || 0), weak = (nav.hardwareConcurrency || 4) <= 4 || (nav.deviceMemory || 8) <= 4 || /Mobi|Android|iPhone|iPad|CrOS|PlayStation|Nintendo|SMART-TV|SmartTV|Tizen|Web0S|webOS|CrKey|AFT[A-Z]/i.test(nav.userAgent || '');   // phones, Chromebooks, TV browsers and handheld consoles start on Low (Xbox: Ultra, below)
-      // a remembered top tier counts where Auto is allowed to reach it by itself: recent iPhones (rememberHeadroom below) and the
-      // Xbox. It used to be thrown away for everyone, and an iPhone that had just earned the step up was sent down to
+      const saved = +(store.get('cs:autoq') || 0), weak = (nav.hardwareConcurrency || 4) <= 4 || (nav.deviceMemory || 8) <= 4 || /Mobi|Android|iPhone|iPad|CrOS|PlayStation|Nintendo|SMART-TV|SmartTV|Tizen|Web0S|webOS|CrKey|AFT[A-Z]/i.test(nav.userAgent || '');   // phones, Chromebooks, TV browsers and handheld consoles start on Low
+      // a remembered top tier counts where Auto is allowed to reach it by itself: recent iPhones (rememberHeadroom below).
+      // It used to be thrown away for everyone, and an iPhone that had just earned the step up was sent down to
       // Performance for its next match instead, because a phone falls back to the 'weak' guess.
-      q = QSTEPS.includes(saved) && (saved < 2 || this.iosVer >= 17 || this.xbox) ? saved : weak ? 0.75 : 1;
-      if (this.xbox && !saved) q = QSTEPS[4];   // Edge on Xbox: the console's GPU gets the showcase tier (stepped down if it can't hold it)
+      q = QSTEPS.includes(saved) && (saved < 2 || this.iosVer >= 17) ? saved : weak ? 0.75 : 1;
+      // Edge on Xbox starts on Xbox Optimized: once whatever an earlier version left behind (that one started the
+      // console on Ultra, which is the likely reason it ran badly, and may have ended on Performance), after that
+      // from what the console held. The extras it earned before (XBOX_BOOSTS) come back with it and are re-checked.
+      if (this.xbox) {
+        const t = tierOf(saved), keep = store.get('cs:xb1') === '1' && saved > 0 && XBOX_LADDER.includes(t);
+        q = keep ? codeOf(t) : EXTRA.xbox; if (!keep) { store.set('cs:xb1', '1'); store.set('cs:autoq', String(q)); }
+        this.boost = Math.max(0, Math.min(XBOX_BOOSTS.length, Math.round(+(store.get('cs:xbb') || 0)) || 0));
+      }
       // iPhone / iPad: Apple's phone GPUs are strong (A12 and later run iOS 17+), so they start on High with the real
       // models, once (a phone that saved Performance before this gets High once too); Auto still steps down from there.
       // iOS 15-16 (A9-A11) start on Medium. A tab the phone killed while loading or in the first seconds of play
@@ -113,12 +153,17 @@ export class GraphicsSettingsManager {
     this.set(q, true);
   }
   set(q, silent = false) {
-    this.tier = tierOf(q); this.q = PROFILES[this.tier].q; this.p = PROFILES[this.tier];
-    LIGHT.mipBias.value = this.p.mipBias;
+    this.tier = tierOf(q); this.code = codeOf(this.tier); this.resolve();
     if (!silent) this.listeners.forEach((f) => f(this));
     return this;
   }
-  get name() { return TIER_NAMES[TIERS.indexOf(this.tier)] + (this.tier === 'ultra' && this.mobile ? ' (mobile)' : '') + (this.auto ? (this.igpu ? ' (Auto, integrated graphics)' : ' (Auto)') : ''); }
+  // the profile in use: the tier's own, plus what Auto earned on the console
+  resolve() {
+    let p = PROFILES[this.tier];
+    if (this.tier === 'xbox' && this.boost > 0) { p = { ...p, pixel: { ...p.pixel } }; for (let i = 0; i < this.boost; i++) { const s = XBOX_BOOSTS[i]; if (s.maxPx) p.pixel.maxPx = s.maxPx; if (s.ssao) p.ssao = true; } }
+    this.p = p; this.q = p.q; LIGHT.mipBias.value = p.mipBias; return p;
+  }
+  get name() { return PROFILE_NAMES[this.tier] + (this.tier === 'ultra' && this.mobile ? ' (mobile)' : '') + (this.tier === 'xbox' && this.boost ? ' +' + this.boost : '') + (this.auto ? (this.igpu ? ' (Auto, integrated graphics)' : ' (Auto)') : ''); }
   onChange(f) { this.listeners.push(f); }
   // read once the renderer exists: what this GPU can actually do
   probe(renderer) {
@@ -133,7 +178,7 @@ export class GraphicsSettingsManager {
       this.gpu = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || '');
     } catch (e) { this.gpu = ''; }
     const nav = typeof navigator !== 'undefined' ? navigator : {};
-    this.igpu = isIntegrated(this.gpu) && !/Mobi|Android|iPhone|iPad/i.test(nav.userAgent || '');
+    this.igpu = isIntegrated(this.gpu) && !this.xbox && !/Mobi|Android|iPhone|iPad/i.test(nav.userAgent || '');   // (the console's AMD chip must not be sent to High as a mini PC's would)
     if (this.auto && this.igpu && store.get('cs:igpu') !== '1') { store.set('cs:igpu', '1'); store.set('cs:autoq', String(QSTEPS[3])); if (this.tier !== 'high') this.set(QSTEPS[3], true); }
     return this;
   }
@@ -143,11 +188,16 @@ export class GraphicsSettingsManager {
   // Auto steps effects down (a tier) when the frame stays over this budget at the lowest render scale
   get stepBudget() { return this.xbox ? 1 / 55 : this.mobile && this.tier === 'ultra' ? 1 / 50 : 1 / 40; }   // a phone on Ultra steps down under ~50 fps
   get shadowsOn() { return !!this.p.shadows; }
-  // the frame-time governor's render-scale band for this screen
-  pixelBand(dpr = 1) {
-    const b = this.p.pixel, ultra = this.tier === 'ultra';
-    if (ultra && this.xbox) {   // Series X on a 4K TV: start near 1440p, let the scaler move between 0.6 and 1.0 of the canvas
-      const w = (typeof innerWidth !== 'undefined' && innerWidth) || 1920, full = dpr, s1440 = Math.min(full, 2560 / w);
+  // the frame-time governor's render-scale band for this screen (w, h: the page's size in CSS pixels)
+  pixelBand(dpr = 1, w = (typeof innerWidth !== 'undefined' && innerWidth) || 1920, h = (typeof innerHeight !== 'undefined' && innerHeight) || 1080) {
+    const b = this.p.pixel, ultra = this.tier === 'ultra', cap = (o) => { const max = Math.max(o.min, Math.min(o.max, this.scaleCeil)); return { ...o, max, start: Math.min(o.start, max) }; };
+    if (b.fixed) { const s = Math.max(0.25, Math.min(b.fixed * Math.min(dpr, b.dprCap || 1e9), Math.sqrt(8847360 / Math.max(1, w * h)))); return { start: s, max: s, min: s, targetMs: this.p.targetMs }; }   // never more than a 4K picture's worth of pixels
+    if (b.px) {   // a number of pixels, not a multiple of what the screen reports: a console's browser may call the same 4K TV 1920 or 3840 wide
+      const area = Math.max(1, w * h), s = (px) => Math.min(dpr, Math.sqrt(px / area)), start = s(b.px);
+      return cap({ start, max: Math.max(start, s(b.maxPx || b.px)), min: Math.min(start, s(b.minPx || b.px)), targetMs: this.p.targetMs });
+    }
+    if (ultra && this.xbox) {   // Ultra picked by hand on the console: start near 1440p, let the scaler move between 0.6 and 1.0 of the canvas
+      const full = dpr, s1440 = Math.min(full, 2560 / w);
       return { start: s1440, max: full, min: 0.6 * full, targetMs: 16.7 };
     }
     if (this.mobile && ultra) return { start: Math.min(dpr, 2), max: Math.min(dpr, 2.5), min: 1, targetMs: 16.7 };   // Mobile Ultra: sharp first, the governor pulls down
@@ -177,17 +227,59 @@ export class GraphicsSettingsManager {
     if (p.bloom) d.BLOOM = ''; if (p.grade) d.GRADE = ''; if (p.ssao) d.SSAO = ''; if (p.ssr) { d.SSR = ''; d.SSR_STEPS = String(this.mobile ? Math.min(24, p.ssr) : p.ssr); } if (p.fxaa) d.FXAA = '';
     return d;
   }
-  // Auto: one tier down (true if it changed). Never below Potato, never into Ultra by itself.
-  stepDown() { const i = TIERS.indexOf(this.tier); if (!this.auto || i <= 0) return false; this.set(QSTEPS[i - 1]); store.set('cs:autoq', String(this.q)); return true; }
-  rememberHeadroom() { const i = TIERS.indexOf(this.tier); if (this.auto && (i < 2 || ((this.igpu || this.iosVer >= 17) && i < 3) || (this.iosVer >= 17 && i === 3))) store.set('cs:autoq', String(QSTEPS[i + 1])); }   // an Apple phone holding 60 fps on High at 2.5x tries Mobile Ultra next match
+  // the rungs Auto walks on this device: the five tiers, or the console's own (Xbox Optimized on top)
+  get ladder() { return this.xbox ? XBOX_LADDER : TIERS; }
+  // Auto: one rung down (true if it changed). Never below Potato, never into Ultra by itself.
+  stepDown() {
+    const L = this.ladder; let i = L.indexOf(this.tier); if (i < 0) i = L.length - 1;   // a tier that is not a rung here (saved by hand-edited storage): join the ladder one below its top
+    if (!this.auto || i <= 0) return false; this.set(codeOf(L[i - 1])); store.set('cs:autoq', String(this.code)); return true;
+  }
+  rememberHeadroom() {
+    if (!this.auto) return;
+    if (this.xbox) { const i = XBOX_LADDER.indexOf(this.tier); if (i >= 0 && i < XBOX_LADDER.length - 1) store.set('cs:autoq', String(codeOf(XBOX_LADDER[i + 1]))); return; }   // the console climbs back to its own profile, never past it
+    const i = TIERS.indexOf(this.tier); if (i >= 0 && (i < 2 || ((this.igpu || this.iosVer >= 17) && i < 3) || (this.iosVer >= 17 && i === 3))) store.set('cs:autoq', String(QSTEPS[i + 1]));   // an Apple phone holding 60 fps on High at 2.5x tries Mobile Ultra next match
+  }
   // phones: set while a map loads and for the first seconds of play; a tab killed in that window (memory) leaves it set
-  bootMark(on, ok) { if (!this.auto) return; store.set('cs:boot', on ? String(this.q) : ''); if (ok) store.set('cs:bootk', '0'); }
-  // headroom worth a step up next match: desktops well under their budget at full scale; Apple devices (60 Hz) holding
-  // ~60 fps at the top of their band
-  headroom(avg, scale, band) { return (avg < 1 / 75 && scale >= band.start - 0.01) || (this.ios && avg < 1 / 56 && scale >= band.max - 0.01); }
+  bootMark(on, ok) { if (!this.auto) return; store.set('cs:boot', on ? String(this.code) : ''); if (ok) store.set('cs:bootk', '0'); }
+  // headroom worth a step up next match: desktops well under their budget at full scale; Apple devices and the console
+  // (60 Hz: the frame time cannot fall under the screen's) holding ~60 fps at the top of their band
+  headroom(avg, scale, band) { return (avg < 1 / 75 && scale >= band.start - 0.01) || ((this.ios || this.xbox) && avg < 1 / 56 && scale >= band.max - 0.01); }
   // Ultra's per-pixel extras (wider SSAO, refined reflections, halation, sharpening) are the first thing Auto sheds,
   // before a whole tier: a console that can't hold them stays on Ultra without them
   shedExtras() { if (!this.auto || this.tier !== 'ultra' || !this.hq) return false; this.hq = false; return true; }
+  setBoost(n) { this.boost = Math.max(0, Math.min(XBOX_BOOSTS.length, n | 0)); store.set('cs:xbb', String(this.boost)); this.resolve(); }
+  // ---- Auto on the console, once a second of play (game.js autoCheck) ----
+  // win: { avg: mean frame seconds, late: share of frames that missed their slot, scale: the render scale now, band:
+  // pixelBand(), t: seconds since the map was built }. Returns what the game must do now, or null:
+  //   'unboost'  an extra Auto added goes again          'drop'  the render scale falls to this.wantScale at once
+  //   'step'     one profile down (the map is rebuilt)   'boost' the next extra is tried
+  //   'band'     the render scale may try its old top again (the governor is rebuilt)
+  // Down is fast (two bad seconds in a row: the governor alone takes 4 s a step), up is slow and on probation (20 clean
+  // seconds at the top of the band; an extra that fails within 30 s waits twice as long each time, and after two
+  // failures on this console it is not tried again by itself). With vsync a frame time cannot show how much room is
+  // left, only that every frame arrived: so "headroom" here means exactly that, measured, and nothing more.
+  autoTick(win) {
+    if (!this.auto || !this.xbox || win.t < 6) return null;   // (loading stalls and first-use uploads are not the GPU's steady state)
+    const c = this.climb, band = win.band, target = (band.targetMs || 16.7) / 1000, top = this.tier === 'xbox';
+    if (c.ceilUntil && win.t >= c.ceilUntil) { c.ceilUntil = 0; this.scaleCeil = Infinity; this.wantScale = win.scale; return 'band'; }
+    if (win.late >= 0.1 || win.avg > target * 1.2) {
+      c.good = 0; if (++c.bad < 2) return null;
+      if (top && this.boost > 0) {
+        const failed = win.t - c.since < 30; c.bad = 0; this.setBoost(this.boost - 1); this.wantScale = Math.min(win.scale, this.pixelBand(win.dpr || 1, win.w, win.h).max);
+        c.lock = win.t + (failed ? c.back : 60); if (failed) { c.back = Math.min(1800, c.back * 2); store.set('cs:xbf', String(+(store.get('cs:xbf') || 0) + 1)); }
+        return 'unboost';
+      }
+      if (win.scale > band.min + 0.05) {   // pixels go first, and that level is not tried again for a while
+        c.bad = 0; this.wantScale = Math.max(band.min, win.scale - 0.2); this.scaleCeil = Math.max(band.min, win.scale - 0.1); c.ceilUntil = win.t + c.back; c.back = Math.min(1800, c.back * 2); return 'drop';
+      }
+      if (c.bad >= 3 && this.stepDown()) { c.bad = 0; this.scaleCeil = Infinity; c.ceilUntil = 0; this.wantScale = null; return 'step'; }
+      return null;
+    }
+    c.bad = 0;
+    if (!top || this.boost >= XBOX_BOOSTS.length || win.t < c.lock || win.late >= 0.01 || win.avg > target * 1.06 || win.scale < band.max - 0.01 || this.scaleCeil < Infinity || +(store.get('cs:xbf') || 0) >= 2) { c.good = 0; return null; }
+    if (++c.good < 20) return null;
+    c.good = 0; c.since = win.t; this.setBoost(this.boost + 1); this.wantScale = win.scale; return 'boost';
+  }
 }
 
 // ---- dynamic sun shadows for players (Medium and up) ------------------------------------------------------------------
@@ -233,4 +325,42 @@ export class DynamicShadows {
     scene.overrideMaterial = prevO; scene.background = prevB; scene.fog = prevF; renderer.setRenderTarget(prevT);
   }
   dispose() { this.rts.forEach((r) => { r.depthTexture.dispose(); r.dispose(); }); this.depthMat.dispose(); LIGHT.dsInfo.value.x = 0; LIGHT.dsTex0.value = LIGHT.dsTex1.value = null; }
+}
+
+// ---- memory: an estimate from sizes, for the profile budgets and the performance box ----------------------------------
+// No browser says what a tab's textures and meshes take on the GPU, so this adds up what their sizes imply: every
+// distinct picture under the given roots (width x height x 4 bytes, a third more with mipmaps, more for float ones)
+// and every distinct geometry's vertex and index arrays. Textures that share one picture source are one upload and are
+// counted once; dup counts the same FILE loaded as two separate pictures (two uploads of one asset). It walks the
+// scene, so call it after a map is built or every few seconds, never per frame.
+const TEX_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'lightMap', 'envMap', 'bumpMap', 'specularMap', 'gradientMap', 'clearcoatNormalMap', 'sheenColorMap', 'transmissionMap', 'thicknessMap'];
+export function memEstimate(...roots) {
+  const srcs = new Set(), geos = new Set(), arrays = new Set(), files = new Map(); let texB = 0, geoB = 0, dup = 0, tris = 0;
+  const addT = (t) => {
+    if (!t || !t.isTexture) return; const key = t.source || t; if (srcs.has(key)) return; srcs.add(key);
+    const im = t.image || {}, one = Array.isArray(im) ? im[0] || {} : im, w = one.width || one.videoWidth || 0, h = one.height || one.videoHeight || 0; if (!w || !h) return;
+    let b = w * h * (t.type === THREE.FloatType ? 16 : t.type === THREE.HalfFloatType ? 8 : 4) * (Array.isArray(im) ? im.length : 1) * (one.depth > 1 ? one.depth : 1);
+    if (t.generateMipmaps || (t.mipmaps && t.mipmaps.length > 1)) b *= 4 / 3; texB += b;
+    const f = typeof one.src === 'string' && one.src && !one.src.startsWith('blob:') && !one.src.startsWith('data:') ? one.src.split('?')[0] : ''; if (f) { if (files.has(f)) dup++; else files.set(f, 1); }
+  };
+  const addA = (a) => { const arr = a && (a.data ? a.data.array : a.array); if (arr && !arrays.has(arr)) { arrays.add(arr); geoB += arr.byteLength || 0; } };
+  for (const root of roots) {
+    if (!root) continue; addT(root.environment); addT(root.background);
+    root.traverse((o) => {
+      const g = o.geometry; if (g && !geos.has(g)) { geos.add(g); for (const k in g.attributes) addA(g.attributes[k]); addA(g.index); tris += (g.index ? g.index.count : g.attributes.position ? g.attributes.position.count : 0) / 3; }
+      const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of ms) { for (const k of TEX_KEYS) if (m[k]) addT(m[k]); if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k] && m.uniforms[k].value; if (v && v.isTexture) addT(v); } }
+      if (o.isSkinnedMesh && o.skeleton && o.skeleton.boneTexture) addT(o.skeleton.boneTexture);
+    });
+  }
+  return { texMB: texB / 1048576, geoMB: geoB / 1048576, textures: srcs.size, geometries: geos.size, tris: Math.round(tris), dup };
+}
+// the picture buffers a profile allocates for a canvas of w x h device pixels (computed from their formats, not read
+// from the GPU): the two HDR targets with their depth and MSAA copies, bloom, and the player shadow map
+export function targetBytes(p, w, h, samples = p.msaa || 0) {
+  let b = 0; const px = w * h;
+  if (p.post) { const col = 8 * (1 + samples), depA = (p.ssao || p.ssr ? 4 : 0) + 4 * Math.max(1, samples), depB = 4 * Math.max(1, samples); b += px * (col * 2 + depA + depB); if (p.bloom) b += (px / 16) * 8; }
+  else b += px * 8 * (samples > 0 ? samples : 0);   // straight to the screen: only the canvas's own MSAA copies count here
+  if (p.shadows) for (const c of p.shadows.cascades) b += c.size * c.size * 4;
+  return b;
 }
