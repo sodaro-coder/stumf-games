@@ -32,7 +32,7 @@ import { createCombatFx } from './fx2.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
-import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose } from './chars.js';
+import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
@@ -1009,7 +1009,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (r0 && r0.key === key) return r0;
       if (r0) dropRig(r0);
       const a = AGENT_BY_ID[agentId] || AGENT_BY_ID[team === 'T' ? 'a_t_default' : 'a_ct_default'];
-      const cl = role && CHARACTERS[role] && CHARACTERS[role].look, real = cl && useS && P.hqModels ? { ...cl, real: true, head: cl.skin || cl.head, hat: cl.realHat || cl.hat } : cl;   // squad characters on the realistic body (Medium and up)
+      const cl = role && CHARACTERS[role] && CHARACTERS[role].look, real = cl && useS && P.hqModels && !civLook(cl) && !suitLook(cl) ? { ...cl, real: true, head: cl.skin || cl.head, hat: cl.realHat || cl.hat } : cl;   // (a look that is already a person or a mascot suit is the same on every tier)   // squad characters on the realistic body (Medium and up)
       const look = role.startsWith('look:') ? STORY_LOOKS[info.look] : role === 'boss' ? BOSS_LOOK : role ? real : a.look;
       const r = useS ? makeSoldier(look, team, P.hqModels) : makePlayer(look, team);
       if (rs !== 1) r.g.scale.setScalar(rs);

@@ -50,7 +50,7 @@ export const AGENTS = [
   { id: 'a_t_grandma', name: 'Ur Grandma', team: 'T', tier: 3, look: { body: '#e48ab4', legs: '#d8d0c0', head: '#e8c4a8', hat: 'curlers', hatColor: '#7ac8ff', shoes: '#c8a0b0', face: { hair: 'short', hairColor: '#d6d6dc', beard: 'none', browColor: '#b8b8c0' } } },
   { id: 'a_ct_pigeon', name: 'Pigeon That Pooped on U', team: 'CT', tier: 4, look: { body: '#8a8f9a', legs: '#e08a5a', head: '#6a7080', hat: 'beak', hatColor: '#e0a040', eyes: true } },
   { id: 'a_t_banana', name: 'Banana Bandit', team: 'T', tier: 2, look: { body: '#f2d33c', legs: '#d8b42a', head: '#f2d33c', hat: 'stem', hatColor: '#5a3a1a', eyes: true } },
-  { id: 'a_ct_mime', name: 'Silent But Deadly Mime', team: 'CT', tier: 2, look: { body: '#f4f4f4', legs: '#111', head: '#ffffff', hat: 'beret', hatColor: '#111', stripes: true } },
+  { id: 'a_ct_mime', name: 'Silent But Deadly Mime', team: 'CT', tier: 2, look: { body: '#f4f4f4', legs: '#111', head: '#ffffff', hat: 'beret', hatColor: '#111', stripes: true, gloves: '#f4f4f4', face: { hair: 'short', hairColor: '#141414', beard: 'none', browColor: '#141414' } } },
   // Mythic: glowing, animated outfits (energy veins crawl over the uniform)
   { id: 'a_t_reactor', name: 'Reactor Core Ronnie', team: 'T', tier: 6, look: { body: '#24302a', legs: '#1a201c', head: '#c89a74', hat: 'balaclava', hatColor: '#111', glow: '#5cff6a', glowT: 'circuit' } },
   { id: 'a_ct_plasma', name: 'Plasma Daddy', team: 'CT', tier: 6, look: { body: '#1c1f30', legs: '#14161f', head: '#e0b896', hat: 'helmet', hatColor: '#151826', glow: '#2ad8ff', glowT: 'hex' } },
@@ -61,7 +61,7 @@ export const AGENTS = [
   { id: 'a_t_gamer', name: 'Neon Soda Gamer', team: 'T', tier: 2, look: { body: '#3a8a2a', legs: '#1a1a1a', head: '#f0d0b0', hat: 'headset', hatColor: '#111', shoes: '#e8e8e8', face: { hair: 'short', hairColor: '#2a1c14', beard: 'none' } } },
   { id: 'a_ct_chef', name: 'Angry Chef', team: 'CT', tier: 3, look: { body: '#f4f4f0', legs: '#222', head: '#e8b898', hat: 'toque', hatColor: '#ffffff', face: { hair: 'buzz', hairColor: '#1e1410', beard: 'mustache', beardColor: '#1e1410' } } },
   { id: 'a_ct_karen', name: 'Manager Karen', team: 'CT', tier: 4, look: { body: '#c8a0c8', legs: '#4a4a5a', head: '#f0c8a8', hat: 'bob', hatColor: '#e8d080', face: { hair: 'none', beard: 'none', browColor: '#a8904a' } } },
-  { id: 'a_ct_cone', name: 'Traffic Cone Carl', team: 'CT', tier: 2, look: { body: '#ff7a1a', legs: '#2a2a2a', head: '#e0b896', hat: 'cone', hatColor: '#ff6a10', stripes: true } },
+  { id: 'a_ct_cone', name: 'Traffic Cone Carl', team: 'CT', tier: 2, look: { body: '#ff7a1a', legs: '#2a2a2a', head: '#e0b896', hat: 'cone', hatColor: '#ff6a10', stripes: true, gloves: '#3a3a36', face: { hair: 'buzz', hairColor: '#4a3626', beard: 'stubble', beardColor: '#4a3626' } } },
   { id: 'a_ct_void', name: 'Void Walker 9000', team: 'CT', tier: 6, look: { body: '#16121f', legs: '#0f0c16', head: '#d8a888', hat: 'helmet', hatColor: '#0f0c16', visor: true, glow: '#c04aff', glowT: 'galaxy' } },
 ];
 

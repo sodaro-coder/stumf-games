@@ -9,8 +9,11 @@ export default async function () {
   const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
   const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), ST = await import(new URL('story.js', K));
   const civ = S.AGENTS.filter((a) => C.civLook(a.look)).map((a) => a.id).sort().join(' ');
-  check('the seven clothed or bare-skinned joke agents are people', civ === 'a_ct_chef a_ct_karen a_ct_tighty a_t_florida a_t_gamer a_t_grandma a_t_speedo', civ);
-  check('mascot suits, glowing outfits and the standard agents are not', ['a_t_hotdog', 'a_ct_poo', 'a_ct_pigeon', 'a_t_banana', 'a_ct_mime', 'a_ct_cone', 'a_t_reactor', 'a_ct_void', 'a_t_log', 'a_beta', 'a_t_default', 'a_ct_default', 'a_t_ops', 'a_ct_swat'].every((id) => !C.civLook(S.AGENT_BY_ID[id].look)));
+  check('the nine clothed or bare-skinned joke agents are people', civ === 'a_ct_chef a_ct_cone a_ct_karen a_ct_mime a_ct_tighty a_t_florida a_t_gamer a_t_grandma a_t_speedo', civ);
+  const suits = S.AGENTS.filter((a) => C.suitLook(a.look)).map((a) => a.id).sort().join(' ');
+  check('the five mascot suits are a person in a suit', suits === 'a_beta a_ct_pigeon a_ct_poo a_t_banana a_t_hotdog', suits);
+  check('only the glowing armour and the log keep their own models', S.AGENTS.filter((a) => !C.isHuman(a.look)).map((a) => a.id).sort().join(' ') === 'a_ct_plasma a_ct_void a_t_lava a_t_log a_t_reactor');
+  check('mascot suits, glowing outfits and the standard agents are not', ['a_t_hotdog', 'a_ct_poo', 'a_ct_pigeon', 'a_t_banana', 'a_t_reactor', 'a_ct_void', 'a_t_log', 'a_beta', 'a_t_default', 'a_ct_default', 'a_t_ops', 'a_ct_swat'].every((id) => !C.civLook(S.AGENT_BY_ID[id].look)));
   check('a civilian is always on the human body', S.AGENTS.every((a) => !C.civLook(a.look) || C.isHuman(a.look)));
   check('the standard agents keep the human body they had', ['a_t_default', 'a_ct_default', 'a_t_ops', 'a_ct_swat'].every((id) => C.isHuman(S.AGENT_BY_ID[id].look)));
   check('only the two trunks agents are bare-skinned', S.AGENTS.filter((a) => C.bareSkin(a.look)).map((a) => a.id).sort().join(' ') === 'a_ct_tighty a_t_speedo');
@@ -61,4 +64,19 @@ export default async function () {
   check('Cancer wears a hospital gown: bare shins, the gown drawn to above the knee', cu.cols.human_pants === ST.CHARACTERS.cancer.look.head && cu.drawn.join() === 'human_pants' && cu.cut.x > 50 && cu.cut.x < 64 && '#' + cu.garment.getHexString() === ST.CHARACTERS.cancer.look.legs, JSON.stringify(cu.cut));
   check('the gown has its print and no trouser pockets', cu.pMat[0].w >= 16 && partBox(body(cancer), PANTS, 62, 78).x < partBox(gb, PANTS, 62, 78).x - 0.5);
   check('a bald man\'s severed-head colour is his skin, not a balaclava', cancer.headCol === ST.CHARACTERS.cancer.look.head, cancer.headCol);
+  // mascot suits and patterns
+  const WL = ST.CHARACTERS.wiener.look, wiener = make(WL, 'CT'), wu = body(wiener).material.userData.human, BALA = 4, SKIN = 9;
+  check('Sergeant Wiener is a man in a hotdog suit on every tier', C.suitLook(WL) && !C.civLook(WL));
+  check('his hood is the hotdog, his face is his own skin', wu.cols.human_bala === WL.head && wu.cols.human_skin === WL.skin && wu.pMat[BALA].w === 64 && wu.pMat[SKIN].w === 4 + 128, wu.pMat[BALA].w + ' ' + wu.pMat[SKIN].w);
+  check('the mustard is on his chest, and his moustache shows', wu.pat === 3 && wu.pMat[0].w >= 32 && (() => { let n = 0; wiener.g.traverse((o) => { if (o.isSkinnedMesh && !o.geometry.attributes.part && o.visible) n++; }); return n >= 2; })());
+  check('a suit has no plate carrier, no trouser pockets and no flannel check', partBox(body(wiener), VEST).n === 0 && partBox(body(wiener), PANTS, 62, 78).x < partBox(gb, PANTS, 62, 78).x - 0.5 && wu.pMat[0].w % 2 === 0);
+  check('his bun sits on the hood', (() => { const h = hatOf(wiener); return !!h && h.parent.position.y > 0.08; })());
+  check('the mime has hoops, the cone has reflective bands', body(make(S.AGENT_BY_ID.a_ct_mime.look, 'CT')).material.userData.human.pat === 1 && body(make(S.AGENT_BY_ID.a_ct_cone.look, 'CT')).material.userData.human.pat === 2);
+  check('the mime wears white gloves over a white face', body(make(S.AGENT_BY_ID.a_ct_mime.look, 'CT')).material.userData.human.cols.human_glove === '#f4f4f4');
+  check('a standard agent has no pattern, hood or drawn garment', (() => { const u = body(make(S.AGENT_BY_ID.a_t_ops.look)).material.userData.human; return u.pat === 0 && u.drawn.length === 0 && u.pMat.every((v) => v.w < 8); })());
+  // story extras with no hat are bare-headed people, not soldiers in balaclavas
+  const doc = make(ST.STORY_LOOKS.doctor), zom = make(ST.STORY_LOOKS.zombie_c);
+  check('the doctor, the man in the suit, the zombies and the reaper are bare-headed', ['doctor', 'suit', 'zombie_a', 'zombie_b', 'zombie_c', 'reaper'].every((k) => C.civLook(ST.STORY_LOOKS[k])) && partBox(body(doc), VEST).n === 0 && doc.headCol === ST.STORY_LOOKS.doctor.head);
+  check('the fat zombie has its belly', partBox(body(zom), SHIRT, 105, 130).y > partBox(body(doc), SHIRT, 105, 130).y + 5);
+  check('the winter soldiers stay soldiers', !C.civLook(ST.STORY_LOOKS.winter_a) && C.isHuman(ST.STORY_LOOKS.winter_a));
 }
