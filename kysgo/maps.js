@@ -402,6 +402,7 @@ function barracks(night = false) {
   B.sign(52, 37.95, 3.0, Math.PI, 'ARMORY\nsign out every gun\n(Ricky: ONE glock)', 3.4, 1.1, '#2a2a2a', '#ffd23a');
   B.prop('lamp', 20, 17, {}).prop('lamp', 44, 37, {}).prop('lamp', 20, 37, {}).prop('lamp', 44, 17, {}).prop('tree', 4, 22, {}).prop('tree', 60, 32, {}).prop('tree', 26, 50, {})
     .prop('barrel', 25, 40, {}).prop('barrel', 47, 20, {}).prop('tv', 8, 9, {});
+  B.photos = { plaster: ['plaster2', 3], concrete: ['concrete2', 4], metal: ['metal2', 2], tile: ['vinyl', 2.44] }; B.weathering = 1.0;   // a base that has seen thirty winters
   B.photo = night ? 'night' : 'sunrise'; if (night) B.photoTint = [0.5, 0.6, 1.0];   // the real sky over it
   if (night) { B.sky = 0x0b1230; B.fog = 0x141c34; B.sunColor = 0x9fb4ff; B.amb = [0x3a4a78, 0x14121a]; B.sunDir = [0.3, 0.75, -0.4]; B.sunI = 1.25; B.ambI = 1.05; }
   else { B.sky = 0xf0b878; B.fog = 0xe8c8a0; B.sunColor = 0xffd8a8; B.amb = [0xf0d0b0, 0x6a5a4a]; B.sunDir = [-0.7, 0.35, 0.3]; B.sunI = 2.2; B.ambI = 1.1; }   // dawn
@@ -452,6 +453,7 @@ function hospital() {
   B.prop('lamp', 26, 54, {}).prop('lamp', 44, 54, {}).prop('tv', 36, 34, {}).prop('palm', 25, 33, {}).prop('palm', 45, 33, {}).prop('barrel', 66, 54, {});
   B.sky = 0x8ab0d8; B.fog = 0xd8e0e8; B.sunColor = 0xfff8f0; B.amb = [0xe8f0ff, 0x8a8a90]; B.sunDir = [0.4, 0.8, 0.3]; B.sunI = 2.0; B.ambI = 1.35;
   B.photo = 'misty';   // the real sky over it (sky_<name>_*.jpg)
+  B.photos = { plaster: ['plaster2', 3, 0xe9f0e6], tile: ['vinyl', 2.44], '^tile': ['ceiling', 2.4], '^plaster': ['ceiling', 2.4], concrete: ['concrete2', 4], metal: ['metal2', 2] }; B.weathering = 0.45;   // kept clean, repainted often: institutional green-white
   B.wet = 3.2;   // screen-space reflections: polished hospital tile
   return B;
 }
@@ -482,6 +484,7 @@ function stadium() {
   B.prop('lamp', 6, 30, {}).prop('lamp', 84, 30, {}).prop('lamp', 6, 44, {}).prop('lamp', 84, 44, {}).prop('tv', 45, 60, {});
   B.sky = 0x241a3a; B.fog = 0x3a2a4a; B.sunColor = 0xffc890; B.amb = [0x8a70b0, 0x302030]; B.sunDir = [-0.5, 0.45, 0.4]; B.sunI = 1.8; B.ambI = 1.0;   // dusk
   B.photo = 'sunset'; B.photoTint = [0.95, 0.8, 1.0];   // the real sky over it (sky_<name>_*.jpg)
+  B.photos = { concrete: ['concrete2', 4], metal: ['metal2', 2] }; B.weathering = 0.8;
   return B;
 }
 
@@ -518,6 +521,7 @@ function wienerHouse() {
   B.prop('tv', 24, 13, {}).prop('lamp', 34, 20, {}).prop('tree', 36, 6, {}).prop('tree', 3, 34, {}).prop('barrel', 18, 6, {});
   B.sky = 0x1c1626; B.fog = 0x2a2030; B.sunColor = 0xffb070; B.amb = [0xffb878, 0x3a2418]; B.sunDir = [0.5, 0.5, 0.3]; B.sunI = 1.2; B.ambI = 1.15; B.fogNear = 20; B.fogFar = 90;
   B.photo = 'night'; B.photoTint = [0.55, 0.62, 0.95];   // the real sky over it (sky_<name>_*.jpg)
+  B.photos = { plaster: ['plaster2', 3, 0xfff4dc] }; B.weathering = 0.9;   // nobody has painted since 1997
   return B;
 }
 
@@ -607,6 +611,7 @@ function mansion() {
   B.prop('lamp', 30, 46, {}).prop('lamp', 40, 46, {}).prop('lamp', 10, 50, {}).prop('lamp', 60, 50, {}).prop('tree', 6, 36, {}).prop('tree', 66, 38, {}).prop('palm', 26, 34, {}).prop('palm', 44, 34, {}).prop('tv', 36, 28, {});
   B.sky = 0x0a0e1e; B.fog = 0x10142a; B.sunColor = 0x9aaeff; B.amb = [0x46507a, 0x16121a]; B.sunDir = [0.4, 0.7, 0.3]; B.sunI = 1.1; B.ambI = 1.0; B.fogNear = 30; B.fogFar = 150;
   B.photo = 'night'; B.photoTint = [0.55, 0.62, 0.95];   // the real sky over it (sky_<name>_*.jpg)
+  B.photos = { plaster: ['plaster2', 3, 0xfff6e4], tile: ['marble', 2.4] }; B.weathering = 0.35; B.damp = 0.55; B.puddles = 0.66;   // money keeps it up; the street outside is wet from the evening's rain
   B.wet = 3.0;   // screen-space reflections: marble and lacquered wood
   return B;
 }
@@ -633,6 +638,7 @@ function outpost() {
   B.sign(66.95, 15, 2.2, Math.PI / 2, 'POST 7', 1.4, 0.5, '#3a3a2a', '#e8e8e0');
   B.sky = 0xc8ccd4; B.fog = 0xdfe4ea; B.sunColor = 0xe8eef8; B.amb = [0xd8e0ec, 0x8a90a0]; B.sunDir = [0.2, 0.8, 0.3]; B.sunI = 1.3; B.ambI = 1.45; B.fogNear = 6; B.fogFar = 62;
   B.photo = 'overcast';   // the real sky over it (sky_<name>_*.jpg)
+  B.photos = { snow: ['snow2', 4], concrete: ['concrete2', 4], metal: ['metal2', 2] }; B.weathering = 1.0;
   return B;
 }
 
@@ -811,6 +817,7 @@ function climb() {
   B.sign(20, 140 - 0.05, 3.2, Math.PI, 'CLIMB\nfall = back to checkpoint\nhold space to bunny hop', 4, 1.5, '#203a5a', '#fff');
   B.sky = 0x86a8d8; B.fog = 0xcfd8e4; B.sunColor = 0xfff2dc; B.amb = [0xd2dfee, 0x7a7a7a]; B.sunDir = [0.4, 0.75, 0.4]; B.sunI = 2.4; B.ambI = 1.3;
   B.photo = 'clear';
+  B.photos = { concrete: ['concrete2', 4], metal: ['metal2', 2] }; B.weathering = 0.7;
   return B;
 }
 

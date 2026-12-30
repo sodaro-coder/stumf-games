@@ -72,3 +72,6 @@ MakeHuman project and its community asset packs, all released CC0 (public domain
   Built by tools/people/build.mjs; the exact item list of a build is models/people/used.json. Items that are not CC0
   by their own files, carry an unsettled licence line, or show another owner's character are refused by the tool
   (tools/people/excluded.json).
+
+World surface sets in textures/ (plaster2, concrete2, metal2, snow2, vinyl, marble, ceiling): painted by tools/env/paint.py from
+noise, the game's own work. No outside picture is in them. The tx_*_256 files are the shipped tx_* sets scaled down (tools/env/lowres.py).

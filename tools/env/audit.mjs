@@ -20,7 +20,9 @@ export function auditMap(id, tier) {
     area[k] = (area[k] || 0) + s;
   }
   const files = [...new Set([...W.txUsed].map((k) => k.split('|')[0]))].sort().map((file) => { const u = new URL(file, K), ok = existsSync(u), px = sizeOf(file); return { file, px, missing: !ok, bytes: ok ? statSync(u).size : 0, gpu: Math.round(px * px * 4 * 4 / 3) }; });
-  const out = { id, tier, area, files, bytes: files.reduce((s, f) => s + f.bytes, 0), gpu: files.reduce((s, f) => s + f.gpu, 0), opts: gfx.worldOpts() };
+  // GPU: once streaming has finished only the planned sizes stay (the 256 px stand-ins are dropped): W.txPlan, plus the grit layer
+  const gpu = W.txPlan ? Math.round((W.txPlan._gpuMB + (gfx.p.detail ? 4 / 3 : 0)) * 1048576) : files.reduce((s, f) => s + f.gpu, 0);
+  const out = { id, tier, area, files, plan: W.txPlan, bytes: files.reduce((s, f) => s + f.bytes, 0), gpu, opts: gfx.worldOpts() };
   W.dispose(); return out;
 }
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
