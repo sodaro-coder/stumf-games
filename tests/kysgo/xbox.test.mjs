@@ -212,3 +212,31 @@ export async function tv() {
   check('no control in the menus is shown only on hover', hov.length === 0, hov.map((m) => m[0].slice(0, 60)).join(' | '));
   check('small print has a floor on a TV, scaled by the text size', ['.cs-small', '.cs-tag', '.cs-tile .w', '.cs-hud', '.cs-sb table', '.cs-nav button'].every((c) => src.includes('body.kc-tv ' + c)) && /calc\(14px\*var\(--kc-f,1\)\)/.test(src));
 }
+
+export async function memory() {
+  const { readFileSync } = await import('node:fs');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  console.log('memory and loading: an estimate against a budget, shaders built before play, quiet when hidden');
+  const img = (w, h, src) => ({ width: w, height: h, src }), tex = (im, mip = true) => { const t = new THREE.Texture(im); t.generateMipmaps = mip; return t; };
+  const a = tex(img(1024, 1024, 'tex/wall.jpg')), b = a.clone(), c = tex(img(1024, 1024, 'tex/wall.jpg?v=2')), d = tex(img(512, 512, 'tex/floor.jpg'), false), scene = new THREE.Scene();
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9000), 3)); geo.setIndex(new THREE.BufferAttribute(new Uint16Array(3000), 1));
+  scene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: a })), new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: b })), new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: { t: { value: d } } })));
+  let m = G.memEstimate(scene);
+  check('one picture under two materials is counted once; sizes add up as bytes with mipmaps', m.textures === 2 && near(m.texMB, (1024 * 1024 * 4 * 4 / 3 + 512 * 512 * 4) / 1048576, 0.01) && m.dup === 0, JSON.stringify(m));
+  check('a geometry shared by three meshes is counted once', m.geometries === 1 && near(m.geoMB, (9000 * 4 + 3000 * 2) / 1048576, 0.0001) && m.tris === 1000);
+  scene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: c }))); m = G.memEstimate(scene);
+  check('the same file loaded as a second picture shows up as a duplicate', m.dup === 1 && m.textures === 3);
+  check('nothing to count is zero, not an error', G.memEstimate(null, new THREE.Scene()).texMB === 0);
+  localStorage._d.clear();
+  const x = mk(), pc = mk(1.5, PC);
+  check('Xbox Optimized has a budget; over it Auto cuts texture size for the next map, once, for this visit only', x.p.budget && !x.overBudget({ texMB: 300, geoMB: 20 }) && x.overBudget({ texMB: 900, geoMB: 20 }) && x.overBudget({ texMB: 100, geoMB: 500 }) && x.trimTextures() && x.p.texSize === 512 && x.worldOpts().texSize === 512 && !x.trimTextures() && mk().p.texSize === 1024);
+  check('a profile without a budget, or one picked by hand, is never trimmed', !pc.overBudget({ texMB: 9999, geoMB: 9999 }) && !mk(EXTRA.xbox).trimTextures() && PROFILES.xbox.texSize === 1024);
+  const tb = (p, w, h) => G.targetBytes(p, w, h) / 1048576;
+  check('picture buffers (computed from formats): the old console default is several times the new one', tb(PROFILES.ultra, 2560, 1440) > 4 * tb(PROFILES.xbox, 1920, 1080) && near(tb(PROFILES.xbox, 1920, 1080), (1920 * 1080 * (8 * 2 + 4 + 4) + 1920 * 1080 / 16 * 8 + 2048 * 2048 * 4) / 1048576, 0.01) && tb(PROFILES.battery, 1920, 1080) === 0, `${Math.round(tb(PROFILES.ultra, 2560, 1440))} MB vs ${Math.round(tb(PROFILES.xbox, 1920, 1080))} MB`);
+  const g = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8');
+  check('shaders: the map, the composite and bloom passes are built behind the loading card, a new player model when it is made', /renderer\.compile\(scene, cam\)/.test(g) && /postTarget\(\); renderer\.compile\(post\.scene, post\.cam\); if \(post\.bt\) renderer\.compile\(post\.bscene, post\.cam\)/.test(g) && /rigs\.set\(id, r\); warm\(r\.g\);/.test(g) && /const warm = \(obj\) => \{ try \{ renderer\.compile\(obj, cam, scene\); \} catch/.test(g));
+  check('memory is added up once per map, not per frame, and a map change still frees the old one', /memT = 12;/.test(g) && /if \(memT > 0 && \(memT -= dt\) <= 0\) memCheck\(\);/.test(g) && /if \(W\) \{ scene\.remove\(W\.group\); if \(W\.dispose\) W\.dispose\(\);/.test(g) && /if \(W\.txUsed\) pruneTx\(W\.txUsed\)/.test(g));
+  check('hidden: the sound engine stops unless an online match is on; storage that refuses does not stop a match starting', /document\.hidden && !bgKeep && ctx && ctx\.state === 'running' && ctx\.suspend/.test(g) && /audio\.background\(true\)/.test(g) && /saveGunXp\(\); audio\.background\(false\);/.test(g) && /try \{ return localStorage\.getItem\('bd:name'\); \} catch/.test(g));
+  check('no WebGPU is assumed anywhere', !/navigator\.gpu|WebGPURenderer/.test(g) && !/navigator\.gpu|WebGPURenderer/.test(readFileSync(new URL('../../kysgo/graphics.js', import.meta.url), 'utf8')));
+  localStorage._d.clear();
+}

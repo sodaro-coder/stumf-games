@@ -8,7 +8,7 @@ import { buildWorld, LIGHT, pruneTx } from './world.js';
 import { WEATHER, applyWeather, Precip } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
 import { KIT_BY_ID, playKit } from './musickits.js';
-import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash } from './graphics.js';
+import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate } from './graphics.js';
 import { PVSCuller, decodePVS, mapHash } from './pvs.js';
 import { PVS_DATA } from './pvs_data.js';
 import { BAKE } from './bake_data.js';
@@ -118,7 +118,10 @@ function makeAudio(getVol) {
     if (ctx.state !== 'running' && ctx.state !== 'closed') { try { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed yet */ } }   // 'suspended', and iOS's 'interrupted' after a call or an app switch
     master.gain.value = getVol(); voOut.gain.value = getVol(); loadSamples(); return ctx; };
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, ensure, { passive: true });   // a touch only counts as 'the player allowed sound' on release, so those events unlock too
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ensure(); });   // back from another app
+  // hidden (another tab, the console's home screen): the sound engine stops with the picture, unless an online match
+  // is on (a host's match runs on in the background and its players may be talking). Back in view it starts again.
+  let bgKeep = false;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ensure(); else if (document.hidden && !bgKeep && ctx && ctx.state === 'running' && ctx.suspend) { try { const r = ctx.suspend(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* closed */ } } });   // back from another app
   let noiseBuf = null;
   const noise = () => { if (!noiseBuf) { noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = ctx.createBufferSource(); s.buffer = noiseBuf; return s; };
   let far = 0;  // 0 near .. 1 far (set by at())
@@ -263,6 +266,7 @@ function makeAudio(getVol) {
     speechSynthesis.speak(u);
   } catch (e) { /* no voices */ } };
   return {
+    background: (keep) => { bgKeep = !!keep; },
     wake: () => ensure(),   // the first controller press starts the sound (browsers only allow audio after an input)
     play(name, vol = 1, pan = 0, extra) { if (!ensure()) return; far = 0; try { const pp = Math.max(-1, Math.min(1, pan)); if (GUN_SND[name]) { if (!shotSample(name, vol, pp)) gun(GUN_SND[name], vol, pp); } else if (!foley(name, vol, pp, extra)) { const fb = SND[name] ? name : FOLEY_FB[name] || (name === 'case' ? 'shell' : null); if (fb && SND[fb]) SND[fb](vol, pp, extra); } } catch (e) { /* audio busy */ } },
     setTier(t) { sTier = t === 'lo' ? 'lo' : 'hi'; if (ctx) loadSamples(); },
@@ -367,10 +371,10 @@ export default function start({ cfg, E, N, smoke }) {
   // ====================================================================================================================
   function runMatch(opt) {
     const solo = !!opt.solo, isHost = !!opt.host;
-    const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || localStorage.getItem('bd:name') || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
+    const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || (() => { try { return localStorage.getItem('bd:name'); } catch (e) { return null; } })() || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
     let session = null, lobby = null, myId = 'me';
     if (!solo) {
-      session = N.session(cfg.id, { code: opt.code, host: isHost, name: myName });
+      session = N.session(cfg.id, { code: opt.code, host: isHost, name: myName }); audio.background(true);   // online: the sound engine stays up while the tab is hidden
       myId = session.id;
       history.replaceState(null, '', '#' + session.code);
       session.onVoice((stream, peer) => { const a = new Audio(); a.autoplay = true; a.srcObject = stream; voiceEls.set(peer, a); a.play().catch(() => {}); setTimeout(() => voiceMute(), 0); });
@@ -898,7 +902,12 @@ export default function start({ cfg, E, N, smoke }) {
     }
     // a player model leaving the scene: its name tag picture and bone texture leave the GPU with it
     function dropRig(r) { scene.remove(r.g); if (r.blob) scene.remove(r.blob); if (r.tag) { r.tag.material.map.dispose(); r.tag.material.dispose(); r.tag = null; } r.g.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); }
+    // shaders for something new in the scene are built when it is made (a joining player, a rebuilt soldier), with the
+    // scene's own lights and reflections, instead of on the first frame that shows it
+    const warm = (obj) => { try { renderer.compile(obj, cam, scene); } catch (e) { /* built on first draw instead */ } };
+    let loadMs = 0, memT = -1, lastMem = null;
     function buildMap(id) {
+      const tLoad = performance.now();
       gfx.bootMark(true); bootT = 0; playT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
       if (W) { scene.remove(W.group); if (W.dispose) W.dispose(); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }   // the placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
       mapId = id; const wx = weather && WEATHER[weather] && weather !== 'day' ? weather : null;
@@ -932,7 +941,13 @@ export default function start({ cfg, E, N, smoke }) {
       if (SC) SC.setWorld(W);
       // shaders for the new map built now (behind the loading card), not on the first frames of play: phones hitched there
       try { renderer.compile(scene, cam); } catch (e) { /* warmed on first draw instead */ }
+      // the composite and bloom passes too (their first use was the first frame of play)
+      try { if (postOn()) { postTarget(); renderer.compile(post.scene, post.cam); if (post.bt) renderer.compile(post.bscene, post.cam); } } catch (e) { /* on first draw instead */ }
+      loadMs = performance.now() - tLoad; memT = 12;   // memory is added up once the map's pictures and models have had time to arrive
     }
+    // texture and mesh memory against the profile's budget (an estimate from sizes: graphics.js memEstimate). Over it,
+    // Auto on the console builds the next map with smaller textures; nothing is rebuilt mid-round.
+    const memCheck = () => { try { lastMem = memEstimate(scene, vmScene); if (gfx.overBudget(lastMem) && gfx.trimTextures()) toast('Graphics: smaller textures from the next map on (memory)'); } catch (e) { lastMem = null; } };
 
     // ---- remote players (rigs) ----
     const rigs = new Map();
@@ -1043,7 +1058,7 @@ export default function start({ cfg, E, N, smoke }) {
       const r = useS ? makeSoldier(look, team, P.hqModels) : makePlayer(look, team);
       if (rs !== 1) r.g.scale.setScalar(rs);
       markCaster(r.g);   // drawn into the dynamic player-shadow map (Medium and up)
-      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.key = key; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r);
+      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.key = key; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r); warm(r.g);
       if (id !== myId) {  // teammates' names float over their heads
         const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d');
         g.font = 'bold 28px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = team === 'CT' ? '#9cc4ff' : '#ffd27a';
@@ -2307,6 +2322,7 @@ export default function start({ cfg, E, N, smoke }) {
       gov(dt); fpsM(dt); autoCheck(dt);
       // frame cap (Battery Saver): the game still steps and reads input on every screen frame, only the drawing is
       // skipped, so the last picture stays up and the GPU rests
+      if (memT > 0 && (memT -= dt) <= 0) memCheck();
       let draw = true; if (P.fpsCap > 0) { capAcc += dt; if (capAcc + 0.002 < 1 / P.fpsCap) draw = false; else capAcc = Math.min(capAcc - 1 / P.fpsCap, 1 / P.fpsCap); }
       const kcNow = performance.now() / 1000; if (!rp && (!kc || kcNow < kc.start)) kcRecord(kcNow);
       if (!rp && mode !== 'story') mRecord(kcNow);
@@ -2690,7 +2706,7 @@ export default function start({ cfg, E, N, smoke }) {
       set(`+${res.coins} coins · +${res.xp} XP${res.coins === 0 && profile.signedIn ? ' (daily coin limit reached)' : ''}${lv.length ? ' · ' + lv.join(' · ') : ''}${rk}`);
     }
     function quit(next) {
-      ended = true; saveGunXp();
+      ended = true; saveGunXp(); audio.background(false);
       try { if (session) session.micOff(); talkTag.remove(); pingTag.remove(); for (const a of voiceEls.values()) a.srcObject = null; } catch (e) { /* already gone */ }
       try { loopH.stop(); } catch (e) { /* already stopped */ }
       if (hiddenTick) hiddenTick.terminate();

@@ -87,7 +87,7 @@ export const PROFILES = {
   // before the frame rate does. Auto may add to it on measured headroom (boosts below) and takes that back at once.
   xbox: { ...BASE, q: 1.5, texSize: 1024, normalMaps: true, detail: true, aniso: 4, bakeK: 6, shadows: { cascades: [{ r: 10, size: 2048 }], pcf: 4 },
     post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 50 }, charLod: 3.5, ragdolls: 4, env: true, casings: 16, drops: 6, precip: 2000,
-    pixel: { px: 1920 * 1080, maxPx: 1920 * 1080, minPx: 1280 * 720 }, targetMs: 16.7, budget: { texMB: 400, geoMB: 96 } },
+    pixel: { px: 1920 * 1080, maxPx: 1920 * 1080, minPx: 1280 * 720 }, targetMs: 16.7, budget: { texMB: 640, geoMB: 128 } },   // budget: a guess at what a console's browser tab holds comfortably, not a measured limit
   // BATTERY SAVER: a laptop or phone off the charger. Half the frames (30 a second), about a third of the pixels, no
   // dynamic shadows, no post-processing, the light sound set. Picked by hand only.
   battery: { ...BASE, q: 0.75, lite: true, precip: 800, mipBias: 1, nearestMip: true, clouds: false, ragdolls: 1, casings: 6, drops: 2, props: { hq: false, near: 0, max: 30 }, fpsCap: 30, pixel: { fixed: 0.6, dprCap: 1.5 }, targetMs: 33.3 },
@@ -170,6 +170,7 @@ export class GraphicsSettingsManager {
     this.xbox = /Xbox/i.test(nav.userAgent || '');   // Edge on Xbox (Series X or S: the UA does not say which reliably): its own profile and Auto ladder
     this.iosVer = iosVersion(nav); this.ios = this.iosVer > 0; this.iphone = /iPhone|iPod/.test(nav.userAgent || ''); this.phone = /Mobi|Android/i.test(nav.userAgent || ''); this.mobile = this.ios || this.phone; this.hq = true;
     this.ov = cleanGfx(env.overrides); this.custom = isCustomGfx(this.ov);   // the player's single settings (game.js passes its saved settings)
+    this.trim = false;   // textures cut for memory (overBudget / trimTextures), for this visit only
     this.boost = 0; this.scaleCeil = Infinity; this.wantScale = null; this.climb = { bad: 0, good: 0, lock: 0, back: 60, since: -1e9, ceilUntil: 0 };
     let q = setting;
     if (this.auto) {
@@ -214,6 +215,7 @@ export class GraphicsSettingsManager {
   resolve() {
     let p = PROFILES[this.tier];
     if (this.tier === 'xbox' && this.boost > 0) { p = { ...p, pixel: { ...p.pixel } }; for (let i = 0; i < this.boost; i++) { const s = XBOX_BOOSTS[i]; if (s.maxPx) p.pixel.maxPx = s.maxPx; if (s.ssao) p.ssao = true; } }
+    if (this.trim) p = { ...p, texSize: 512, nmSize: 512 };
     p = withOverrides(p, this.ov);
     this.p = p; this.q = p.q; LIGHT.mipBias.value = p.mipBias; return p;
   }
@@ -301,6 +303,10 @@ export class GraphicsSettingsManager {
   // Ultra's per-pixel extras (wider SSAO, refined reflections, halation, sharpening) are the first thing Auto sheds,
   // before a whole tier: a console that can't hold them stays on Ultra without them
   shedExtras() { if (!this.auto || this.tier !== 'ultra' || !this.hq) return false; this.hq = false; return true; }
+  // memory: is this estimate (memEstimate) over the profile's budget, and Auto's answer to it (smaller textures from the
+  // next map on; not remembered, so a visit that fits keeps the full ones)
+  overBudget(mem) { const b = this.p.budget; return !!(b && mem && (mem.texMB > b.texMB || mem.geoMB > b.geoMB)); }
+  trimTextures() { if (!this.auto || this.trim) return false; this.trim = true; this.resolve(); return true; }
   setBoost(n) { this.boost = Math.max(0, Math.min(XBOX_BOOSTS.length, n | 0)); store.set('cs:xbb', String(this.boost)); this.resolve(); }
   // ---- Auto on the console, once a second of play (game.js autoCheck) ----
   // win: { avg: mean frame seconds, late: share of frames that missed their slot, scale: the render scale now, band:
