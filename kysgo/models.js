@@ -1054,7 +1054,7 @@ function vmArm(parts, hand, dir, sleeve, glove, len = 0.55, two = false) {
   void two;
 }
 const geoCache = new Map();
-export function makeGun(id, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = true, att = null) {
+export function makeGun(id, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = true, att = null, more = null) {   // more.full: no hands, but the full-detail model file (the inspect viewer, where the gun fills the screen)
   const w = W_BY_ID[id] || { cat: 'pistol' }, recipe = RECIPE[id] || RECIPE[w.cat === 'pistol' ? 'p250' : w.cat === 'smg' ? 'mp7' : w.cat === 'sniper' ? 'ssg08' : w.cat === 'heavy' ? 'nova' : 'm4a4'];
   const opt = att && att.optic && att.optic !== 'iron' && !w.zoom ? att.optic : null, mz = att && att.muzzle && att.muzzle !== 'standard' && !w.silenced ? att.muzzle : null;
   const ckey = `${id}|${opt || ''}|${mz || ''}|${tex ? 1 : 0}`;
@@ -1125,7 +1125,7 @@ export function makeGun(id, tex, sleeve = '#3c4e66', glove = '#2a2a2a', hands = 
   g.userData = { magGroup: magGroup.children.length ? magGroup : null, pump: pumpGroup.children.length ? pumpGroup : null, slide: slideGroup.children.length ? slideGroup : null, magPos, leftArm, leftHand, charge: ch ? new THREE.Vector3(ch[2], ch[1], -ch[0]) : null, flash: g.children[g.children.length - 1], len: cg.len, grip, fore, sight: cg.hold.sight ? new THREE.Vector3(0, cg.hold.sight[1], -cg.hold.sight[0]) : null, optic: opt, iron: !opt && cg.hold.iron ? new THREE.Vector3(0, cg.hold.iron[1], -cg.hold.iron[0]) : null };
   { const bb = new THREE.Box3().setFromObject(g); g.userData.butt = new THREE.Vector3(0, Math.min(bb.max.y - 0.015, grip.y + 0.05), bb.max.z); }   // built gun: the back of the stock
   g.userData.wid = id; sockets(g);
-  if (realId) { g.userData.realWant = realId; realGun(g, realId, id, cg, hands, tex); }
+  if (realId) { g.userData.realWant = realId; realGun(g, realId, id, cg, hands, tex, null, !!(more && more.full)); }
   return g;
 }
 // ---- real gun models (models/, assetbuild.py): the code-built gun stays as the measuring stick (its grip, support hand,
@@ -1242,8 +1242,8 @@ export function realReady(id) {
   if (realLoaded.has(mid)) return true;
   realGunFile(mid, 'lo').then(() => realLoaded.add(mid)); return false;
 }
-function realGun(g, mid, id, cg, hands, tex, cbox = null) {
-  realGunFile(mid, hands && HQ ? 'hi' : 'lo').then((R) => {
+function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
+  realGunFile(mid, (hands || full) && HQ ? 'hi' : 'lo').then((R) => {
     if (!R || !R.auto) return;
     const src = R.m.scene.clone(true), { g: F, box } = canonGun(src, R.auto), cb = cbox ? cbox.clone() : new THREE.Box3();
     if (!cbox) for (const [k, geo] of Object.entries(cg.geos)) if (k !== 'ironpost' && !k.startsWith('o~')) { geo.computeBoundingBox(); cb.union(geo.boundingBox); }
@@ -1288,11 +1288,12 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
       g.updateMatrixWorld(true); for (const k of ['mag', 'slide', 'pump', 'bolt', 'boltback']) if (P[k]) realMerge(P[k], mid, 'hi:' + k, null);   // a part of many meshes (a belt of loose rounds) moves as one
       if (cyl) realMerge(ud.cyl, mid, 'hi:cyl', null);
     }
-    realMerge(src, mid, hands && HQ ? 'hi' : 'lo', tw.parts ? new RegExp(Object.keys(tw.parts).join('|')) : null);   // what is left never moves: one mesh per material
+    realMerge(src, mid, hands && HQ ? 'hi' : full && HQ ? 'hi-full' : 'lo', tw.parts ? new RegExp(Object.keys(tw.parts).join('|')) : null);   // what is left never moves: one mesh per material
+    g.updateMatrixWorld(true);   // (the merged meshes are new: the paint below is placed by where each mesh sits in the gun)
     if (tex) {   // a skin: painted side-on along the gun (u along the barrel, v up), over the model's own finish
       const du = cb.max.z - cb.min.z || 1, dv = cb.max.y - cb.min.y || 1, inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
-      src.traverse((o) => {
-        if (!o.isMesh) return;
+      const paint = (o) => {
+        if (!o.isMesh || isBuiltArm(o) || !o.visible) return;
         const base = o.material, m = base.clone(), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), wornU = base.userData.wear ? wearUniforms(0.3 + 1.1 * (tex.userData.float ?? 0.15), 1) : null;   // the item's own wear value: Factory New barely marked, Battle-Scarred chipped to the steel
         m.onBeforeCompile = (sh, rr) => {
           if (base.onBeforeCompile) base.onBeforeCompile.call(m, sh, rr); if (wornU) Object.assign(sh.uniforms, wornU);   // the model material's own passes first (first-person clamp, wear): paint chips where the edges wear
@@ -1303,7 +1304,8 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
         };
         m.customProgramCacheKey = () => 'realgun-skin' + (base.customProgramCacheKey ? base.customProgramCacheKey() : '');
         o.material = m;
-      });
+      };
+      src.traverse(paint); if (hands) for (const part of [ud.slide, ud.pump]) if (part) part.traverse(paint);   // the slide and the forend are painted with the gun (they were left bare steel in first person); magazine, bolt and cylinder stay bare
     }
     ud.real = mid;
   });

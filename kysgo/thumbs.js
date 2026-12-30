@@ -70,7 +70,7 @@ function figureFor(item, opt = {}) {
   }
   if (info.kind !== 'knife' && !opt.live && !realReady(info.weapon)) return null;   // (a still waits for the real model; the live viewer swaps it in)
   const tex = info.paint && !(info.kind === 'knife' && /:Vanilla$/.test(item.def)) ? skinTexture(item, info) : null;
-  const g = /:Finger Gun$/.test(item.def) ? makeFingerGun('#3c4e66') : info.kind === 'knife' ? makeKnife(info.weapon, tex, undefined, undefined, false) : makeGun(info.weapon, tex, undefined, undefined, false);
+  const g = /:Finger Gun$/.test(item.def) ? makeFingerGun('#3c4e66') : info.kind === 'knife' ? makeKnife(info.weapon, tex, undefined, undefined, false) : makeGun(info.weapon, tex, undefined, undefined, false, null, { full: !!opt.live });   // the live viewer (inspect) gets the full-detail file; stills the light one. Same materials and wear as in the match either way
   const holder = new THREE.Group(); holder.add(g);
   g.rotation.set(0, -Math.PI / 2, 0);   // muzzle / blade tip to the right
   const box = new THREE.Box3().setFromObject(holder); g.position.sub(box.getCenter(new THREE.Vector3()));
