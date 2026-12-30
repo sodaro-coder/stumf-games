@@ -81,3 +81,32 @@ export async function calm() {
   const T = mission('m2', { char: 'ricky' }); let seen = 0; for (let i = 0; i < (T.match.mission.objectives || []).length && !seen; i++) { T.toObj(i); T.skip(); T.step(0.5); seen = Math.max(seen, T.match.enemies.size); }
   check('an ordinary combat mission still gets its enemies', seen > 0, `${seen} enemies in m2`);
 }
+
+export async function hold() {
+  clock.on();
+  console.log('story: lines spoken over play are heard out before a scene or the level end clears them; skip needs two presses; a retry resets the mood');
+  const { lineTime } = await import(new URL('story_time.js', K));
+  // m24 The Last Night: 27 walk-and-talk lines, then "Get some sleep" on the same spot as the last talk point
+  const T = mission('m24'); T.skip();
+  const said = () => T.evs.filter((e) => e.type === 'talk').reduce((s, e) => s + e.data.lines.reduce((q, l) => q + lineTime(l) + 0.3, 0), 0);
+  const t0 = T.match.clock; let guard = 0;
+  while (!T.match.result && guard++ < 3000) { const st = T.match.state, mk = T.match.markers.find((q) => !q.done); if (mk) { T.me.x = mk.x; T.me.z = mk.z; T.me.y = T.W.groundAt(mk.x, mk.z, 60); } T.me.hp = 100; T.step(0.25); if (st && st.heldDone && !T.heldSeen) T.heldSeen = T.match.clock - t0; }
+  const took = T.match.clock - t0, need = said();
+  check('m24: the level waits for the conversation (it used to end 0.8 s after the first line)', !!T.match.result && T.match.result.win && took >= need - 1 && took < need + 15, `ended after ${took.toFixed(0)} s, lines need ${need.toFixed(0)} s`);
+  // an ordinary objective waits 20 s at most
+  const U = mission('m24'); U.skip(); const o = U.match.mission.objectives.find((q) => q.kind === 'reach'); const was = o.hear; o.hear = false; guard = 0; const u0 = U.match.clock;
+  while (!U.match.result && guard++ < 3000) { const mk = U.match.markers.find((q) => !q.done); if (mk) { U.me.x = mk.x; U.me.z = mk.z; U.me.y = U.W.groundAt(mk.x, mk.z, 60); } U.me.hp = 100; U.step(0.25); }
+  o.hear = was; check('without the long-conversation mark the wait is capped at 20 s', U.match.clock - u0 < 30, (U.match.clock - u0).toFixed(0) + ' s');
+  // skip during the wait ends it
+  const V = mission('m24'); V.skip(); guard = 0; const v0 = V.match.clock;
+  while (!V.match.result && guard++ < 3000) { const mk = V.match.markers.find((q) => !q.done); if (mk) { V.me.x = mk.x; V.me.z = mk.z; V.me.y = V.W.groundAt(mk.x, mk.z, 60); } V.me.hp = 100; if (V.match.state && V.match.state.heldDone) V.match.skipVote(V.me); V.step(0.25); }
+  check('asking to skip ends the wait at once', !!V.match.result && V.match.clock - v0 < 12, (V.match.clock - v0).toFixed(0) + ' s');
+  // retry: the mood goes back to what the objective started play with
+  const R = mission('m1'); R.toObj(1); R.skip(); R.step(0.5); const v = R.match.vision, mu = R.match.music;
+  R.match.vision = 'dread_last'; R.match.music = 'defiant'; R.match.retry();
+  check('a retry restores the look and music the objective began with', R.match.vision === v && R.match.music === mu, `${R.match.vision || '(none)'} / ${R.match.music || '(none)'}`);
+  const { readFileSync } = await import('node:fs'); const cl = readFileSync(new URL('story_client.js', K), 'utf8'), sim = readFileSync(new URL('story_sim.js', K), 'utf8');
+  check('a scene skip needs a second press within 2.5 s, ignores held keys and the first 0.7 s', /\(e && e\.repeat\)\) return;/.test(cl) && /if \(!holding && now - cutT0 < 700\) return;/.test(cl) && /if \(now - skipArm > 2500\) \{ skipArm = now;/.test(cl));
+  check('during the wait only Enter (twice) skips, so jumping cannot do it', /e\.code === 'Enter' && performance\.now\(\) < holdEnd/.test(cl) && /this\.event\('hold', \{ t: st\.holdUntil - this\.clock \}\)/.test(sim));
+  check('a skipped scene ends its slow motion', /this\.flushDirs\(\); this\.slowT = 0; this\.slowK = 1;/.test(sim));
+}

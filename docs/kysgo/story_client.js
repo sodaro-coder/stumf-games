@@ -242,10 +242,15 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   const endCut = () => { showShadow(''); cutQ = []; $('.sc-title').textContent = ''; showLine(); };
   const next = () => { if (!cutQ.length) return; cutQ.shift(); if (!cutQ.length) $('.sc-title').textContent = ''; showLine(); };
   // asking to skip: everyone playing has to agree (solo: instant); the host then ends the scene for everyone
-  const askSkip = () => { if (!cutQ.length) return; if (onSkip) onSkip(); else endCut(); };
+  // a skip takes two presses: the first only arms it (one stray click, or a held jump key, used to throw a whole scene away)
+  // holdEnd: the level is letting the squad finish talking before it moves on; Enter (twice) skips ahead
+  let skipArm = 0, holdEnd = 0; const SKIP_TEXT = 'tap / Space / A: skip';
+  const askSkip = (e) => { const now = performance.now(), holding = !cutQ.length && now < holdEnd; if ((!cutQ.length && !holding) || (e && e.repeat)) return; if (!holding && now - cutT0 < 700) return;
+    if (now - skipArm > 2500) { skipArm = now; if (!holding) $('.sc-skip').textContent = 'press again to skip'; return; }
+    skipArm = 0; if (holding) holdEnd = 0; if (onSkip) onSkip(); else if (!holding) endCut(); };
   $('.sc-cut').addEventListener('pointerdown', askSkip);
-  $('.sc-card').addEventListener('pointerdown', () => { if (cutQ.length) askSkip(); });   // the title card sits over the opening lines: a tap there skips too (phones)
-  const onKey = (e) => { if (cutQ.length && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) askSkip(); };
+  $('.sc-card').addEventListener('pointerdown', (e) => { if (cutQ.length) askSkip(e); });   // the title card sits over the opening lines: a tap there skips too (phones)
+  const onKey = (e) => { if (cutQ.length ? (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') : (e.code === 'Enter' && performance.now() < holdEnd)) askSkip(e); };
   addEventListener('keydown', onKey);
   function nextTalk() {
     const l = talkQ.shift(), el = $('.sc-talk');
@@ -334,8 +339,9 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   return {
     onEvent(type, data) {
       if (type === 'cut') { { const c = $('.sc-card'); if (c.style.display !== 'none' && c.style.opacity !== '0') { c.style.opacity = 0; setTimeout(() => { if (c.style.opacity === '0') c.style.display = 'none'; }, 650); } }   // the scene starts now: the title card makes way (it hid the first lines)
-        barkT = 0; $('.sc-bark').style.opacity = 0; $('.sc-unlock').style.display = 'none'; cutAll = (data.lines || []).slice(); warm(cutAll); cutQ = cutAll.slice(); cutT0 = performance.now(); lineIdx = 0; $('.sc-title').textContent = data.title || ''; $('.sc-skip').textContent = 'tap / Space / A: skip'; talkQ = []; talkT = 0; $('.sc-talk').style.opacity = 0; showLine(); }
+        barkT = 0; $('.sc-bark').style.opacity = 0; $('.sc-unlock').style.display = 'none'; cutAll = (data.lines || []).slice(); warm(cutAll); cutQ = cutAll.slice(); cutT0 = performance.now(); lineIdx = 0; $('.sc-title').textContent = data.title || ''; $('.sc-skip').textContent = SKIP_TEXT; skipArm = 0; talkQ = []; talkT = 0; $('.sc-talk').style.opacity = 0; showLine(); }
       if (type === 'cutSkip') { flushCut(); endCut(); }
+      if (type === 'hold') { const t = Math.max(0, +data.t || 0); holdEnd = performance.now() + t * 1000; if (t > 6) { const el = $('.sc-bark'); el.style.setProperty('--c', '#9aa6b4'); el.textContent = 'Enter twice: skip ahead'; el.style.opacity = 1; barkT = 4; } }
       if (type === 'skipVotes') $('.sc-skip').textContent = `skip: ${data.n} of ${data.need} want to skip`;
       if (type === 'talk') { warm(data.lines); talkQ.push(...(data.lines || [])); if (talkT <= 0) nextTalk(); }
       if (type === 'story') { S = data; render(); }
@@ -357,7 +363,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       for (const m of S.markers || []) { if (m.done || !['terminal', 'bomb', 'revive'].includes(m.kind)) continue; const d = Math.hypot(m.x - x, m.z - z); if (d < bd) { bd = d; best = m; } }
       return best;
     },
-    skip: askSkip,
+    skip: () => askSkip(),
     shot,
     // between levels: a black card with where you are going while the next level loads behind it
     transition(mi, status, reward) { const m = MISSIONS[mi]; if (!m) return; card(`Chapter ${m.chapterIndex + 1} · ${m.chapterName}`, m.name, m.intro || '', status || 'loading…', reward || ''); },
@@ -400,6 +406,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
         const cur = cutAll.length - cutQ.length;
         if (idx >= cutAll.length) endCut(); else if (idx > cur) { cutQ = cutAll.slice(idx); if (idx > 0) $('.sc-title').textContent = ''; showLine(); }
       }
+      if (skipArm && performance.now() - skipArm > 2500) { skipArm = 0; if (cutQ.length) $('.sc-skip').textContent = SKIP_TEXT; }
       if (talkT > 0) { talkT -= dt; if (talkT <= 0) { if (talkWait < 3 && audio && audio.talking && audio.talking()) { talkT = 0.1; talkWait += 0.1; } else { talkWait = 0; nextTalk(); } } }   // a voice still speaking (a slow first download) gets up to 3 s more before the next line
       if (barkT > 0) { barkT -= dt; if (barkT <= 0) $('.sc-bark').style.opacity = 0; }
       if (focusT > 0) { focusT -= dt; if (focusT <= 0) $('.sc-focus').style.display = 'none'; }

@@ -151,7 +151,7 @@ export class StoryMatch extends Match {
       const h = H0.reduce((a, b) => (Math.hypot(b.x - q.x, b.z - q.z) < Math.hypot(a.x - q.x, a.z - q.z) ? b : a));
       if (Math.hypot(h.x - q.x, h.z - q.z) > 12) { const k = hash(q.id) % 4, pt = this.reach([h.x + [1.6, -1.6, 0.9, -0.9][k], h.z + [1.2, 1.2, -1.6, -1.6][k]]); q.x = pt[0]; q.z = pt[1]; q.y = this.W.groundAt(pt[0], pt[1], h.y + 1); q.vx = q.vz = 0; q.walkTo = null; }
     }
-    const lines = this.lines(raw); this.skipVotes.clear();
+    const lines = this.lines(raw); this.skipVotes.clear(); this.talkEnd = 0;   // a scene clears the lines over play on every screen
     this.event('cut', { lines, title, which });
     let acc = 0; this.dirs = lines.map((l) => { const d = { t: acc, o: l.o, who: l.who }; acc += lineTime(l); return d; }).filter((d) => d.o); this.sceneClock = 0;
     const t = Math.min(120, 1.5 + acc);
@@ -188,14 +188,17 @@ export class StoryMatch extends Match {
     }
   }
   // lines over gameplay: nobody stops
-  talk(raw) { if (raw && raw.length) this.event('talk', { lines: this.lines(raw) }); }
+  talk(raw) { if (!raw || !raw.length) return; const lines = this.lines(raw); this.event('talk', { lines });
+    this.talkEnd = Math.max(this.talkEnd || 0, this.clock) + lines.reduce((s, l) => s + lineTime(l) + 0.3, 0); }   // when the screens will have finished saying them (they queue one after another)
   // everyone who is playing asks to skip: the scene ends for everyone at once
   skipVote(p) {
+    if (p && !p.bot && this.state && this.state.heldDone && !(this.cutT > 0) && !(this.sceneT > 0) && !this.result) { this.state.holdUntil = this.clock; return; }   // skipping while the squad finishes talking
     if (!p || p.bot || (this.cutT <= 0 && this.sceneT <= 0 && !(this.result && this.endT > 1))) return;
     this.skipVotes.add(p.id);
     const need = this.humans().length || 1, n = [...this.skipVotes].filter((id) => { const q = this.players.get(id); return q && !q.bot; }).length;
     this.event('skipVotes', { n, need });
-    if (n >= need) { this.skipVotes.clear(); if (this.cutT > 0) this.cutT = 0.01; this.sceneT = 0; this.flushDirs(); if (this.result) this.endT = Math.min(this.endT, 0.6); this.event('cutSkip', {}); }
+    if (n >= need) { this.skipVotes.clear(); if (this.cutT > 0) this.cutT = 0.01; this.sceneT = 0; this.flushDirs(); this.slowT = 0; this.slowK = 1;   // a skipped scene's slow motion ends with it
+      if (this.result) this.endT = Math.min(this.endT, 0.6); this.event('cutSkip', {}); }
   }
   // where a story place name lands on this map: a named zone (hashed, so the same name always means the same place)
   zonePt(name, salt = 0) {
@@ -404,7 +407,8 @@ export class StoryMatch extends Match {
     const back = this.diffKey === 'hard' ? this.obj - (this.obj % 2) : this.obj;
     this.kitObj = back;   // the kit is rebuilt as it stood at the objective being gone back to
     for (const p of this.players.values()) { p.downed = false; p.carrying = false; if (p.squad) { this.spawn(p); this.loadout(p); p.passive = false; } }
-    this.kitObj = null;
+    this.kitObj = null; this.talkEnd = 0;
+    const mood = this.moodAt && this.moodAt[back]; if (mood) { this.vision = mood.vision; this.music = mood.music; }   // the fight starts over with the look and music it first had (not the last phase's)
     this.broadcastRoster();
     this.replay = true; this.begin(back);
   }
@@ -672,11 +676,13 @@ export class StoryMatch extends Match {
     }
     const st = this.state, o = this.mission.objectives[this.obj]; if (!st || !o) return;
     st.t += dt;
+    if (!this.moodAt) this.moodAt = {}; if (this.moodAt[this.obj] === undefined) this.moodAt[this.obj] = { vision: this.vision, music: this.music };   // the look and music this objective starts play with (a retry goes back to them)
     const H = this.humans(), near = (m, r) => H.find((h) => Math.hypot(h.x - m.x, h.z - m.z) < r);
     // holding USE works the one terminal nearest you (never two at once: a neighbour would set off the wrong-order alarm)
     const using = (r) => { const on = new Set(); for (const h of H) { if (!h.defusing) continue; let best = null, bd = r; for (const m of this.markers) { if (m.done || m.kind !== 'terminal') continue; const d = Math.hypot(h.x - m.x, h.z - m.z); if (d < bd) { bd = d; best = m; } } if (best) on.add(best); } return on; };
-    let done = false;
-    switch (o.kind) {
+    let done = !!st.heldDone && this.clock >= st.holdUntil;
+    if (st.heldDone && !done) { if (this.clock - this.lastSend > 0.5) this.push(); return; }   // finished, and letting the squad finish talking
+    if (!done) switch (o.kind) {
       case 'reach': done = !!near(this.markers[0], 4); break;
       case 'clear': {
         st.have = [...st.ids].filter((id) => { const p = this.players.get(id); return !p || !p.alive; }).length; done = st.have >= st.need;
@@ -786,8 +792,16 @@ export class StoryMatch extends Match {
       default: done = true;
     }
     if (done) {
+      // Lines spoken over play (walk-and-talk, a boss's taunt) are cleared on every screen when a scene starts, and a level's
+      // end starts one. So a finished objective that leads into a scene, or ends the level, first lets those lines finish:
+      // up to 20 s, or as long as they run on an objective marked hear (the long conversations). USE-skip ends the wait.
+      const nx0 = this.mission.objectives[this.obj + 1], cuts = !nx0 || (Array.isArray(nx0.scene) && nx0.scene.length > 0);
+      if (!st.heldDone && cuts && !this.replay && (this.talkEnd || 0) - this.clock > 0.3) {
+        st.heldDone = true; st.holdUntil = this.clock + Math.min(this.talkEnd - this.clock, o.hear ? 150 : 20);
+        this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint }); this.event('hold', { t: st.holdUntil - this.clock }); this.push(true); return;
+      }
       if (o.give) { const q = [...this.players.values()].find((p) => p.squad && p.alive && p.char === o.give[0]); this.give2(q, o.give[1]); }
-      this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint });
+      if (!st.heldDone) this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint });
       // The lines that answer a finished objective. When the next objective opens with a scene, or the level's closing
       // scene follows, that scene starts in the same tick and the clients clear the talk queue for it, so these lines were
       // never seen or heard. They now open that scene, in order, with the same voices.

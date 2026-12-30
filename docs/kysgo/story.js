@@ -472,7 +472,7 @@ export const CHAPTERS = [
           { zone: 'Parade Ground', label: 'Wiener', say: [['wiener', 'Forty-one push-ups. One for each of Squad Six. I never got to say goodbye to any of them.'], ['wiener', 'If you get the chance to say goodbye, Ricky, you take it. You hear me? You take it.'], ['ricky', 'Why are you telling me?'], ['wiener', 'Because tomorrow is going to hurt. And that\'s the plan.']] },
           { zone: 'Mess Hall', label: 'Cancer', say: [['cancer', 'Couldn\'t sleep either?'], ['ricky', 'Nah.'], ['cancer', 'Ricky. There\'s something I should— there\'s something you should know about me.'], ['ricky', 'You don\'t gotta tell me anything tonight.'], ['cancer', '...okay. Tomorrow, then.'], ['ricky', 'Tomorrow.'], ['cancer', 'Go to sleep, little— go to sleep, Ricky.']] },
         ] },
-        { kind: 'reach', zone: 'Bunks', hint: 'Get some sleep', say: [['igor', 'Goodnight, comrades.'], ['wiener', 'Goodnight, squad.'], ['ricky', 'Goodnight, y\'all.'], ['cancer', '...goodnight, kid.']] },
+        { kind: 'reach', hear: true, zone: 'Bunks', hint: 'Get some sleep', say: [['igor', 'Goodnight, comrades.'], ['wiener', 'Goodnight, squad.'], ['ricky', 'Goodnight, y\'all.'], ['cancer', '...goodnight, kid.']] },
       ],
       cut: { in: [['wiener', 'Fire\'s going. Rations are terrible. Nobody\'s sleeping. Perfect night.']],
         out: [['cancer', '(alone, recording) ...is this thing on? Okay. Tape four. Sorry about the movie, kid. I needed the space.']] } },
@@ -496,7 +496,7 @@ export const CHAPTERS = [
         out: [['cancer', '(radio) Tank\'s armed. Pot\'s contained. Arena\'s safe.'], ['cancer', 'Hey, kid. When you get out of there... get yourself an expresso. On me.'], ['ricky', '(crying) Espresso, Dad.'], ['cancer', '...somebody write that down.'], ['cancer', '(two taps on the mic)'], ['ricky', '(two taps on his chest) Still ticking.'], ['squad', '(static)']] } },
     { id: 'm27', name: 'Tape Four', map: 'barracks_night', tier: 6, calm: true, absent: ['cancer'], intro: 'Fort Brisket, renamed. A week later.',
       objectives: [
-        { kind: 'explore', hint: 'Walk the barracks', points: [
+        { kind: 'explore', hear: true, hint: 'Walk the barracks', points: [
           { zone: 'Infirmary', label: 'His bunk', say: [['wiener', 'Gown\'s still on the hook. Nobody\'s moving it. That\'s an order.']] },
           { zone: 'Mess Hall', label: 'The coffee machine', say: [['igor', 'Somebody put sign on the machine. "ESPRESSO. There is no X." Is his handwriting.'], ['ricky', 'He did that the first week. I never said anything.']] },
           { zone: 'Watchtower', label: 'The watchtower', say: [['igor', 'He said to me, the last night: nobody carries a thing forever, comrade. Not even you.'], ['igor', 'One bullet. For something important. Now I know what.']] },
@@ -573,7 +573,7 @@ export const CHAPTERS = [
         { kind: 'clear', zone: 'Fountain', count: 20, hint: 'Clear Brisket\'s last guards', say: [['wiener', 'Last stand. Make it short.'], ['igor', 'Short like my patience.']] },
         { kind: 'reach', zone: 'Fountain', hint: 'Corner Brisket',
           scene: [['command', 'Corporal. You know your father lied to you for thirty years.', { cam: 'wide', music: '' }], ['ricky', 'He left me four tapes and a fifth one. You know what you left anybody?'], ['command', '...'], ['ricky', 'A bad recipe and a bad tip.'], ['ricky', 'Colonel Brisket. You\'re under arrest. Forty-one counts.'], ['wiener', 'Forty-two.'], ['ricky', 'Forty-two.'], ['igor', '(lowers his rifle. Does not fire. Puts the bullet back in his pocket.)']] },
-        { kind: 'explore', hint: 'Walk the park with your squad', points: [
+        { kind: 'explore', hear: true, hint: 'Walk the park with your squad', points: [
           { zone: 'Restrooms', label: 'Pudding', say: [['recruit', 'Corporal? Was he really your dad? Captain Cancer?'], ['ricky', 'Yeah. Took us thirty years to figure out how to talk. Then we only had a week.'], ['recruit', 'Was it enough?'], ['ricky', 'No. It was the best week of my life, though.']] },
           { zone: 'Park Stairs', label: 'Igor', say: [['igor', 'You did not need my bullet today.'], ['ricky', 'Nah. Keep it. Maybe someday you\'ll need it for something good.'], ['igor', 'He said the same thing. Your father. Exactly the same.']] },
           { zone: 'CT Spawn', label: 'Wiener', say: [['wiener', 'Forty-two push-ups tonight. One for him.'], ['ricky', 'Can I do them with you?'], ['wiener', 'You can do forty-two of your own, Corporal.'], ['ricky', '...I\'ll do four.'], ['wiener', 'Thirty.'], ['ricky', 'Ten.'], ['wiener', 'Deal.']] },

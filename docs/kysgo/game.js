@@ -1766,7 +1766,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (em.anim === 'fart' && p) { setTimeout(() => { puff(p.x, p.y + 0.9, p.z, '#9ac84a'); puff(p.x + 0.3, p.y + 0.8, p.z + 0.2, '#8ab83a'); audio.at('smoke', p.x, p.y, p.z, cam, 30); }, 600); }
       }
       if (type === 'matchEnd') finish(data);
-      if (['cut', 'cutSkip', 'skipVotes', 'talk', 'story', 'obj', 'bark', 'focus'].includes(type)) storyUI().onEvent(type, data);
+      if (['cut', 'cutSkip', 'skipVotes', 'talk', 'story', 'obj', 'bark', 'focus', 'hold'].includes(type)) storyUI().onEvent(type, data);
       if (type === 'storyEnd') levelEnd(data);
       if (type === 'checkpoint' && isHost) saveCamp(data.mission, data.obj);
       if (['heal', 'unlock'].includes(type)) storyUI().onEvent(type, data);
