@@ -12,13 +12,18 @@ export default async function () {
   console.log('environments: surface sets and their files');
   check('the eight original maps are the ones this file covers', ORIGINALS.length === 8, ORIGINALS.join(','));
   const miss = []; for (const s of SETS) for (const px of [1024, 512, 256]) for (const n of [false, true]) if (!has(txFile(s, px, n))) miss.push(txFile(s, px, n));
-  check('every painted set ships colour and normal at 1024, 512 and 256', miss.length === 0, miss.join(' '));
+  check('every scanned or painted set ships colour and normal at 1024, 512 and 256', miss.length === 0, miss.join(' '));
+  { const { readFileSync } = await import('node:fs'); const cr = readFileSync(new URL('models/CREDITS.txt', K), 'utf8').split('\n'), bad = Wm.SCANS.filter((n) => !cr.some((l) => l.startsWith(n + ':') && /CC0/.test(l) && /https:\/\/polyhaven\.com\/a\//.test(l)));
+    check('every scanned set is credited: name, author, CC0, its page', bad.length === 0 && Wm.SCANS.length === 15, bad.join(' '));
+    const MAIN = ['concrete', 'plaster', 'brick', 'asphalt', 'metal', 'wood', 'dirt', 'snow', 'grass', 'rock'], painted = [];   // the surfaces a map is mostly made of
+    for (const id of ORIGINALS) { const B = MAPS[id].build(), used = new Set(B.mat); for (const k of MAIN) if (used.has(Wm.MAT_LIST.indexOf(k))) { let n = 0; for (let i = 0; i < B.mat.length; i++) if (B.mat[i] === Wm.MAT_LIST.indexOf(k)) n++; if (n > 250 && !(B.photos[k] && Wm.SCANS.includes(B.photos[k][0]))) painted.push(id + ':' + k); } }
+    check('the original maps\' main surfaces are scanned sets', painted.length === 0, painted.join(' ')); }
   const old = []; for (const k of Wm.MAT_LIST.concat(['dustwall', 'dustsand'])) for (const n of [false, true]) if (!has(txFile(k, 256, n))) old.push(k);
   check('every older set has its 256 px stand-in (what a map shows first)', old.length === 0, old.join(' '));
   for (const id of ORIGINALS) for (const [k, v] of Object.entries(MAPS[id].build().photos || {})) if (!SETS.has(v[0]) || !(v[1] > 0)) { check(`${id}: ${k} names a known set and a tile size`, false, String(v)); }
 
   console.log('environments: every original map at every tier');
-  const BUDGET = { potato: 12, low: 12, medium: 40, high: 40, ultra: 72 }, DL = { potato: 0.7, low: 0.7, medium: 2.5, high: 2.5, ultra: 4.5 };   // MB: GPU (estimated, RGBA8 + mipmaps), download per map (measured file sizes)
+  const BUDGET = { potato: 12, low: 12, medium: 40, high: 40, ultra: 72 }, DL = { potato: 0.9, low: 0.9, medium: 3.2, high: 3.0, ultra: 5.5 };   // MB: GPU (estimated, RGBA8 + mipmaps), download per map (measured file sizes)
   const worst = {}; let missing = [], over = [], big = [], n = 0;
   for (const tier of G.TIERS) for (const id of ORIGINALS) {
     const W = build(id, tier), files = [...W.txUsed].map(fileOf); n++;
@@ -34,7 +39,7 @@ export default async function () {
   check('world textures stay inside the GPU budget on every tier (estimate)', over.length === 0, over.join(' ') || G.TIERS.map((t) => `${t} ${worst[t].gpu.toFixed(1)}/${BUDGET[t]} MB`).join(', '));
   check('and inside the download budget per map (measured file sizes)', big.length === 0, big.join(' ') || G.TIERS.map((t) => `${t} ${worst[t].dl.toFixed(2)}/${DL[t]} MB`).join(', '));
   { const W = build('hospital', 'ultra', { phone: true }), f = [...W.txUsed].map(fileOf).filter((x) => /_1024n?\./.test(x)); check('a phone never downloads a 1024 px set, even on Ultra', f.length === 0, f.join(' ')); check('and stays under 24 MB', W.txPlan._gpuMB <= 24, W.txPlan._gpuMB.toFixed(1)); W.dispose(); }
-  { const W = build('hospital', 'high'), p = W.txPlan; check('hospital on High: walls, floor and ceiling get the full colour size; a scrap of grass gets 256', p.plaster2[0] === 1024 && p.ceiling[0] === 1024 && p.vinyl[0] === 1024 && p.grass[0] === 256 && p.grass[1] === 0, JSON.stringify({ plaster2: p.plaster2, vinyl: p.vinyl, ceiling: p.ceiling, grass: p.grass })); W.dispose(); }
+  { const W = build('hospital', 'high'), p = W.txPlan; check('hospital on High: walls, floor and ceiling get the full colour size; a scrap of grass gets 256', p.sc_plaster[0] === 1024 && p.ceiling[0] === 1024 && p.sc_terrazzo[0] === 1024 && p.grass[0] === 256 && p.grass[1] === 0, JSON.stringify({ plaster: p.sc_plaster, floor: p.sc_terrazzo, ceiling: p.ceiling, grass: p.grass })); W.dispose(); }
   { const W = build('dust', 'high'), p = W.txPlan; check('a copied map keeps its own scanned walls and ground at full size', p.dustwall[0] === 1024 && p.dustsand[0] === 1024 && !Object.keys(p).some((k) => SETS.has(k)), JSON.stringify([p.dustwall, p.dustsand])); W.dispose(); }
 
   console.log('environments: the size plan and the weathering layer');
@@ -101,19 +106,19 @@ export async function streaming() {
   const tick = () => new Promise((r) => setTimeout(r, 0)), W = build('hospital', 'high'), plan = W.txPlan;
   const first = reqs.map((r) => r.file), want = Object.entries(plan).filter(([k]) => k[0] !== '_');
   check('a new map asks first for 256 px pictures only', first.length > 20 && first.every((f) => px(f) === 256), first.filter((f) => px(f) !== 256).join(' '));
-  check('small enough to arrive at once', first.reduce((a, f) => a + bytes(f), 0) < 450 * 1024, (first.reduce((a, f) => a + bytes(f), 0) / 1024).toFixed(0) + ' kB');
+  check('small enough to arrive at once', first.reduce((a, f) => a + bytes(f), 0) < 500 * 1024, (first.reduce((a, f) => a + bytes(f), 0) / 1024).toFixed(0) + ' kB');
   reqs.splice(0).forEach((r) => r.ok()); await tick();
   const mapOf = (set) => { for (const m of W.chunks) { const t = m.material.uniforms && m.material.uniforms.map.value; if (t && t.file && t.file.includes('/' + set + '_')) return t; } return null; };
-  check('and the map is textured with them', mapOf('plaster2') && px(mapOf('plaster2').file) === 256 && mapOf('vinyl') && px(mapOf('vinyl').file) === 256);
+  check('and the map is textured with them', mapOf('sc_plaster') && px(mapOf('sc_plaster').file) === 256 && mapOf('sc_terrazzo') && px(mapOf('sc_terrazzo').file) === 256);
   check('nothing bigger is asked for until the map is up', reqs.length === 0);
   W.streamFull(); await tick();
   const big = Object.entries(plan).filter(([k, v]) => k[0] !== '_').sort((a, b) => 0);
   check('then the planned sizes, two at a time', reqs.length === 2, reqs.map((r) => r.file).join(' '));
-  check('the biggest surface first (the hospital\'s walls)', /plaster2_1024\.webp/.test(reqs[0].file) && /plaster2_/.test(reqs[1].file), reqs.map((r) => r.file).join(' '));
+  check('the biggest surface first (the hospital\'s walls)', /sc_plaster_1024\.webp/.test(reqs[0].file) && /sc_plaster_/.test(reqs[1].file), reqs.map((r) => r.file).join(' '));
   let maxOpen = 0, n = 0; const order = [];
   while (reqs.length && n++ < 200) { maxOpen = Math.max(maxOpen, reqs.length); const r = reqs.shift(); order.push(r.file); r.ok(); await tick(); }
   check('never more than two downloads at once, until every planned size is in', maxOpen <= 2 && want.every(([k, v]) => v[0] === 256 || order.includes(Wm.txFile(k, v[0]))), `${order.length} files`);
-  check('the walls now show the planned size', px(mapOf('plaster2').file) === plan.plaster2[0] && px(mapOf('vinyl').file) === plan.vinyl[0], [mapOf('plaster2').file, mapOf('vinyl').file].join(' '));
+  check('the walls now show the planned size', px(mapOf('sc_plaster').file) === plan.sc_plaster[0] && px(mapOf('sc_terrazzo').file) === plan.sc_terrazzo[0], [mapOf('sc_plaster').file, mapOf('sc_terrazzo').file].join(' '));
   const cached = Wm.txCached().map(fileOf), used = [...W.txUsed].map(fileOf), should = want.flatMap(([k, v]) => [Wm.txFile(k, v[0]), ...(v[1] ? [Wm.txFile(k, v[1], true)] : [])]);
   check('each stand-in left the cache as its full-size map landed; what stays is exactly the plan', should.every((f) => cached.includes(f)) && cached.filter((f) => !/detail/.test(f)).every((f) => should.includes(f)) && used.filter((f) => !/detail/.test(f)).sort().join() === [...should].sort().join(), cached.filter((f) => !should.includes(f)).join(' '));
   // the same map again (a new round, a rebuild after a settings change): everything is already there

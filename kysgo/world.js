@@ -32,9 +32,12 @@ const WX_DEF = [0.6, 0.5, 0.3, 1], WX = { plaster: [1, 1, 0.8, 1], yellow: [1, 1
   brick: [0.7, 0.8, 0.2, 1], rock: [0.6, 0.6, 0.4, 1], roof: [0.6, 0.5, 0, 1], asphalt: [0.8, 0, 0.9, 1], tile: [0.5, 0.2, 0.3, 1], metal: [0.5, 1, 0, 1], cred: [0.4, 0.9, 0, 1], cblue: [0.4, 0.9, 0, 1], cgreen: [0.4, 0.9, 0, 1],
   corange: [0.4, 0.9, 0, 1], bus: [0.4, 0.8, 0, 1], potty: [0.4, 0.8, 0, 1], wood: [0.6, 0.4, 0, 1], darkwood: [0.5, 0.3, 0, 1], crate: [0.5, 0.3, 0, 1], fence: [0.6, 0.6, 0, 1], dirt: [0.3, 0, 0, 0.9], sand: [0.3, 0, 0, 0.8],
   grass: [0.3, 0, 0, 0.6], snow: [0, 0, 0, 0], carpet: [0.3, 0, 0, 0], velvet: [0.2, 0, 0, 0], water: [0, 0, 0, 0] };
-// the game's own painted sets (tools/env/paint.py), in textures/ as WebP at 1024, 512 and 256 px: colour, and normal +
-// roughness with cavity AO in alpha. A map names them in B.photos; every older set is tx_<name>_<size>[n].jpg
-export const SETS = new Set(['plaster2', 'concrete2', 'metal2', 'snow2', 'vinyl', 'marble', 'ceiling']);
+// the sets in textures/ as WebP at 1024, 512 and 256 px: colour, and normal + roughness with cavity AO in alpha. sc_*:
+// scanned surfaces (CC0, Poly Haven: models/CREDITS.txt; tools/env/scans.sh), whose colour file also carries the surface's
+// height in alpha; 'ceiling': the game's own painted set (tools/env/paint.py). A map names them in B.photos; every
+// older set is tx_<name>_<size>[n].jpg
+export const SCANS = ['sc_concrete', 'sc_plaster', 'sc_brick', 'sc_asphalt', 'sc_metal', 'sc_planks', 'sc_parquet', 'sc_darkwood', 'sc_dirt', 'sc_snow', 'sc_grass', 'sc_rock', 'sc_roof', 'sc_stone', 'sc_terrazzo'];
+export const SETS = new Set([...SCANS, 'ceiling']);
 export const txFile = (set, size, n = false) => (SETS.has(set) ? `textures/${set}_${size}${n ? 'n' : ''}.webp` : `tx_${set}_${size}${n ? 'n' : ''}.jpg`);
 const TX_BYTES = (px) => px * px * 4 * 4 / 3;   // RGBA8 with mipmaps (browsers keep JPEG / WebP uncompressed on the GPU)
 // Which size every photo set of a map loads: sets = { name: { area m2, hero } }. Big surfaces take the tier's full size,
