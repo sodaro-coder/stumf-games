@@ -18,7 +18,7 @@ export default async function () {
     for (let i = 0; i < 30; i++) fx.tick(1 / 60, new THREE.Vector3(X, Y + 1.6, Z + 5));
   };
   const seen = (fx) => { const out = []; fx.root.traverse((o) => { if (o === fx.root || !o.visible) return; let p = o.parent, ok = true; while (p && p !== fx.root) { if (!p.visible) ok = false; p = p.parent; } if (ok && (o.isMesh || o.isSprite || o.isPoints || o.isLine)) out.push(o); }); return out; };
-  const red = (o) => { const c = o.material && o.material.color; return !!c && c.r > 0.02 && c.g < c.r * 0.45 && c.b < c.r * 0.45; };
+  const red = (o) => { const c = o.material && o.material.color; return !!c && c.r > 0.004 && c.g < c.r * 0.45 && c.b < c.r * 0.45; };   // (red-dominant at any brightness: blood mist now takes the light of where it is, so in shade it is a dark red)
 
   const full = make(); full.setGore(2); const base2 = seen(full).length; everything(full);
   const fullSeen = seen(full);

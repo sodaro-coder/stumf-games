@@ -10,7 +10,7 @@
 // moving sleeps and costs nothing. A severed limb's points leave the simulation.
 import * as THREE from '../sdk/three.module.min.js';
 
-const STEP = 1 / 60, ITER = 10, G = 9.81;
+const STEP = 1 / 60, ITER = 10, G = 9.81, VMAX2 = (12 * STEP) ** 2, SOFT_ACC = 40, SOFT_T = 0.35, SOFT = SOFT_ACC * STEP * STEP / (0.3 * ITER);
 // [name, bone, radius m, mass share]; 'HeadC' is the middle of the skull (from the Head bone and the top of the head)
 const PTS = [['Hips', 'Hips', 0.12, 3], ['Chest', 'Spine2', 0.14, 3], ['Neck', 'Neck', 0.07, 1], ['HeadC', 'Head', 0.11, 1.2],
   ['LArm', 'LeftArm', 0.07, 1], ['LFore', 'LeftForeArm', 0.05, 0.8], ['LHand', 'LeftHand', 0.045, 0.5],
@@ -23,7 +23,13 @@ const LINKS = [['Neck', 'HeadC'], ['LArm', 'LFore'], ['LFore', 'LHand'], ['RArm'
   ['LUp', 'LLeg'], ['LLeg', 'LFoot'], ['LFoot', 'LToe'], ['RUp', 'RLeg'], ['RLeg', 'RFoot'], ['RFoot', 'RToe']];
 // not closer than this share of their starting distance: elbows and knees do not fold flat, the head does not sink into the chest, feet don't fold into the shin
 const MINS = [['LArm', 'LHand', 0.42], ['RArm', 'RHand', 0.42], ['LUp', 'LFoot', 0.38], ['RUp', 'RFoot', 0.38], ['HeadC', 'Chest', 0.85], ['HeadC', 'LArm', 0.8], ['HeadC', 'RArm', 0.8],
-  ['LLeg', 'LToe', 0.85], ['RLeg', 'RToe', 0.85], ['LHand', 'Chest', 0.3], ['RHand', 'Chest', 0.3], ['LFoot', 'RFoot', 0.0], ['LLeg', 'RLeg', 0.0]];
+  ['LLeg', 'LToe', 0.85], ['RLeg', 'RToe', 0.85], ['LHand', 'Chest', 0.3], ['RHand', 'Chest', 0.3], ['LFoot', 'RFoot', 0.0], ['LLeg', 'RLeg', 0.0],
+  // a limp body does not stay folded tight: the weight of a leg and the give in a joint open a knee bent double and a
+  // trunk doubled over the thighs. These four are SOFT (the 4th number: the share of the gap closed per pass, about
+  // SOFT_ACC m/s2 at a 30 cm fold) and only start SOFT_T seconds in: he crumples as he did, then eases out to lie as a
+  // body lies instead of staying in a ball. (The old knee rule did this by accident, shoving the knee forward ten
+  // times a step: see knees().)
+  ['LUp', 'LFoot', 0.82, SOFT], ['RUp', 'RFoot', 0.82, SOFT], ['Chest', 'LLeg', 0.8, SOFT], ['Chest', 'RLeg', 0.8, SOFT]];
 // bones turned to follow their points: [bone, from point, to point] (direction only, twist kept); the hips and the chest
 // take a whole frame (up and across) from their points
 const AIM = [['LeftArm', 'LArm', 'LFore'], ['LeftForeArm', 'LFore', 'LHand'], ['RightArm', 'RArm', 'RFore'], ['RightForeArm', 'RFore', 'RHand'],
@@ -48,8 +54,15 @@ export function startRagdoll(r, W, { dir = null, imp = 0, at = 'Chest', vel = nu
     if (pn === 'HeadC') { const top = B.HeadTop_End ? B.HeadTop_End.getWorldPosition(new THREE.Vector3()) : p.clone().add(new THREE.Vector3(0, 0.2, 0)); p.lerp(top, 0.45); }
     if ((pn === 'LToe' || pn === 'RToe') && !B[bn]) { p.y -= 0.05; p.z -= 0.12; }
     const v = vel ? new THREE.Vector3(vel.x || 0, Math.max(0, vel.y || 0), vel.z || 0) : new THREE.Vector3();
+    // a point that starts in the ground (a foot on a ramp: the stance was made for level floor) starts ON it: left
+    // there, the first step lifted it out and the lift read as speed (measured: +160 J in the first three steps on a ramp)
+    if (W && W.topAt) { const fl = W.topAt(p.x, p.z) + rad; if (p.y < fl && fl - p.y < 0.4) p.y = fl; }
     P[pn] = { p, o: p.clone().addScaledVector(v, -STEP), rad, w: 1 / m, off: gone.has(pn) };
   }
+  // a hand or a foot that starts INSIDE a wall or a crate (he died hugging it: limbs reach past the body's own collision
+  // radius) is drawn back towards the hips until it is out. Left inside, the first step put it on TOP of the wall and
+  // dragged the body up after it (measured: 583 -> 3149 J, a toe at 33 m/s).
+  if (W && W.topAt) for (const q of Object.values(P)) { const h = P.Hips.p; for (let k = 1; k <= 20 && W.topAt(q.p.x, q.p.z) > q.p.y - q.rad + 0.33; k++) { q.p.x += (h.x - q.p.x) * 0.1; q.p.z += (h.z - q.p.z) * 0.1; } q.o.x = q.p.x - (vel ? (vel.x || 0) * STEP : 0); q.o.z = q.p.z - (vel ? (vel.z || 0) * STEP : 0); }
   // the round's push: momentum over the few kg around the hit (shared with the neighbours), a person's whole mass is never moved by a bullet
   if (dir && imp > 0 && P[at]) {
     const near = { Chest: ['Chest', 'Neck', 'LArm', 'RArm'], HeadC: ['HeadC', 'Neck'], Hips: ['Hips', 'LUp', 'RUp'], LArm: ['LArm', 'LFore'], RArm: ['RArm', 'RFore'], LUp: ['LUp', 'LLeg'], RUp: ['RUp', 'RLeg'] }[at] || [at];
@@ -64,13 +77,15 @@ export function startRagdoll(r, W, { dir = null, imp = 0, at = 'Chest', vel = nu
     const ch = P.Chest.p;
     const bk = new THREE.Vector3().subVectors(P.RArm.p, P.LArm.p).cross(new THREE.Vector3(0, 1, 0)).normalize();   // (shoulders right-to-left x up = the back)
     const cands = []; if (dir && Math.hypot(dir.x, dir.z) > 0.2) cands.push(new THREE.Vector3(dir.x, 0, dir.z).normalize()); if (!dir || dir.x * bk.x + dir.z * bk.z > -0.3) cands.push(bk);   // (not when the shot came from behind: he goes forward, away from it)
-    for (const d of cands) { for (let k = 0.25; k <= 1.45 && !lean; k += 0.05) if (W.topAt(ch.x + d.x * k, ch.z + d.z * k) > ch.y - 0.25) lean = { x: d.x, z: d.z, d: k, cx: ch.x, cz: ch.z }; if (lean) break; }
+    // (taller than his shoulders: a waist-high crate is not a wall to slump against. He was carried back into it while
+    // his chest went over the top: measured 21 m/s and bones stretched to more than twice their length)
+    for (const d of cands) { for (let k = 0.25; k <= 1.45 && !lean; k += 0.05) if (W.topAt(ch.x + d.x * k, ch.z + d.z * k) > ch.y + 0.2) lean = { x: d.x, z: d.z, d: k, cx: ch.x, cz: ch.z }; if (lean) break; }
   }
   const C = [];
   const link = (a, b, stiff = 1) => { if (P[a].off || P[b].off) return; C.push({ a: P[a], b: P[b], L: P[a].p.distanceTo(P[b].p), s: stiff, min: 0 }); };
   for (let i = 0; i < TORSO.length; i++) for (let j = i + 1; j < TORSO.length; j++) link(TORSO[i], TORSO[j], 1);
   for (const [a, b] of LINKS) link(a, b, 1);
-  for (const [a, b, k] of MINS) { if (P[a].off || P[b].off) continue; const L = P[a].p.distanceTo(P[b].p); C.push({ a: P[a], b: P[b], L: k > 0 ? L * k : P[a].rad + P[b].rad, s: 1, min: 1 }); }
+  for (const [a, b, k, soft] of MINS) { if (P[a].off || P[b].off) continue; const L = P[a].p.distanceTo(P[b].p); C.push({ a: P[a], b: P[b], L: k > 0 ? L * k : P[a].rad + P[b].rad, s: soft || 1, min: 1, soft: !!soft }); }
   // each bone's starting world rotation and direction (what the pose was: the bones only swing from there)
   const aims = [];
   for (const [bn, f, t] of AIM) { const b = B[bn]; if (!b || P[f].off || P[t].off) continue; aims.push({ b, f: P[f], t: P[t], q0: b.getWorldQuaternion(new THREE.Quaternion()), d0: P[t].p.clone().sub(P[f].p).normalize() }); }
@@ -83,6 +98,8 @@ export function startRagdoll(r, W, { dir = null, imp = 0, at = 'Chest', vel = nu
   return r.rd;
 }
 
+const rampAt = (W, x, z) => { const B = W.B, i = B && B.rid && W.idx ? W.idx(Math.floor(x), Math.floor(z)) : -1; return i >= 0 && B.rid[i] >= 0 ? B.ramps[B.rid[i]] : null; };
+const onRamp = (W, x, z) => !!rampAt(W, x, z);
 function collide(W, q, fric) {
   const rad = q.rad, p = q.p, o = q.o;
   if (W && W.topAt) {
@@ -92,12 +109,26 @@ function collide(W, q, fric) {
       const cx = Math.floor(p.x + dx), cz = Math.floor(p.z + dz);
       if (cx === Math.floor(p.x) && cz === Math.floor(p.z)) continue;
       if (W.topAt(cx + 0.5, cz + 0.5) > lim) { if (dx > 0) p.x = cx - rad - 1e-3; else if (dx < 0) p.x = cx + 1 + rad + 1e-3; else if (dz > 0) p.z = cz - rad - 1e-3; else p.z = cz + 1 + rad + 1e-3;
+        // pushed back out of the wall, it stops against it: the push itself is not speed (it read as a bounce off the wall as fast as the point went in)
+        if (dx > 0 ? o.x > p.x : dx < 0 && o.x < p.x) o.x = p.x; if (dz > 0 ? o.z > p.z : dz < 0 && o.z < p.z) o.z = p.z;
         if (fric) { o.y = p.y + (o.y - p.y) * 0.35; if (dx) o.z = p.z + (o.z - p.z) * 0.6; else o.x = p.x + (o.x - p.x) * 0.6; } }   // against the wall: its friction slows the slide down it (and along it)
     }
     let fl = W.topAt(p.x, p.z);
     if (fl > Math.max(p.y, o.y) - rad + 0.33) { p.x = o.x; p.z = o.z; fl = W.topAt(p.x, p.z); }   // ran into a wall's cell itself: back out
+    // came in sideways under the edge of something higher (a kerb, a crate's lid, a parapet it does not clear by a
+    // hand): the edge stops it. It used to be hoisted on top in one step, and the rest of the body yanked after it:
+    // measured 570 J out of nowhere for a body falling against a 1 m parapet. A ramp is a slope, not an edge.
+    else if (p.y < fl + rad - 0.06) { const fo = W.topAt(o.x, o.z); if (fo < fl - 0.06 && !onRamp(W, p.x, p.z)) { p.x = o.x; p.z = o.z; fl = fo; } }
     if (p.y < fl + rad) {   // on the floor: lifted out, and friction drags it (cloth on sand or stone)
-      p.y = fl + rad; if (fric) { o.x = p.x + (o.x - p.x) * 0.55; o.z = p.z + (o.z - p.z) * 0.55; if (o.y < p.y) o.y = p.y - (p.y - o.y) * 0.2; }
+      // put on the surface, and the lift is not speed (a point raised 30 cm in one step read as 18 m/s upward: a body
+      // falling against a ledge was flung, measured 22 m/s and 570 J from nowhere). What speed it had INTO the ground the
+      // ground takes: on a ramp that is into the slope, so going up one costs speed instead of being free height.
+      const d = fl + rad - p.y; if (d > 0.45) return;   // (deep inside something: not a floor to stand it on; its links pull it out)
+      p.y += d; o.y += d;
+      { let nx = 0, ny = 1, nz = 0; const R = rampAt(W, p.x, p.z); if (R) { const s = (R.h1 - R.h0) / R.n, il = 1 / Math.hypot(s, 1); ny = il; if (R.dir === 'x') nx = -s * il; else if (R.dir === '-x') nx = s * il; else if (R.dir === 'z') nz = -s * il; else nz = s * il; }
+        const vn = (p.x - o.x) * nx + (p.y - o.y) * ny + (p.z - o.z) * nz; if (vn < 0) { o.x += nx * vn; o.y += ny * vn; o.z += nz * vn; } }
+      if (fric) { o.x = p.x + (o.x - p.x) * 0.55; o.z = p.z + (o.z - p.z) * 0.55; if (o.y < p.y) o.y = p.y - (p.y - o.y) * 0.2;
+        if (Math.abs(o.x - p.x) + Math.abs(o.z - p.z) < 0.004) { o.x = p.x; o.z = p.z; } }   // under about 20 cm/s it grips and stays (a body on a ramp crept down it at walking-snail pace until the 8 s cut-off)
     }
   }
 }
@@ -120,12 +151,16 @@ export function stepRagdoll(r, dt) {
     for (let it = 0; it < ITER; it++) {
       for (const c of rd.C) {
         const a = c.a, b = c.b; _a.copy(b.p).sub(a.p); const d = _a.length() || 1e-6;
-        if (c.min && d >= c.L) continue;
+        if (c.min && (d >= c.L || (c.soft && rd.t < SOFT_T))) continue;
         const k = (d - c.L) / d / (a.w + b.w) * c.s; a.p.addScaledVector(_a, k * a.w); b.p.addScaledVector(_a, -k * b.w);
       }
       knees(P);
       for (const q of pts) if (!q.off) collide(rd.W, q, it === ITER - 1);
     }
+    // nothing leaves a step faster than 12 m/s (a fall from over 7 m): when a limb caught behind an edge comes free, or
+    // walls and bones disagree for a few steps, the catch-up is a move, not a throw. (Measured without it: a body blown
+    // over a crate, knees catching its edge, 583 -> 3139 J and feet at 32 m/s.)
+    for (const q of pts) { if (q.off) continue; const d2 = q.p.distanceToSquared(q.o); if (d2 > VMAX2) { const k = Math.sqrt(VMAX2 / d2); q.o.set(q.p.x - (q.p.x - q.o.x) * k, q.p.y - (q.p.y - q.o.y) * k, q.p.z - (q.p.z - q.o.z) * k); } }
     for (const q of pts) if (!q.off) moved = Math.max(moved, q.p.distanceToSquared(q.o));
   }
   // asleep once nothing has moved more than ~1.5 mm a step for half a second (or after 8 s whatever happens)
@@ -143,7 +178,11 @@ function knees(P) {
     _a.copy(F.p).sub(H.p); const L2 = _a.lengthSq(); if (L2 < 1e-6) continue;
     const t = _b.copy(K.p).sub(H.p).dot(_a) / L2; _b.copy(H.p).addScaledVector(_a, t);
     const side = (K.p.x - _b.x) * fw.x + (K.p.y - _b.y) * fw.y + (K.p.z - _b.z) * fw.z;
-    if (side < 0) K.p.addScaledVector(fw, -side * 1.05);
+    // put back on the line by moving all three: the knee forward, the hip and the foot back, each by its share of the
+    // weight, so the leg as a whole is not pushed anywhere. (The knee alone used to be moved, 5% too far, ten times a
+    // step: that is a shove from nowhere, and a shotgun to the thigh whipped the foot to 15 m/s and doubled the body's
+    // energy, 265 -> 505 J.)
+    if (side < 0) { const tt = Math.min(1, Math.max(0, t)), s = -side / (K.w + (1 - tt) * (1 - tt) * H.w + tt * tt * F.w); K.p.addScaledVector(fw, s * K.w); H.p.addScaledVector(fw, -s * H.w * (1 - tt)); F.p.addScaledVector(fw, -s * F.w * tt); }
   }
 }
 const _F = new THREE.Matrix4();

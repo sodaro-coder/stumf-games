@@ -29,6 +29,7 @@ import { Menu, Hud, injectCss, esc, weaponIcon } from './ui.js';
 import { releaseThumbs } from './thumbs.js';
 import { line, sfxFor, hasLine } from './voices.js';
 import { createCombatFx } from './fx2.js';
+import { Destruct, createDestructFx } from './destruct.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
@@ -179,6 +180,15 @@ function makeAudio(getVol) {
   };
   const SND = {
     // story sounds
+    // a round landing, by what it landed on (fx2.js SURFACE.snd): stone cracks, metal rings, wood knocks, soil thumps, cloth and water barely speak
+    impact: (v, p, k) => { const r = 0.9 + Math.random() * 0.2;
+      if (k === 'metal') { tone('triangle', 2100 * r, 1500 * r, 0.09, v * 0.2, p); burst(0.03, 4200, v * 0.4, p, 4, 'bandpass'); }
+      else if (k === 'wood') { burst(0.05, 900 * r, v * 0.55, p, 2.2, 'bandpass'); tone('sine', 260 * r, 140, 0.06, v * 0.3, p); }
+      else if (k === 'glass' || k === 'tile') { burst(0.05, 5600 * r, v * 0.4, p, 3, 'highpass'); tone('triangle', 3200 * r, 2600, 0.05, v * 0.1, p, 0.01); }
+      else if (k === 'dirt') { burst(0.07, 420 * r, v * 0.55, p, 1); }
+      else if (k === 'soft') { burst(0.05, 700 * r, v * 0.3, p, 1); }
+      else if (k === 'water') { burst(0.12, 1800 * r, v * 0.4, p, 1.2, 'bandpass'); tone('sine', 520 * r, 240, 0.1, v * 0.15, p); }
+      else { burst(0.045, 2400 * r, v * 0.5, p, 1.6, 'bandpass'); burst(0.08, 700, v * 0.25, p, 1, 'lowpass', 0.01); } },
     glass: (v, p) => { burst(0.25, 5200, v * 0.5, p, 2, 'highpass'); for (let k = 0; k < 5; k++) tone('triangle', 2400 + k * 700, 1800 + k * 600, 0.12, v * 0.08, p, k * 0.03); },
     punch: (v, p) => { burst(0.12, 300, v * 0.9, p, 0.8); tone('sine', 110, 50, 0.16, v * 0.6, p); },
     heartbeat: (v) => { tone('sine', 70, 40, 0.18, v * 0.7, 0); tone('sine', 66, 38, 0.16, v * 0.5, 0, 0.26); },
@@ -366,7 +376,7 @@ export default function start({ cfg, E, N, smoke }) {
   const cmapOf = (id) => (MAPS[id] && MAPS[id].custom ? MAPS[id].def : undefined);
   try { registerLocal(); } catch (e) { /* no saved maps */ }
   let menu = null;
-  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); applyTv(s); const fx = window.__cs && window.__cs.cfx; if (fx) fx.setGore(S.gore ?? 2); }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
+  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); applyTv(s); const fx = window.__cs && window.__cs.cfx; if (fx) { fx.setGore(S.gore ?? 2); fx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); } }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
   if (smoke) { let m = 'dust', md = '5v5'; try { const u = new URLSearchParams(location.search), q = u.get('map'), qm = u.get('mode'); if (MAPS[q]) m = q; if (MODES[qm] && !MODES[qm].hidden) md = qm; var wq = u.get('weather'), sm = u.get('story'), so = +u.get('obj') || 0; } catch (e) { /* no page */ }
     // ?smoke&story=<mission>: a story mission straight away (the scripted chapter checks use it)
     if (sm != null && sm !== '') runMatch({ story: { mission: +sm, obj: so, diff: 'normal', host: 'ricky' }, mode: md, map: m, bot: 'normal', host: true, solo: true, smoke: true });
@@ -723,6 +733,11 @@ export default function start({ cfg, E, N, smoke }) {
     const hud = new Hud(S);
 
     let culler = null, lobbyPanel = null, sunLight = null, sky = null, parts = null, cfx = null, sunDir = [0.6, 0.7, 0.4];
+    // destruction (destruct.js): the host's match decides what broke; this machine mirrors the state (and cover's collision)
+    // and plays the debris. brkOf: the state in force here; pendBrk: what a late joiner was sent before its map was up
+    let dfx = null, brkOwn = null, pendBrk = null;
+    const brkOf = () => (match && match.destruct && match.destruct.W === W ? match.destruct : brkOwn && brkOwn.W === W ? brkOwn : (brkOwn = new Destruct(W)));
+    const brkSync = () => { if (!W || !dfx) return; if (pendBrk && pendBrk.m === mapId) { brkOf().restore(pendBrk.s); pendBrk = null; } dfx.setWorld(W, brkOf, W.breakables); };
     let W = null, mode = opt.mode, mapId = opt.map, botLevel = opt.bot || 'normal', match = null, bots = null, ended = false, started = false;
     let weather = WEATHER[opt.weather] ? opt.weather : 'day', precip = null; const sprays = [], envFx = new EnvFx();
     // ranked: bots only on Normal or Hard, real players fill one team first, and that team must be all real to start
@@ -797,7 +812,7 @@ export default function start({ cfg, E, N, smoke }) {
         resetLevel();
         const old = match, mine = people.find((p) => p.id === myId) || {};
         match = new StoryMatch({ W, mode, mapId, botLevel, send: (t, d, to) => { if (session) session.send(t, d, to); }, onLocal: local }, { mission: mi, diff: camp.diff, host: mine.char || myChar(), runId: camp.runId, obj: camp.resumeObj || 0 });
-        camp.resumeObj = 0; match.hostId = myId; match.killFx = old.killFx; bots = new Bots(match);
+        camp.resumeObj = 0; match.hostId = myId; match.killFx = old.killFx; bots = new Bots(match); brkSync();   // (this mission's own glass, props and cover: whole)
         const mp = match.add(myId, hostInfo()); mp.local = true; me.team = mp.team;
         for (const p of people) if (p.id !== myId) match.add(p.id, { ...(camp.info.get(p.id) || { name: 'Player' }), char: p.char || undefined });
         camp.party.clear();
@@ -973,6 +988,8 @@ export default function start({ cfg, E, N, smoke }) {
       if (!parts) parts = new Particles(scene, (x, z, y) => (W ? W.groundAt(x, z, (y ?? 60) - 0.3, 0.05) : 0));   // the floor under the particle itself (it used to be the highest thing within 40 cm: dust from a wall hit jumped onto the wall's top)
       if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !P.lite, ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
+      if (!dfx) dfx = createDestructFx({ scene, cfx, parts, audio, cam }); brkSync();   // glass, props and cover as they stand now
+      cfx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); parts.light = cfx.lightAt; parts.view = cam;   // how much is thrown and how long marks stay (settings); debris takes the light of where it is
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
       hud.radarBase(W);
       if (SC) SC.setWorld(W);
@@ -1269,6 +1286,7 @@ export default function start({ cfg, E, N, smoke }) {
       sand: { colors: ['#d8c49a', '#c8b07a', '#e8d8b0'], n: 5, speed: 1.0, up: 0.9, size: 0.016, life: 0.7 }, dirt: 'sand', grass: 'sand',
       concrete: { colors: ['#9a9a96', '#c8c8c0', '#6a6a66'], n: 6, speed: 1.6, up: 0.7, size: 0.018, life: 0.6 },
       water: { colors: ['#e8f4ff', '#b8d8f0', '#ffffff'], n: 12, speed: 1.4, up: 2.4, size: 0.02, life: 0.7 }, lava: 'sand' };
+    const EXIT_HOLE = { exit: true }, HIT_Y = { head: 1.7, chest: 1.25, stomach: 1.0, legs: 0.55 };   // where on the body each hit group bleeds from (fx2.js blood() shapes the spray by group)
     const RICO = new Set(['metal', 'cred', 'cblue', 'cgreen', 'corange', 'bus', 'potty', 'concrete', 'asphalt', 'rock', 'brick', 'dustwall', 'sandwall', 'trim', 'tile', 'sill']);   // what a grazing round skips off
     const impactFx = (m) => { let e = IMPACT[m] || IMPACT.concrete; if (typeof e === 'string') e = IMPACT[e]; return e; };
     const decalGeo = new THREE.PlaneGeometry(0.12, 0.12), decalMat = new THREE.MeshBasicMaterial({ color: 0x1a1612, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -1454,6 +1472,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (mode === 'story') { camp.info.set(peer, clean); const hp = camp.party.get(peer); if (hp) clean.char = hp.char; }
         match.add(peer, clean);
         send('lobby', { mode, map: mapId, bot: botLevel, started, ranked, weather, cmap: cmapOf(mapId) }, peer);
+        { const s = match.destruct ? match.destruct.snapshot() : []; if (s.length) send('ev', { type: 'brks', data: { m: mapId, s } }, peer); }   // joining late: what is already cracked or broken
         if (mode === 'story' && started) campWelcome(peer);
         if (lobby) lobby.update({ players: [...match.players.values()].filter((q) => !q.bot).length });
         return;
@@ -1591,36 +1610,14 @@ export default function start({ cfg, E, N, smoke }) {
     }
     const dmgFrom = new Map(), dmgTo = new Map();
     function onHitConfirm(m) { { const r = rigs.get(m.id); if (r && r.soldier) soldierEvent(r, 'hit'); } if (me.lastGun && performance.now() - (me.lastShotAt || 0) < 600) addXp(me.lastGun, (m.dmg | 0) * XP_RULES.dmg); audio.play(m.group === 'head' ? 'head' : 'hit', 1.25); if (hud.hitmark) hud.hitmark(m.group === 'head' ? 'head' : ''); stats.dmg += m.dmg | 0; dmgTo.set(m.id, (dmgTo.get(m.id) || 0) + (m.dmg | 0)); }
-    // a shot's path smashes any breakable prop it passes through (same on every machine: everyone gets the same shot ends)
-    function smashAlong(o, e) {
-      if (!W || !W.breakables || !e) return;
-      const dx = e[0] - o[0], dy = e[1] - o[1], dz = e[2] - o[2], L2 = dx * dx + dy * dy + dz * dz || 1;
-      for (const m of W.breakables) {
-        const b = m.userData.breakable; if (b.broken) continue;
-        const cx = m.position.x, cy = m.position.y + b.cy, cz = m.position.z;
-        const u = Math.max(0, Math.min(1, ((cx - o[0]) * dx + (cy - o[1]) * dy + (cz - o[2]) * dz) / L2));
-        const px = o[0] + dx * u - cx, py = o[1] + dy * u - cy, pz = o[2] + dz * u - cz;
-        let hit;
-        if (b.kind === 'glass') { const s = Math.sin(m.rotation.y), c = Math.cos(m.rotation.y), lx = px * c - pz * s, lz = px * s + pz * c; hit = Math.abs(lx) < b.w / 2 && Math.abs(py) < b.r && Math.abs(lz) < 0.3; }
-        else hit = px * px + py * py + pz * pz < b.r * b.r;
-        if (!hit) continue;
-        b.broken = true;
-        const glassy = b.kind === 'glass' || b.kind === 'tv' || b.kind === 'lamp' || b.kind === 'discoball';
-        if (b.kind === 'glass') m.userData.pane.visible = false;
-        else if (b.kind === 'barrel') m.rotation.z = 0.25;   // knocked, leaking
-        else m.visible = false;
-        if (parts) parts.emit(cx, cy, cz, { n: glassy ? 26 : 14, colors: glassy ? ['#dff2ff', '#a8c8d8', '#ffffff'] : ['#6a4a2a', '#3a3a3a', '#d8c8a0'], speed: 3, up: 1.5, size: glassy ? 0.035 : 0.05, life: 1.2 });
-        audio.at(glassy ? 'glass' : 'bounce', cx, cy, cz, cam, 45);
-      }
-    }
     function onFire(m) {
-      smashAlong(m.o, m.e);
+      if (isHost && match && match.shotPath && m.e) match.shotPath(m.o, m.e, m.wid);   // the host: what this shot's path cracks or breaks (one 'brk' event each; destruct.js)
       if (m.id === myId) return;
       const w = W_BY_ID[m.wid] || {}; const snd = typeof m.s === 'string' ? m.s : shotSound(m.wid, null, false);
       audio.at(snd, m.o[0], m.o[1], m.o[2], cam, w.silenced || m.sup ? 25 : w.cat === 'knife' ? 12 : 110);
       if (cfx && w.cat !== 'knife' && w.cat !== 'zeus') { const L = m.e ? Math.hypot(m.e[0] - m.o[0], m.e[1] - m.o[1], m.e[2] - m.o[2]) || 1 : 1, dx = m.e ? (m.e[0] - m.o[0]) / L : 0, dz = m.e ? (m.e[2] - m.o[2]) / L : 0; cfx.muzzle(m.o[0] + dx * 0.8, m.o[1] - 0.1, m.o[2] + dz * 0.8, w.silenced || m.sup ? 0.25 : 0.8); if (m.e) cfx.tracer({ x: m.o[0], y: m.o[1], z: m.o[2] }, { x: m.e[0], y: m.e[1], z: m.e[2] }); }
       if (w.cat && w.cat !== 'knife' && w.cat !== 'zeus' && m.e && Math.hypot(m.o[0] - cam.position.x, m.o[2] - cam.position.z) < 15) { const L = Math.hypot(m.e[0] - m.o[0], m.e[2] - m.o[2]) || 1, ax = (m.e[0] - m.o[0]) / L, az = (m.e[2] - m.o[2]) / L; ejectTP(rigs.get(m.id), w, calOf(m.wid), m.o, ax, az); gunFx.shot(m.id, m.o[0] + ax * 0.8, m.o[1] - 0.1, m.o[2] + az * 0.8, w.cat === 'pistol' ? 0.6 : 1, !!m.sup); }   // other players' brass and barrel smoke, near you
-      if (m.e && w.cat !== 'knife') { tracer(m.o, m.e, m.wid); if (parts) parts.emit(m.e[0], m.e[1], m.e[2], { n: 3, colors: ['#8a8070', '#ffd27a'], speed: 1.2, up: 0.5, size: 0.03, life: 0.35 }); }
+      if (m.e && w.cat !== 'knife') { tracer(m.o, m.e, m.wid); if (cfx && w.cat !== 'zeus') cfx.impactAlong(m.o, m.e); else if (parts) parts.emit(m.e[0], m.e[1], m.e[2], { n: 3, colors: ['#8a8070', '#ffd27a'], speed: 1.2, up: 0.5, size: 0.03, life: 0.35 }); }   // their round's hole and debris, by what it landed on
       if (m.id === specId && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { specKick = Math.min(specKick + (W_BY_ID[m.wid].kick || 0.02) * 0.9, 0.09); specFlashT = 0.045; }
       const r = rigs.get(m.id); if (r) { r.flashT = 0.05; { const gf = r.tpGun && r.tpGun.children[0]; if (gf && gf.userData.flash) fireFlash(gf.userData.flash, W_BY_ID[m.wid], !!m.sup); } if (r.soldier && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { soldierEvent(r, 'fire'); tpKick(r, W_BY_ID[m.wid]); } }
     }
@@ -1751,11 +1748,13 @@ export default function start({ cfg, E, N, smoke }) {
       if (P.hqModels && armsReady()) { svmArms = specArmsBy.get(sleeve + !!bareArm) || makeArms(sleeve, !!bareArm); if (svmArms) { specArmsBy.set(sleeve + !!bareArm, svmArms); if (!svmArms.root.parent) vmScene.add(svmArms.root); hideBuiltArms(svm, true); } }
     }
     function onEvent({ type, data }) {
+      if (type === 'brk') { if (W && dfx) { brkOf().apply(data); dfx.play(data); } return; }   // something cracked or broke: mirror the state (and cover's collision), play the pieces here
+      if (type === 'brks') { if (data && Array.isArray(data.s)) { pendBrk = { m: data.m, s: data.s }; brkSync(); } return; }
       if (type === 'round') {
         st.round = data.n; st.score = data.score;
         if (data.phase === 'freeze' && cfx && cfx.clearWounds) cfx.clearWounds();   // a new round: nobody carries wounds over
         if (data.phase === 'freeze' && !MODES[mode].kind) { for (const o of sprays.splice(0)) { scene.remove(o); o.material.map.dispose(); o.material.dispose(); o.geometry.dispose(); } }   // walls are cleaned between rounds
-        if (data.phase === 'freeze' && W && W.breakables) for (const m of W.breakables) { const b = m.userData.breakable; if (!b.broken) continue; b.broken = false; m.visible = true; m.rotation.z = 0; if (m.userData.pane) m.userData.pane.visible = true; }   // fresh props every round
+        if (data.phase === 'freeze' && W && dfx) { if (!(match && match.destruct)) brkOf().reset(); dfx.sync(); }   // fresh glass, props and cover every round (the host's match has already reset its own)
         const K = MODES[mode].kind;
         if (data.phase === 'freeze' && mode !== 'story' && !K) { hud.banner(`Round ${data.n}`, MODES[mode].bomb ? (me.team === 'T' ? 'Plant the bomb or eliminate the enemy' : 'Defend the bomb sites') : 'Eliminate the enemy', 2500); audio.play('round'); }
         else if (data.phase === 'freeze' && (K === 'dm' || K === 'arms' || K === 'kz') && data.n === 1) { hud.banner(MODES[mode].name, MODES[mode].about || '', 4000); audio.play('round'); }
@@ -1832,7 +1831,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (type === 'hit' && data.by !== myId && data.id !== myId) {   // someone else's round landing on someone else: the same stagger you see from your own
         const rg = rigs.get(data.id), q = st.players.get(data.id);
         if (rg && q && q.alive) { const dx = q.x - data.x, dz = q.z - data.z, L = Math.hypot(dx, dz) || 1; hitReact(rg, dx / L, dz / L, data.g, Math.min(1.6, Math.max(0.5, (data.k || 20) / 30)));
-          if (cfx && Math.hypot(q.x - me.x, q.z - me.z) < 45) cfx.blood(q.x, q.y + (data.g === 'head' ? 1.7 : data.g === 'legs' ? 0.6 : 1.2), q.z, { x: dx / L, y: 0, z: dz / L }, data.g === 'head'); }
+          if (cfx && Math.hypot(q.x - me.x, q.z - me.z) < 45) cfx.blood(q.x, q.y + (HIT_Y[data.g] || 1.2), q.z, { x: dx / L, y: 0, z: dz / L }, data.g === 'head', data.g); }
       }
       if (type === 'nadefx') {
         const f = flying.get([...flying.keys()].find((k) => flying.get(k).n.owner === data.owner && flying.get(k).n.type === data.type)); if (f) { fx.remove(f.m); flying.delete(f.n.id); }
@@ -1891,7 +1890,7 @@ export default function start({ cfg, E, N, smoke }) {
     if (isHost) {
       buildMap(mapId);
       const margs = { W, mode, mapId, botLevel, send: (t, d, to) => { if (session) session.send(t, d, to); }, onLocal: local };
-      match = story ? new StoryMatch(margs, { ...story, runId: camp.runId }) : new Match(margs); match.hostId = myId;
+      match = story ? new StoryMatch(margs, { ...story, runId: camp.runId }) : new Match(margs); match.hostId = myId; brkSync();
       try { match.skill = +(localStorage.getItem('kysgo_skill') || 0.4); } catch (e) { match.skill = 0.4; }   // adaptive bots start where you left them
       bots = new Bots(match);
       match.killFx = (by, weapon) => funnyKey(weapon === 'knife' ? (by.knife || {})[by.team] : (Object.values(by.inv).find((i) => i && i.wid === weapon) || {}).skin);
@@ -2046,13 +2045,13 @@ export default function start({ cfg, E, N, smoke }) {
         const TH = tr.hits.map((h) => ({ ...h })), TW = tr.wallHits.map((h) => ({ ...h })), D = { x: d.x, y: d.y, z: d.z }, calF = calOf(w.id);
         const flyT = calF && w.cat !== 'zeus' ? ((TH[0] ? TH[0].dist : TW[0] ? Math.hypot(TW[0].x - eye.x, TW[0].y - eye.y, TW[0].z - eye.z) : 0) / calF.v) : 0;
         const landFx = () => { if (!W) return;
-          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, D, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1);   // the round's push: he rocks, and his legs step to catch him
+          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (HIT_Y[h.group] || 1.2), p.z, D, h.group === 'head', h.group); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1);   // the round's push: he rocks, and his legs step to catch him
             if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
           if (cfx && TW.length > 1) for (let wi = 0; wi < TW.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
             const wh = TW[wi], o2 = { x: wh.x - D.x * 0.02, y: wh.y - D.y * 0.02, z: wh.z - D.z * 0.02 }, th = W.thickness(o2, D, 0, 1.2);
-            if (th < 1.2) { const ex = { x: wh.x + D.x * th, y: wh.y + D.y * th, z: wh.z + D.z * th, side: true }; cfx.impact(ex, { x: -D.x, y: -D.y, z: -D.z }, W.matName(wh.m)); if (parts) parts.emit(ex.x + D.x * 0.05, ex.y, ex.z + D.z * 0.05, { ...impactFx(W.matName(wh.m)), n: 7, dir: D, spread: 0.4 }); }
+            if (th < 1.2) { const ex = { x: wh.x + D.x * th, y: wh.y + D.y * th, z: wh.z + D.z * th, side: true }; cfx.impact(ex, { x: -D.x, y: -D.y, z: -D.z }, W.matName(wh.m), EXIT_HOLE); }   // (the hole, the pieces blown out along the round and the dust are all fx2's, by material)
           }
-          if (TW[0]) { if (cfx) cfx.impact(TW[0], D, W.matName(TW[0].m)); else decal(TW[0], D); const hp = TW[0], mn = W.matName(hp.m), e = impactFx(mn); if (parts) { parts.emit(hp.x - D.x * 0.05, hp.y - D.y * 0.05, hp.z - D.z * 0.05, e); if (e !== IMPACT.metal) parts.smoke(hp.x - D.x * 0.1, hp.y - D.y * 0.1, hp.z - D.z * 0.1, { n: 2, color: e.colors[0], size: e === IMPACT.sand ? 0.22 : 0.14, life: 1.1, rise: 0.15, alpha: 0.55 }); } if (e === IMPACT.metal && Math.random() < 0.35) audio.at('ricochet', hp.x, hp.y, hp.z, cam, 30);
+          if (TW[0]) { if (cfx) cfx.impact(TW[0], D, W.matName(TW[0].m)); else decal(TW[0], D); const hp = TW[0], mn = W.matName(hp.m), e = impactFx(mn); if (parts && !cfx) { parts.emit(hp.x - D.x * 0.05, hp.y - D.y * 0.05, hp.z - D.z * 0.05, e); if (e !== IMPACT.metal) parts.smoke(hp.x - D.x * 0.1, hp.y - D.y * 0.1, hp.z - D.z * 0.1, { n: 2, color: e.colors[0], size: e === IMPACT.sand ? 0.22 : 0.14, life: 1.1, rise: 0.15, alpha: 0.55 }); } if (e === IMPACT.metal && Math.random() < 0.35) audio.at('ricochet', hp.x, hp.y, hp.z, cam, 30);
             // a shallow hit on metal or concrete: the round skips off (mirrored about the face), a spray of sparks along its
             // new line, a whine and a short streak; the face's normal from which grid cell side the ray crossed
             const N = { x: 0, y: 0, z: 0 }; { const ax = ['x', 'y', 'z'].map((k) => Math.floor(hp[k] - D[k] * 0.03) !== Math.floor(hp[k] + D[k] * 0.03) ? Math.abs(D[k]) : 0), i = ax.indexOf(Math.max(...ax)); N['xyz'[i]] = D['xyz'[i]] > 0 ? -1 : 1; }
@@ -2606,7 +2605,7 @@ export default function start({ cfg, E, N, smoke }) {
       } else if (vmArms) vmArms.root.visible = false;
       if (svmArms) { svmArms.root.visible = !!(spectating && svm && svm.visible); if (svmArms.root.visible) { svm.updateMatrixWorld(true); poseArms(svmArms, svm, svmKind); } }
       if (parts) parts.tick(dt);
-      stepCasings(dt); if (cfx) { cfx.tick(dt); if (me.alive) cfx.wade(me.x, me.y, me.z, speedOf(me)); }
+      stepCasings(dt); if (dfx) dfx.tick(dt); if (cfx) { cfx.tick(dt); if (me.alive) cfx.wade(me.x, me.y, me.z, speedOf(me)); }
       if (W) {   // first-person arms catch the sun only when you stand in it (from the same baked shadows as the map)
         const sv = W.sunAt(cam.position.x, cam.position.y - 0.25, cam.position.z); vmSunK += (sv - vmSunK) * Math.min(1, dt * 8);
         W.probeAt(cam.position.x, cam.position.z, vmProbe); vmProbeK += ((vmProbe[0] + vmProbe[1] + vmProbe[2]) / 3 - vmProbeK) * Math.min(1, dt * 6);   // the light probes: arms darken deep indoors
