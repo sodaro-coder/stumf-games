@@ -1117,7 +1117,8 @@ export default function start({ cfg, E, N, smoke }) {
     const reloadStyle = (id) => RSTYLE[id] || ((W_BY_ID[id] || {}).cat === 'pistol' ? { tilt: 0.25, charge: 'slide' } : { tilt: 0.42, charge: 'pull' });
     function reloadPose(vm, w, k) {
       const ud = vm.userData, arm = ud.leftArm, mg = ud.magGroup;
-      if (k < 0 || !w) { arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0); if (mg) { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = true; } if (arm.userData.shell) arm.userData.shell.visible = false; return; }
+      if (ud.cyl) ud.cyl.rotation.z = 0;
+      if (k < 0 || !w) { arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0); if (mg) { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = !ud.magGhost; } if (arm.userData.shell) arm.userData.shell.visible = false; return; }
       const hand = ud.leftHand;
       if (w.shellReload) {   // one shell per cycle: the hand dips for a shell and thumbs it into the loading port
         const c = Math.sin(k * Math.PI), dip = Math.sin(k * Math.PI * 2);
@@ -1131,6 +1132,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (S.flick) vm.rotation.z += 0.35 * Math.exp(-Math.pow((k - 0.2) / 0.05, 2));       // flick the empty out
       if (S.cover) { vm.rotation.z += 0.18 * Math.sin(Math.PI * sm(0.05, 0.9, k)); vm.position.x -= 0.02 * tilt; }
       if (S.cyl) { vm.rotation.z += 0.3 * tilt; vm.rotation.x -= 0.25 * Math.exp(-Math.pow((k - 0.3) / 0.06, 2)); }   // swing out, tip up to drop the empties
+      if (S.cyl && ud.cyl) ud.cyl.rotation.z = 1.15 * sm(0.08, 0.2, k) * (1 - sm(0.66, 0.78, k));   // the cylinder itself swings out on its crane and snaps shut
       if (S.dual) vm.position.y -= 0.03 * tilt;
       const atMag = _rv.copy(ud.magPos).add(_rv2.set(0, -0.03, 0.02)), below = ud.magPos.clone().add(S.top ? _rv2.set(0.06, 0.3, 0.05) : S.cover ? _rv2.set(0.12, -0.3, 0.1) : _rv2.set(0.05, -0.38, 0.12));
       // an empty gun: the thumb drops the magazine and it falls free while the hand is already on its way to the pouch;
@@ -1167,6 +1169,7 @@ export default function start({ cfg, E, N, smoke }) {
         else if (k < 0.6) { mg.visible = true; mg.position.copy(tgt).sub(atMag); mg.rotation.set(0.2 * (1 - sm(0.36, 0.6, k)) * (k > 0.36 ? 1 : 0.6), 0, 0); }   // in the hand: out (tactical), the fresh one up, rocked in
         else { mg.position.set(0, 0, 0); mg.rotation.set(0, 0, 0); mg.visible = true; }
       }
+      if (mg && ud.magGhost) mg.visible = mg.visible && k > 0.05 && k < 0.61;   // a stand-in magazine (models.js): only seen out of the gun
       const jolt = Math.exp(-Math.pow((k - 0.61) / 0.02, 2)) * (S.heavy ? 0.02 : 0.012) + (!rack ? 0 : S.charge === 'slide' ? Math.exp(-Math.pow((k - 0.72) / 0.02, 2)) * 0.025 : S.charge === 'slap' ? Math.exp(-Math.pow((k - 0.84) / 0.015, 2)) * 0.03 : Math.exp(-Math.pow((k - (S.charge === 'pull' && ud.bolt ? 0.835 : 0.85)) / 0.025, 2)) * 0.02);   // the mag seats, then the action slams home
       vm.position.z += jolt;
     }

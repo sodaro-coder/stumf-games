@@ -1099,8 +1099,89 @@ export const REAL_GUN = { ak47: 'ak_tactical', galil: 'aks', m4a4: 'm4a1', m4a1s
 const REAL_LEN = { g_glock: 0.24, g_usp: 0.25, g_p2000: 0.23, g_p250: 0.26, g_fiveseven: 0.27, g_tec9: 0.38, g_cz75: 0.29, g_dualies: 0.28, g_r8: 0.3,
   g_mac10: 0.3, g_mp9: 0.52, g_mp7: 0.64, g_ump: 0.69, g_p90: 0.5, g_bizon: 0.66, g_mag7: 0.55, g_sawedoff: 0.62, g_m249: 1.04, g_negev: 1.0,
   g_famas: 0.757, g_aug: 0.79, g_g3sg1: 1.02, g_scar20: 1.0, g_zeus: 0.21 };
+export const REAL_LEN_OF = (mid) => REAL_LEN[mid] || 0;
+// A mesh's connected pieces (triangles that share corners, by position): [[triangle index, ...], ...]. A model that came
+// as one mesh still has its magazine, forend or cylinder as a shell of its own; this is how they are found (once per file).
+export function meshPieces(geo) {
+  const P = geo.attributes.position, ix = geo.index, nt = (ix ? ix.count : P.count) / 3, id = new Map(), vOf = new Int32Array(P.count), par = [];
+  for (let i = 0; i < P.count; i++) { const k = Math.round(P.getX(i) * 5e4) + ',' + Math.round(P.getY(i) * 5e4) + ',' + Math.round(P.getZ(i) * 5e4); let j = id.get(k); if (j === undefined) { j = par.length; par.push(j); id.set(k, j); } vOf[i] = j; }
+  const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  const V = (t, k) => vOf[ix ? ix.getX(t * 3 + k) : t * 3 + k];
+  for (let t = 0; t < nt; t++) { const a = find(V(t, 0)), b = find(V(t, 1)), c = find(V(t, 2)); if (b !== a) par[b] = a; if (find(c) !== a) par[find(c)] = a; }
+  const out = new Map(); for (let t = 0; t < nt; t++) { const r = find(V(t, 0)); let l = out.get(r); if (!l) out.set(r, (l = [])); l.push(t); }
+  return [...out.values()];
+}
 export const REAL_NADE = { he: 'frag', smoke: 'g_smoke', flash: 'g_flash', molotov: 'g_molotov', incendiary: 'g_incendiary', decoy: 'g_decoy' };
-const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: {}, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^ak body': { rear: 0.3 } } }, aks: {}, mp5: {}, deagle: { hideMat: '^Bullet$' }, shotgun_m4: {}, shotgun_870: {}, sniper: {} };   // per-model nudges (metres) after the automatic fit
+// names: a moving part the file calls something else (part -> a pattern on its mesh names). cut: a moving part the file
+// has only as a shell inside a bigger mesh: every connected piece of the meshes matching `mesh` whose box lies inside
+// `box` ([d0, d1, h0, h1] as fractions of the model's own box: d from the butt forward, h from the top down; measured
+// with harness guns_comp.mjs) becomes that part. Parts: mag, bolt, slide, pump, cyl (a revolver's cylinder).
+const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: { cut: [{ part: 'mag', mesh: '^part_2_', box: [0.42, 0.55, 0.38, 1.01] }] }, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^ak body': { rear: 0.3 } } },
+  aks: { names: { mag: 'magazine_0$' } }, mp5: { cut: [{ part: 'mag', mesh: 'Reciever', box: [0.59, 0.76, 0.28, 1.01] }] }, deagle: { hideMat: '^Bullet$', names: { mag: '^(Magazine|MagazineBase|BaseInside)_low' } }, shotgun_m4: {},
+  shotgun_870: { cut: [{ part: 'pump', box: [0.62, 0.84, 0.2, 0.46] }] }, sniper: {}, g_bizon: { cut: [{ part: 'mag', box: [0.54, 0.94, 0.32, 0.68] }] }, g_p90: { cut: [{ part: 'mag', box: [0.47, 0.76, -0.01, 0.06] }] },
+  g_r8: { cut: [{ part: 'cyl', box: [0.39, 0.6, 0.33, 0.55] }] } };   // (and per-model nudges in metres after the automatic fit)
+const cutCache = new Map(), mergeCache = new Map();
+export const realStats = new Map();   // per model file: what was cut out and merged (tests and the harness read it)
+const subGeo = (geo, tris) => { const g = new THREE.BufferGeometry(), ix = geo.index, out = new (geo.attributes.position.count > 65535 ? Uint32Array : Uint16Array)(tris.length * 3);
+  for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a);   // the same vertex data, another list of triangles: no copy
+  for (let i = 0; i < tris.length; i++) for (let k = 0; k < 3; k++) out[i * 3 + k] = ix ? ix.getX(tris[i] * 3 + k) : tris[i] * 3 + k;
+  g.setIndex(new THREE.BufferAttribute(out, 1)); return g; };
+function realParts(src, F, box, tw, mid) {
+  if (!tw.names && !tw.cut) return;
+  F.updateMatrixWorld(true);
+  const made = {}, grp = (k) => { if (!made[k]) { made[k] = new THREE.Group(); made[k].name = k; src.add(made[k]); made[k].updateMatrixWorld(true); } return made[k]; };
+  for (const [k, re0] of Object.entries(tw.names || {})) { const re = new RegExp(re0), list = []; src.traverse((o) => { if (o.isMesh && re.test(o.name)) list.push(o); }); for (const o of list) grp(k).attach(o); }
+  const inv = new THREE.Matrix4().copy(F.matrixWorld).invert(), M = new THREE.Matrix4(), v = new THREE.Vector3(), kz = 1 / (box.max.z - box.min.z), ky = 1 / (box.max.y - box.min.y);
+  for (const c of tw.cut || []) {
+    const re = new RegExp(c.mesh || '.'), list = []; src.traverse((o) => { if (o.isMesh && re.test(o.name) && !/_piece$/.test(o.name)) list.push(o); });
+    for (const o of list) {
+      const key = o.geometry.uuid + '|' + c.part + c.box.join(','); let S = cutCache.get(key);
+      if (S === undefined) {
+        const geo = o.geometry, P = geo.attributes.position, ix = geo.index, sel = [], rest = []; M.multiplyMatrices(inv, o.matrixWorld);
+        for (const pc of meshPieces(geo)) { let d0 = 9, d1 = -9, h0 = 9, h1 = -9;
+          for (const t of pc) for (let k = 0; k < 3; k++) { v.fromBufferAttribute(P, ix ? ix.getX(t * 3 + k) : t * 3 + k).applyMatrix4(M); const d = (box.max.z - v.z) * kz, h = (box.max.y - v.y) * ky; d0 = Math.min(d0, d); d1 = Math.max(d1, d); h0 = Math.min(h0, h); h1 = Math.max(h1, h); }
+          const into = d0 >= c.box[0] && d1 <= c.box[1] && h0 >= c.box[2] && h1 <= c.box[3]; for (const t of pc) (into ? sel : rest).push(t); }
+        S = sel.length && rest.length ? { part: subGeo(geo, sel), keep: subGeo(geo, rest), n: sel.length } : null; cutCache.set(key, S);
+        const st = realStats.get(mid) || {}; st[c.part] = (st[c.part] || 0) + (S ? S.n : 0); realStats.set(mid, st);
+      }
+      if (!S) continue;
+      const pm = new THREE.Mesh(S.part, o.material); pm.name = c.part + '_piece'; o.parent.add(pm); pm.position.copy(o.position); pm.quaternion.copy(o.quaternion); pm.scale.copy(o.scale); pm.updateMatrixWorld(true);
+      o.geometry = S.keep; grp(c.part).attach(pm);
+    }
+  }
+}
+// What is left of the model once its moving parts are in the game's groups never moves: meshes that share a material
+// become one mesh (one draw call), in the model root's space. The G3 came as 86 meshes, the M4 as 32. Built once per file.
+function realMerge(src, mid, tierKey, keepRe) {
+  src.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(src.matrixWorld).invert(), M = new THREE.Matrix4(), by = new Map();
+  src.traverse((o) => { if (!o.isMesh || o === src || o.isSkinnedMesh || !o.visible || (keepRe && keepRe.test(o.name)) || o.geometry.groups.length || o.geometry.morphAttributes.position) return;
+    for (let p = o.parent; p && p !== src; p = p.parent) if (!p.visible) return;
+    const A = o.geometry.attributes, sig = Object.keys(A).sort().map((n) => n + A[n].itemSize + A[n].array.constructor.name[0] + (A[n].normalized ? 'n' : '') + (A[n].isInterleavedBufferAttribute ? 'I' : '')).join(',');
+    if (/I/.test(sig)) return; const k = o.material.uuid + '|' + sig; (by.get(k) || by.set(k, []).get(k)).push(o); });
+  let saved = 0;
+  for (const [k, list] of by) {
+    if (list.length < 2) continue;
+    const ck = mid + '|' + tierKey + '|' + k + '|' + list.length; let geo = mergeCache.get(ck);
+    if (!geo) {
+      let nv = 0, ni = 0; for (const o of list) { nv += o.geometry.attributes.position.count; ni += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; }
+      geo = new THREE.BufferGeometry(); const A0 = list[0].geometry.attributes, out = {}, index = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
+      for (const n of Object.keys(A0)) out[n] = new A0[n].array.constructor(nv * A0[n].itemSize);
+      let vo = 0, io = 0;
+      for (const o of list) {
+        const g = o.geometry.clone(); M.multiplyMatrices(inv, o.matrixWorld); g.applyMatrix4(M); const flip = M.determinant() < 0, n = g.attributes.position.count, ix = g.index;
+        for (const nm of Object.keys(A0)) out[nm].set(g.attributes[nm].array.subarray(0, n * A0[nm].itemSize), vo * A0[nm].itemSize);
+        const cnt = ix ? ix.count : n; for (let i = 0; i < cnt; i += 3) { const a = ix ? ix.getX(i) : i, b = ix ? ix.getX(i + 1) : i + 1, c = ix ? ix.getX(i + 2) : i + 2; index[io++] = vo + a; index[io++] = vo + (flip ? c : b); index[io++] = vo + (flip ? b : c); }
+        vo += n; g.dispose();
+      }
+      for (const n of Object.keys(A0)) geo.setAttribute(n, new THREE.BufferAttribute(out[n], A0[n].itemSize, A0[n].normalized));
+      geo.setIndex(new THREE.BufferAttribute(index, 1)); geo.computeBoundingBox(); geo.computeBoundingSphere(); mergeCache.set(ck, geo);
+    }
+    const m = new THREE.Mesh(geo, list[0].material); m.name = 'static'; m.castShadow = list[0].castShadow; m.frustumCulled = false; m.renderOrder = list[0].renderOrder; src.add(m);
+    for (const o of list) o.parent.remove(o); saved += list.length - 1;
+  }
+  const st = realStats.get(mid) || {}; st['merged_' + tierKey] = saved; realStats.set(mid, st);
+}
 const realCache = new Map();
 export function releaseRealGuns() { for (const p of realCache.values()) p.then((R) => R && R.m && R.m.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); })); }
 export function realGunFile(mid, tier) {
@@ -1146,12 +1227,23 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
     if (cg) realAnchors(g, F, mid, cg);
     if (cg) { realSights(g, F, mid); sockets(g); }   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
     if (hands) {
-      const P = gunParts(src);
+      realParts(src, F, box, tw, mid); g.updateMatrixWorld(true);   // parts the file names its own way, or has only as a shell inside a bigger mesh
+      const P = gunParts(src), cyl = src.getObjectByName('cyl');
+      if (cyl) {   // a revolver's cylinder: on a crane hinged under its left side, so it swings out to the left (rotation.z) for the reload
+        const bb = new THREE.Box3().setFromObject(cyl), piv = new THREE.Group(); g.worldToLocal(bb.min); g.worldToLocal(bb.max);
+        piv.position.set(Math.min(bb.min.x, bb.max.x) + Math.abs(bb.max.x - bb.min.x) * 0.3, Math.min(bb.min.y, bb.max.y) - 0.002, (bb.min.z + bb.max.z) / 2); g.add(piv); g.updateMatrixWorld(true); piv.attach(cyl); ud.cyl = piv; }
+      // no magazine to be had from the model (it is one shell, the magazine inside the grip): the built magazine stands in,
+      // drawn only while it is out of the gun (game.js reloadPose)
+      if (!P.mag && ud.magGroup && !ud.cyl && !(W_BY_ID[id] || {}).shellReload && (W_BY_ID[id] || {}).reload) { ud.magGroup.traverse((c) => { if (c.isMesh) c.visible = true; }); ud.magGroup.visible = false; ud.magGhost = true; }
+      if (P.mag && !ud.magGroup && ud.leftArm) { const mgp = new THREE.Group(), bb = new THREE.Box3().setFromObject(P.mag); g.add(mgp); g.updateMatrixWorld(true); ud.magGroup = mgp; ud.magPos = g.worldToLocal(bb.getCenter(new THREE.Vector3())); }   // the built stand-in had no magazine of its own (a drum, a top-mounted box): the model's is the one the reload moves
       if (P.mag && ud.magGroup) ud.magGroup.attach(P.mag);
       if (P.slide && ud.slide) ud.slide.attach(P.slide);
       if (P.pump && ud.pump) ud.pump.attach(P.pump);
       if (P.bolt || P.boltback) { const bg = new THREE.Group(); g.add(bg); g.updateMatrixWorld(true); if (P.bolt) bg.attach(P.bolt); if (P.boltback) bg.attach(P.boltback); ud.bolt = bg; ud.boltTravel = mid === 'sniper' ? 0.09 : mid === 'ak_tactical' || mid === 'aks' ? 0.1 : 0.07; }
+      g.updateMatrixWorld(true); for (const k of ['mag', 'slide', 'pump', 'bolt', 'boltback']) if (P[k]) realMerge(P[k], mid, 'hi:' + k, null);   // a part of many meshes (a belt of loose rounds) moves as one
+      if (cyl) realMerge(ud.cyl, mid, 'hi:cyl', null);
     }
+    realMerge(src, mid, hands && HQ ? 'hi' : 'lo', tw.parts ? new RegExp(Object.keys(tw.parts).join('|')) : null);   // what is left never moves: one mesh per material
     if (tex) {   // a skin: painted side-on along the gun (u along the barrel, v up), over the model's own finish
       const du = cb.max.z - cb.min.z || 1, dv = cb.max.y - cb.min.y || 1, inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
       src.traverse((o) => {
