@@ -470,19 +470,27 @@ export default function start({ cfg, E, N, smoke }) {
         vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
         #if defined(SSAO) || defined(SSR)
         float lin(vec2 p) { float z = texture2D(depthTex, p).r * 2.0 - 1.0; return 2.0 * camNF.x * camNF.y / (camNF.y + camNF.x - z * (camNF.y - camNF.x)); }
-        // 8 taps on a rotated ring sized to ~0.45 m in the world: neighbours nearer than this pixel (within range) occlude it
+        // 8 taps on a rotated ring sized to ~0.45 m in the world. A tap occludes by how far it stands in front of THIS
+        // SURFACE'S OWN PLANE, within range: the plane through this pixel, from its one-pixel depth steps (1/depth is linear
+        // across the screen on a flat surface; the smaller step each way, so an edge next door is not taken for a slope).
+        // It compared raw depths before, so every floor seen at eye level and every wall seen at an angle counted half its
+        // ring as cover: measured in the picture rig (Fort Brisket yard, 1280x720) 69% of the frame was darkened, by 16
+        // levels of 255 on average, with noise on flat sunlit ground. 4 more depth reads; Ultra only, as before.
         float ssao() {
           float z = lin(vUv); if (z > 60.0) return 1.0;
+          vec2 px = 1.0 / res; float w = 1.0 / z, wl = 1.0 / lin(vUv - vec2(px.x, 0.0)), wr = 1.0 / lin(vUv + vec2(px.x, 0.0)), wd = 1.0 / lin(vUv - vec2(0.0, px.y)), wu = 1.0 / lin(vUv + vec2(0.0, px.y));
+          vec2 gw = vec2(abs(wr - w) < abs(w - wl) ? wr - w : w - wl, abs(wu - w) < abs(w - wd) ? wu - w : w - wd);
           float rad = 0.45 * res.y / (2.0 * camNF.z * z), rot = fract(sin(dot(vUv * res, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832, o = 0.0;
           rad = clamp(rad, 2.0, 40.0);
-          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot, r = rad * (0.35 + 0.65 * fract(float(k) * 0.618 + 0.3));
-            float d = z - lin(vUv + vec2(cos(a), sin(a)) * r / res); o += step(0.04, d) * (1.0 - smoothstep(0.35, 1.2, d)); }
+          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot, r = rad * (0.35 + 0.65 * fract(float(k) * 0.618 + 0.3)); vec2 q = vec2(cos(a), sin(a)) * r;
+            float d = 1.0 / max(w + dot(gw, q), 0.0025) - lin(vUv + q / res); o += step(0.04, d) * (1.0 - smoothstep(0.35, 1.2, d)); }
           #ifdef ULTRA_HQ
           // Ultra: 8 more taps on a small contact ring (~0.15 m: creases, feet on the floor, crates against walls) and a
           // second rotation from a 4x4 interleaved pattern so the noise averages out instead of crawling
           float rad2 = clamp(0.15 * res.y / (2.0 * camNF.z * z), 1.5, 14.0), o2 = 0.0; vec2 ip = mod(floor(vUv * res), 4.0); float rot2 = rot + (ip.x * 4.0 + ip.y) * 0.3927;
-          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot2, r = rad2 * (0.4 + 0.6 * fract(float(k) * 0.618 + 0.7));
-            float d = z - lin(vUv + vec2(cos(a), sin(a)) * r / res); o2 += step(0.012, d) * (1.0 - smoothstep(0.12, 0.45, d)); }
+          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot2, r = rad2 * (0.4 + 0.6 * fract(float(k) * 0.618 + 0.7)); vec2 q = vec2(cos(a), sin(a)) * r;
+            float d = 1.0 / max(w + dot(gw, q), 0.0025) - lin(vUv + q / res); o2 += step(0.012, d) * (1.0 - smoothstep(0.12, 0.45, d)); }
+          o2 *= 1.0 - smoothstep(25.0, 45.0, z);   // creases this fine are under a pixel out there, and the depth buffer's own steps reach the 12 mm threshold
           return (1.0 - o / 8.0 * 0.6) * (1.0 - o2 / 8.0 * 0.35);
           #else
           return 1.0 - o / 8.0 * 0.6;
