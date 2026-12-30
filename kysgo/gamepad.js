@@ -51,6 +51,42 @@ export function padMap(id) {
 }
 export const isConsole = () => /Xbox|PlayStation|Nintendo|SMART-TV|SmartTV|Tizen|Web0S|webOS|CrKey|AFT[A-Z]|Valve Steam/i.test(navigator.userAgent || '');
 
+// ---- TV layout: a safe margin and couch-distance text (consoles and TV browsers by default, anyone by setting) -------
+// safe margin: some TVs crop the picture's edges, so menus and the HUD are kept inside a margin on every side (the
+// page's body is scaled about its centre, as before, but by a margin the player can set: it was a fixed 5%). The 3D
+// picture and the full-screen overlays (scope, sights, flash, hurt) are scaled back out to cover every pixel: a cropped
+// edge of the world costs nothing, and the scope stays the size it is on a desk.
+// text: the smallest type in the menus and HUD (9-13 px, fine at a desk) gets a floor, times the player's size.
+// Nothing here uses a zoom: the menus size their scrolling boxes from the screen's height, and a zoom would push them off it.
+export function tvLayout(safe = 0) { const m = Math.max(0, Math.min(0.1, +safe || 0)), k = 1 - 2 * m; return { m, k, inv: 1 / k }; }
+// saved settings -> what applies: tvSafe is a percentage (-1: 3% on a console, else none); tvText -1 auto (large on a
+// console, the page's own sizes elsewhere), 0 off, or the size factor
+export const TV_TEXT = [1, 1.15, 1.3];
+export function tvPrefs(S, con = isConsole()) {
+  const o = S || {}, sv = typeof o.tvSafe === 'number' ? o.tvSafe : NaN, tv = typeof o.tvText === 'number' ? o.tvText : NaN;
+  return { safe: sv >= 0 && sv <= 10 ? sv / 100 : con ? 0.03 : 0, text: tv === 0 ? 0 : TV_TEXT.includes(tv) ? tv : con ? 1.15 : 0 };
+}
+const TV_CSS = `html.kc-tvsafe{background:#000}html.kc-tvsafe body{width:100vw;height:100vh;transform:scale(var(--kc-k,1));transform-origin:50% 50%;overflow:hidden}
+html.kc-tvsafe body>.kc-full,html.kc-tvsafe body>.cs-scope,html.kc-tvsafe body>.cs-ads,html.kc-tvsafe body>.cs-flash,html.kc-tvsafe body>.cs-hurt{transform:scale(var(--kc-inv,1));transform-origin:50% 50%}
+html.kc-tvsafe .cs-menu{box-shadow:0 0 0 100vmax #0b0e13}html.kc-tvsafe .cs-modal{box-shadow:0 0 0 100vmax rgba(0,0,0,.7)}html.kc-tvsafe .sc-card{box-shadow:0 0 0 100vmax #05070b}
+body.kc-tv .cs-btn{min-height:44px;padding:10px 18px;font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-tile{transform-origin:center}
+body.kc-tv .cs-small{font-size:calc(14px*var(--kc-f,1))}body.kc-tv .cs-h{font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-sec,body.kc-tv .cs-tabs button,body.kc-tv .cs-seg button{font-size:calc(14px*var(--kc-f,1))}
+body.kc-tv .cs-nav button,body.kc-tv .cs-menu .cs-nav button span{font-size:calc(13px*var(--kc-f,1))}body.kc-tv .cs-tag,body.kc-tv .cs-tile .st,body.kc-tv .cs-tile .eq{font-size:calc(12px*var(--kc-f,1))}
+body.kc-tv .cs-tile .w,body.kc-tv .cs-item .w{font-size:calc(13px*var(--kc-f,1))}body.kc-tv .cs-tile .n,body.kc-tv .cs-item .n{font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-tile .pr,body.kc-tv .cs-chip,body.kc-tv .cs-coinbox{font-size:calc(14px*var(--kc-f,1))}
+body.kc-tv .cs input,body.kc-tv .cs select{font-size:calc(16px*var(--kc-f,1));min-height:40px}
+body.kc-tv .cs-hud{font-size:calc(18px*var(--kc-f,1))}body.kc-tv .cs-hud .hint,body.kc-tv .cs-hud .loc,body.kc-tv .cs-hud .money,body.kc-tv .cs-hud .kf,body.kc-tv .cs-hud .kf .wpn,body.kc-tv .cs-hud .banner{font-size:calc(16px*var(--kc-f,1))}
+body.kc-tv .cs-buy .it,body.kc-tv .cs-buy .cat h4,body.kc-tv .cs-sb table,body.kc-tv .cs-radio,body.kc-tv .cs-chatin{font-size:calc(16px*var(--kc-f,1))}body.kc-tv .sc-talk,body.kc-tv .sc-bark,body.kc-tv .sc-skip{font-size:calc(18px*var(--kc-f,1))}`;
+let tvCss = null;
+export function applyTv(S) {
+  try {
+    const p = tvPrefs(S), L = tvLayout(p.safe), de = document.documentElement;
+    if (!tvCss) { tvCss = document.createElement('style'); tvCss.textContent = TV_CSS; document.head.appendChild(tvCss); }
+    de.classList.toggle('kc-tvsafe', p.safe > 0); document.body.classList.toggle('kc-tv', p.text > 0);
+    de.style.setProperty('--kc-k', String(L.k)); de.style.setProperty('--kc-inv', String(L.inv)); de.style.setProperty('--kc-f', String(p.text || 1));
+    return p;
+  } catch (e) { return null; }   // no page (the checks) or a browser without custom properties: the layout stays as it loads
+}
+
 let inst = null;
 // one controller for the whole page: calling again (menu -> match -> menu) just swaps what it drives
 export function gamepadControls(input, opt = {}) {
@@ -64,16 +100,12 @@ export function gamepadControls(input, opt = {}) {
   const ptr = (type) => { try { cur.el.dispatchEvent(new PointerEvent(type, { clientX: cur.x, clientY: cur.y, pointerId: 7, bubbles: true, cancelable: true, buttons: type === 'pointerup' ? 0 : 1 })); } catch (e) { /* old browser */ } };
   const css = document.createElement('style');
   css.textContent = `.kc-pad-focus{outline:3px solid #f2a33a!important;outline-offset:3px;box-shadow:0 0 0 6px #f2a33a33!important;border-radius:8px}
-  body.kc-tv .cs{font-size:118%}body.kc-tv .cs-btn{min-height:44px;padding:10px 18px}body.kc-tv .cs-tile{transform-origin:center}
-  html.kc-tvsafe{background:#000}html.kc-tvsafe body{width:100vw;height:100vh;transform:scale(.9);transform-origin:50% 50%;overflow:hidden}
   .kc-osk{z-index:400}.kc-osk .kc-oskbox{background:#171c23;border:1px solid #343d4b;border-radius:12px;padding:16px;width:min(900px,92vw)}
   .kc-osk .kc-oskval{font:600 26px/1.3 system-ui,sans-serif;color:#fff;background:#0d1015;border:1px solid #343d4b;border-radius:8px;padding:10px 14px;min-height:40px;margin-bottom:12px;word-break:break-all}
   .kc-osk .kc-oskrow{display:flex;gap:8px;margin-top:8px;justify-content:center}.kc-osk button{min-width:58px;min-height:52px;font:600 20px system-ui,sans-serif;border-radius:8px;border:1px solid #343d4b;background:#202631;color:#fff}
   .kc-osk button.wide{min-width:140px}.kc-osk .kc-oskhelp{margin-top:12px;color:#9aa4b2;font:15px system-ui,sans-serif;text-align:center}`;
   document.head.appendChild(css);
-  // 10-foot UI on a console or TV: bigger type and targets, and everything kept inside the middle 90% of the screen
-  // (TV-safe area: some TVs crop the edges). The body is scaled, so every fixed menu, HUD and the game view move in.
-  if (isConsole()) { document.body.classList.add('kc-tv'); document.documentElement.classList.add('kc-tvsafe'); }
+  if (!tvCss) applyTv(opt.tv ? opt.tv() : null);   // the TV layout (above), unless the game already set it from the saved settings
   const pads = () => { try { return Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean); } catch (e) { return []; } };
   const pressed = (p, i) => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5));
 

@@ -192,3 +192,23 @@ export async function controller() {
   check('the quick menu covers chat, radio, emotes, drop and spray, and is built without markup from players', /if \(tt\.has\('quick'\)\) openQuick\(\);/.test(g) && (() => { const q = g.slice(g.indexOf('function openQuick()'), g.indexOf('function openPause()')); return !/innerHTML/.test(q) && /toHost\('chat', \{ text: t, team \}\)/.test(q) && /RADIO\[k\]/.test(q) && /toHost\('emote', e\.id\)/.test(q) && /key\('KeyG'\)/.test(q) && /key\('KeyN'\)/.test(q); })());
   check('vibration is only asked of an actuator that exists; pad-as-keyboard presses are swallowed; a pad that drops out pauses', /typeof a\.playEffect !== 'function'\) return false/.test(gp) && /e\.keyCode >= 195 && e\.keyCode <= 218/.test(gp) && /onDisconnect: \(\) => \{ if \(started && !uiOpen && !ended && !smoke\) openPause\(\); \}/.test(g));
 }
+
+export async function tv() {
+  const { readFileSync } = await import('node:fs');
+  const P = await import(new URL('../../kysgo/gamepad.js', import.meta.url));
+  console.log('TV: safe margin, a picture that still fills the screen, couch-distance text');
+  const src = readFileSync(new URL('../../kysgo/gamepad.js', import.meta.url), 'utf8'), g = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8'), ui = readFileSync(new URL('../../kysgo/ui.js', import.meta.url), 'utf8');
+  check('a console gets a 3% margin and large text by default; a desk gets neither', (() => { const c = P.tvPrefs({ tvSafe: -1, tvText: -1 }, true), d = P.tvPrefs({ tvSafe: -1, tvText: -1 }, false); return near(c.safe, 0.03) && c.text === 1.15 && d.safe === 0 && d.text === 0; })());
+  check('the player\'s own choice wins, on any device, and junk falls back to the default', near(P.tvPrefs({ tvSafe: 5, tvText: 1.3 }, false).safe, 0.05) && P.tvPrefs({ tvSafe: 5, tvText: 1.3 }, false).text === 1.3 && P.tvPrefs({ tvSafe: 0, tvText: 0 }, true).safe === 0 && P.tvPrefs({ tvSafe: 0, tvText: 0 }, true).text === 0 && near(P.tvPrefs({ tvSafe: 99, tvText: '<b>' }, true).safe, 0.03) && P.tvPrefs({ tvSafe: '5', tvText: 7 }, true).text === 1.15 && P.tvPrefs(null, false).safe === 0);
+  // the page's body is scaled by k about the screen's centre; what must still fill the screen is scaled by inv inside it
+  const W = 1920, H = 1080, L = P.tvLayout(0.03), toScreen = (x, y, s) => [W / 2 + (x - W / 2) * s, H / 2 + (y - H / 2) * s];
+  const hud0 = toScreen(0, 0, L.k), hud1 = toScreen(W, H, L.k), pic0 = toScreen(0, 0, L.k * L.inv), pic1 = toScreen(W, H, L.k * L.inv);
+  check('menus and HUD sit inside the margin on every side', near(hud0[0], W * 0.03, 0.01) && near(hud0[1], H * 0.03, 0.01) && near(hud1[0], W * 0.97, 0.01) && near(hud1[1], H * 0.97, 0.01));
+  check('the 3D picture and the scope overlays cover the screen edge to edge at their true size', near(pic0[0], 0, 1e-6) && near(pic0[1], 0, 1e-6) && near(pic1[0], W, 1e-6) && near(pic1[1], H, 1e-6) && near(L.k * L.inv, 1, 1e-12));
+  check('the margin is capped at 10% and no margin changes nothing', P.tvLayout(0.5).k === 0.8 && P.tvLayout(0).k === 1 && P.tvLayout(0).inv === 1 && P.tvLayout(-3).k === 1 && P.tvLayout('x').k === 1);
+  check('the layout is set from the saved settings at start and again whenever they are saved; the match canvas is marked full-screen', /let S = loadSet\(\);\n  applyTv\(S\);/.test(g) && /saveSet\(s\); applyTv\(s\);/.test(g) && /renderer\.domElement\.className = 'kc-full'/.test(g) && /tvSafe: -1, tvText: -1/.test(g) && /data-k="tvSafe"/.test(ui) && /data-k="tvText"/.test(ui));
+  check('the full-screen overlays are scaled back out, and nothing in the TV rules zooms the page', /body>\.kc-full,html\.kc-tvsafe body>\.cs-scope,html\.kc-tvsafe body>\.cs-ads,html\.kc-tvsafe body>\.cs-flash,html\.kc-tvsafe body>\.cs-hurt\{transform:scale\(var\(--kc-inv,1\)\)/.test(src) && !/zoom/.test(src.slice(src.indexOf('const TV_CSS'), src.indexOf('let tvCss'))) && !/scale\(\.9\)/.test(src));
+  const hov = [...ui.matchAll(/([^{}]*):hover([^{}]*)\{([^}]*)\}/g)].filter((m) => /display\s*:|visibility\s*:|pointer-events\s*:/.test(m[3]) || /opacity\s*:\s*1\b/.test(m[3]) && /\s/.test(m[2].trim()));
+  check('no control in the menus is shown only on hover', hov.length === 0, hov.map((m) => m[0].slice(0, 60)).join(' | '));
+  check('small print has a floor on a TV, scaled by the text size', ['.cs-small', '.cs-tag', '.cs-tile .w', '.cs-hud', '.cs-sb table', '.cs-nav button'].every((c) => src.includes('body.kc-tv ' + c)) && /calc\(14px\*var\(--kc-f,1\)\)/.test(src));
+}
