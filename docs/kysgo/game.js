@@ -324,7 +324,7 @@ export default function start({ cfg, E, N, smoke }) {
       cam.position.set(tx + span * 0.32, span * 0.42, tz + span * 0.42); cam.lookAt(tx, 0, tz);
       shotR.render(sc, cam);
       const url = shotR.domElement.toDataURL('image/jpeg', 0.85);
-      Wd.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      Wd.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); if (Wd.dispose) Wd.dispose();
       mapShots.set(id, url); clearTimeout(shotIdle); shotIdle = setTimeout(() => { try { if (shotR) { shotR.dispose(); shotR.forceContextLoss(); } } catch (e) { /* gone */ } shotR = null; }, 4000);   // give the context back when idle
       return url;
     } catch (e) { try { if (shotR) shotR.dispose(); } catch (e2) { /* gone */ } shotR = null; return null; }   // not cached: tried again next time
@@ -618,6 +618,7 @@ export default function start({ cfg, E, N, smoke }) {
       }
       return post.rt;
     };
+    const freePost = () => { if (post.rt) { if (post.rt.depthTexture) post.rt.depthTexture.dispose(); post.rt.dispose(); post.vt.dispose(); post.rt = post.vt = null; } if (post.bt) { post.bt.dispose(); post.bt = null; } post.w = post.h = 0; };
     // tier switches that live outside the map: post defines and target, models, the dynamic player shadows
     let dsh = null;
     const applyTier = () => {
@@ -626,6 +627,7 @@ export default function start({ cfg, E, N, smoke }) {
       applyTier.done = true;
       if (P.chars) loadChars(P.hqModels ? true : undefined);   // a step down from Ultra swaps the 2K soldiers for the 1K ones
       post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0;
+      if (!P.post) freePost();   // a tier that draws straight to the screen gives the full-size picture buffers back (about 50 MB at 1080p, estimated)
       if (dsh) { dsh.dispose(); dsh = null; }
       if (P.shadows && renderer.capabilities.isWebGL2) dsh = new DynamicShadows(gfx.mobile && gfx.tier === 'ultra' ? { ...P.shadows, cascades: P.shadows.cascades.map((c) => ({ ...c, r: Math.min(c.r, 8), size: Math.min(c.size, 2048) })) } : P.shadows);   // Mobile Ultra: a 2K shadow map (48 MB less) drawn over a smaller area, so the shadows near you are sharper than desktop Ultra's (7.8 mm texels)
     };
@@ -873,7 +875,7 @@ export default function start({ cfg, E, N, smoke }) {
     }
     function buildMap(id) {
       gfx.bootMark(true); bootT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
-      if (W) { scene.remove(W.group); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }   // the placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
+      if (W) { scene.remove(W.group); if (W.dispose) W.dispose(); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }   // the placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
       mapId = id; const wx = weather && WEATHER[weather] && weather !== 'day' ? weather : null;
       W = buildWorld(E, wx ? { ...MAPS[id], build: () => applyWeather(MAPS[id].build(), wx) } : MAPS[id], scene, Q, { ...gfx.worldOpts(), dynShadows: dsh ? P.shadows.cascades.length : 0, prebaked: BAKE[id] });
       if (W.txUsed) pruneTx(W.txUsed);   // photos only the previous map or tier used leave the GPU
@@ -882,7 +884,8 @@ export default function start({ cfg, E, N, smoke }) {
       audio.indoor(() => { const c = cam.position, r = W.roofAt ? W.roofAt(c.x, c.z) : -99; return r > c.y ? 1 : 0; });   // under a roof: shots ring in the room
       if (W.B.precip && gfx.tier !== 'potato') precip = new Precip(scene, W.B.precip, gfx.tier === 'low' ? 1200 : 2600);
       const B = W.B;
-      if (sky) { scene.remove(sky); sky = null; }
+      if (sky) { scene.remove(sky); if (sky.userData.dispose) sky.userData.dispose(); sky = null; }
+      if (!P.env && envRT) { envRT.dispose(); envRT = null; envHdrOf = null; scene.environment = null; vmScene.environment = null; }   // a tier without reflections gives the old sky map back
       const lit = dressScene(scene, B, false, P.clouds, Q >= 1 ? 2048 : 1024); sunLight = lit.sun; sky = lit.sky; sunDir = lit.dir;
       sky.userData.onPhoto = () => { if (envRT) setEnv(B); };   // reflections pick up the real sky once it's in
       vmHemi.color.set(B.amb[0]); vmHemi.groundColor.set(B.amb[1]); vmSun.color.set(B.sunColor);

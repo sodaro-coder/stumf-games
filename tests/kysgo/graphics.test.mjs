@@ -37,3 +37,18 @@ export async function cleanup() {
   check('no online seat is left behind when 3D cannot start', /if \(!renderer\) \{ ended = true; try \{ if \(session\) session\.leave\(\);/.test(g));
   check('V online: hold to talk, tap for the radio menu; X with a burst gun only switches fire mode', /setTimeout\(\(\) => \{ if \(!ended && keys\.has\('KeyV'\)\) talk\(true\); \}, V_HOLD\)/.test(g) && /k === 'v' && session \? vTap : kp\(/.test(g) && /!\(k === 'x' && me\.alive && \(curWeapon\(\) \|\| \{\}\)\.burst\)/.test(g));
 }
+
+export async function leaks() {
+  const { readFileSync } = await import('node:fs');
+  const { world } = await import('./sim.test.mjs');
+  console.log('leaks: changing map, sky or quality tier gives the old GPU memory back');
+  const W = world('barracks');
+  const n = W.dispose();
+  check('a map frees its light bake, probe grid and own materials when it is left', n >= 3, n + ' things freed');
+  check('freeing twice is harmless', W.dispose() === 0);
+  const g = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8'), f = readFileSync(new URL('../../kysgo/fx.js', import.meta.url), 'utf8'), w = readFileSync(new URL('../../kysgo/world.js', import.meta.url), 'utf8');
+  check('the game frees the old map on every rebuild and after a menu map picture', /if \(W\) \{ scene\.remove\(W\.group\); if \(W\.dispose\) W\.dispose\(\);/.test(g) && /if \(Wd\.dispose\) Wd\.dispose\(\);/.test(g));
+  check('a late light-bake download for a map already left is dropped', /if \(gone \|\| !buf/.test(w));
+  check('the old sky is freed and can no longer overwrite the new map\'s reflections', /sky\.userData\.dispose\(\); sky = null;/.test(g) && /if \(!t \|\| g\.userData\.gone\) return;/.test(f) && /g\.userData\.onPhoto = null; geo\.dispose\(\); mat\.dispose\(\)/.test(f));
+  check('a tier without post effects or reflections frees their buffers', /if \(!P\.post\) freePost\(\);/.test(g) && /if \(!P\.env && envRT\) \{ envRT\.dispose\(\); envRT = null;/.test(g));
+}

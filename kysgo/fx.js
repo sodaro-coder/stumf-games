@@ -117,10 +117,11 @@ export function skyDome(scene, horizon, zenith, sunDir = [0.6, 0.7, 0.4], sunCol
   sun.position.copy(sd).multiplyScalar(280); sun.scale.setScalar(50); g.add(sun);
   g.userData.drift = mat.uniforms.drift.value;
   if (photo && photo.name) skyTexture(photo.name, photo.size || 2048).then((t) => {
-    if (!t) return;
+    if (!t || g.userData.gone) return;   // a sky that was already replaced takes no late photo
     const u = mat.uniforms; u.photo.value = t; u.photoOn.value = 1; if (photo.tint) u.tint.value.setRGB(...photo.tint);
     g.userData.photo = t; if (g.userData.onPhoto) g.userData.onPhoto(t);
   });
+  g.userData.dispose = () => { g.userData.gone = true; g.userData.onPhoto = null; geo.dispose(); mat.dispose(); sun.material.map.dispose(); sun.material.dispose(); };   // the photo itself is shared and stays cached
   scene.add(g); return g;
 }
 

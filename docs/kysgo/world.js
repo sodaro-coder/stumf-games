@@ -450,6 +450,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   const bctx = { w, d, K: opt.bakeFull ? (opt.bakeK || 6) : pre ? 2 : opt.bakeK || (quality >= 2 ? 8 : quality >= 1.5 ? 6 : quality >= 0.75 ? 4 : 2), topR, roofAt, occAt, maxH, sd, albedo };
   let { K, TW, TD, data: bake } = bakeLight(bctx, !!opt.bakeFull);
   const bakeOut = opt.bakeFull ? { key, K, TW, TD, data: bake } : null;
+  let gone = false;   // set by dispose(): late downloads for this build are dropped
   let bakeTex = new THREE.DataTexture(bake, TW, TD, THREE.RGBAFormat, THREE.UnsignedByteType);
   bakeTex.magFilter = bakeTex.minFilter = THREE.LinearFilter; bakeTex.needsUpdate = true;
   { // sun and sky for the surface shader (same numbers as the scene's lights)
@@ -515,7 +516,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // swap in the offline bake (gzipped RGBA, same layout as the quick one at its own resolution)
   if (pre && pre.enc === 'pd1' && !headless && typeof DecompressionStream !== 'undefined') {
     fetch(pre.file).then((r) => (r.ok ? new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : null)).then((buf) => {
-      if (!buf || buf.byteLength !== pre.TW * pre.TD * 4) return;
+      if (gone || !buf || buf.byteLength !== pre.TW * pre.TD * 4) return;   // the map was already left: nothing to light
       const src = new Uint8Array(buf), n = pre.TW * pre.TD; bake = new Uint8Array(n * 4); K = pre.K; TW = pre.TW; TD = pre.TD;
       for (let c = 0; c < 4; c++) for (let y = 0; y < TD; y++) { let v = 0; const o = c * n + y * TW; for (let x = 0; x < TW; x++) { v = (v + src[o + x]) & 255; bake[(y * TW + x) * 4 + c] = v; } }   // undo planar + row-delta
       const old = bakeTex; bakeTex = new THREE.DataTexture(bake, TW, TD, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -537,7 +538,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   const texSize = opt.texSize || (quality >= 1.5 ? 1024 : 512), nmOn = opt.normalMaps ?? quality >= 1, macroOn = opt.macro ?? quality >= 0.75;
   const aniso = opt.texSize ? Math.max(1, opt.aniso || 1) : Math.min(quality >= 2 ? 16 : quality >= 1.5 ? 8 : quality >= 1 ? 4 : 1, opt.aniso || 1);
   const txQ = (opt.nearestMip ?? quality < 0.75) ? 0.5 : 1, dynSh = opt.dynShadows || 0;
-  const texCache = {}, txUsed = new Set();
+  const texCache = {}, txUsed = new Set(), own = [];   // own: textures and materials only this build uses (dispose() frees them)
   const matTex = (k) => {
     if (texCache[k]) return texCache[k];
     const sf = surface(k, 128, false), mk = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; if (txQ < 0.75) t.minFilter = THREE.LinearMipmapNearestFilter; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
@@ -578,7 +579,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // roofs over buildings (look only: walls are too tall to climb)
   const roofM = worldMat('roof');
   for (const [x0, z0, x1, z1, rh, rm] of B.roofs || []) {
-    const ov = rm ? 0 : 0.6, r = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + ov, 0.3, z1 - z0 + ov), rm ? worldMat(rm) : roofM);
+    const ov = rm ? 0 : 0.6, r = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + ov, 0.3, z1 - z0 + ov), rm ? own[own.push(worldMat(rm)) - 1] : roofM);
     r.position.set((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2); group.add(r);
   }
 
@@ -595,8 +596,8 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
       lines.forEach((l, k) => g.fillText(l, cw / 2, ch / 2 + (k - (lines.length - 1) / 2) * fs * 1.08));
       const gr = g.createLinearGradient(0, 0, cw, ch); if (gr) { gr.addColorStop(0, 'rgba(255,255,255,.06)'); gr.addColorStop(1, 'rgba(0,0,0,.18)'); g.fillStyle = gr; g.fillRect(0, 0, cw, ch); }
     });
-    const t = headless ? null : new THREE.CanvasTexture(c); if (t) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; }
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), headless ? new THREE.MeshBasicMaterial() : fastMat({ map: t, macro: false, side: THREE.DoubleSide }));
+    const t = headless ? null : new THREE.CanvasTexture(c); if (t) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; own.push(t); }
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), headless ? new THREE.MeshBasicMaterial() : fastMat({ map: t, macro: false, side: THREE.DoubleSide })); own.push(m.material);
     m.position.set(s.x, s.y, s.z); m.rotation.y = s.rot; group.add(m);
     const bd = new THREE.Mesh(new THREE.BoxGeometry(s.w + 0.12, s.h + 0.12, 0.05), boardM);
     bd.position.set(s.x - Math.sin(s.rot) * 0.03, s.y, s.z - Math.cos(s.rot) * 0.03); bd.rotation.y = s.rot; group.add(bd);
@@ -765,5 +766,10 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     }
   }
   return { B, w, d, h, mat, flag, H, idx, group, placements, txUsed, groundAt, move, lavaAt, ray, thickness, los, path, walkLine, randomIn, zoneAt, siteAt, inRect,
+    // leaving this map: the light bake, the probe grid, the placeholder pictures, sign pictures and this build's own materials leave the GPU
+    // (photo textures are shared between maps and pruned by the caller; placed models keep their shared materials)
+    dispose() { if (gone) return 0; gone = true; let n = 0; const free = (o) => { if (o && o.dispose) { o.dispose(); n++; } };
+      free(bakeTex); free(probeTex); for (const t of Object.values(texCache)) { free(t.map); free(t.bump); }
+      for (const m of matCache.values()) free(m); free(roofM); free(boardM); for (const o of own) free(o); own.length = 0; return n; },
     topAt, cellTop, sunAt, probeAt, roofAt, useLight, bakeOut, chunks, sortChunks, density: (m) => MATS[MAT_LIST[m]]?.d ?? 6, matName: (m) => MAT_LIST[m], matTex: (k) => matTex(k).map };
 }
