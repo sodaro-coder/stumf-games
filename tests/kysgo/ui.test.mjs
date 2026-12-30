@@ -72,3 +72,19 @@ export async function names() {
   check('mode and level ids are unchanged', ['1v1', '2v2', '3v3', '5v5', 'dm', 'arms', 'retake', 'zombies', 'kz', 'story'].every((k) => D.MODES[k]) && ['easy', 'normal', 'hard', 'expert', 'auto'].every((k) => D.BOT_LEVELS[k]) && D.RANKS.length === 11);
   check('three radio menus of six lines each', ['v', 'x', 'c'].every((k) => D.RADIO[k].length === 6 && D.RADIO[k].every((t) => typeof t === 'string' && t.length > 2)));
 }
+
+export async function phone() {
+  console.log('phone layout: panels stay on screen, two-column pages stack, the case reel stops on the won item');
+  const reelTarget = new Function(grab('export function reelTarget', '\nexport const num').replace('export function reelTarget', 'return function reelTarget'))();
+  const cellAt = (w, gap) => [{ offsetLeft: 0, offsetWidth: w }, { offsetLeft: w + gap, offsetWidth: w }];
+  for (const [name, w, reelW] of [['desktop', 130, 720], ['phone', 108, 340]]) {
+    const [c0, c1] = cellAt(w, 8), WIN = 40; let ok = true, lo = 1e9, hi = -1e9;
+    for (const r of [0, 0.25, 0.5, 0.75, 0.999]) { const { cell, target } = reelTarget(WIN, reelW, c0, c1, r); const marker = target + reelW / 2, left = WIN * cell, off = marker - left; lo = Math.min(lo, off); hi = Math.max(hi, off); if (off < 10 || off > w - 10) ok = false; }
+    check(`${name}: the marker always lands inside the won cell`, ok, `${lo.toFixed(0)}..${hi.toFixed(0)} px into a ${w} px cell`);
+  }
+  { const [c0, c1] = cellAt(108, 8), reelW = 340, WIN = 40, marker = WIN * 138 - reelW / 2 + 65 + reelW / 2, wonLeft = WIN * 116;
+    check('the old fixed step missed the won cell on a phone (it now reads the size from the page)', marker - wonLeft > 108, `${(marker - wonLeft).toFixed(0)} px past the cell's left edge`); }
+  check('desktop numbers are unchanged', JSON.stringify(reelTarget(40, 720, ...cellAt(130, 8), 0.5)) === JSON.stringify({ cell: 138, target: 40 * 138 - 360 + 65 }));
+  check('in-match panels drop the centring shift on phones', /\.cs-panel\{transform:none!important;left:8px!important;right:8px!important/.test(src));
+  check('Play, Friends, Guns and the case view stack into one column at 760 px and below', (src.match(/class="cs-cols"/g) || []).length === 4 && /\.cs-story,\.cs-cols\{grid-template-columns:1fr!important\}/.test(src));
+}

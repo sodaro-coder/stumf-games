@@ -22,6 +22,12 @@ import { topUp as sdkTopUp } from '../sdk/topup.js';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // a whole number, whatever was sent: scores, money and rounds come from the match host and are written into the page,
 // so anything that is not a number becomes 0 (a host could otherwise send markup in their place)
+// where the case reel must stop so the marker sits on the won cell. The cell size is read from the page: phones draw
+// smaller cells (108 px, not 130), and the old fixed 138 px step left the marker past the end of the strip there.
+export function reelTarget(win, reelW, c0, c1, rnd) {
+  const cell = c0 && c1 && c1.offsetLeft > c0.offsetLeft ? c1.offsetLeft - c0.offsetLeft : 138, w = c0 && c0.offsetWidth ? c0.offsetWidth : cell - 8;
+  return { cell, target: win * cell - reelW / 2 + w / 2 + (rnd - 0.5) * (w - 30) };
+}
 export const num = (v) => (Number.isFinite(+v) ? Math.trunc(+v) : 0);
 const $ = (sel, root = document) => root.querySelector(sel);
 const fmtT = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -177,7 +183,7 @@ const MENU_CSS = `
 .cs-tile.mythic{border-color:var(--rc);animation:csMyth 2.4s ease-in-out infinite}.cs-tile.mythic .img{position:relative;overflow:hidden}
 .cs-tile.mythic .img::after{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.22) 50%,transparent 65%);animation:csSweep 3s linear infinite;pointer-events:none}
 @keyframes csMyth{0%,100%{box-shadow:0 0 6px 1px var(--rc)}50%{box-shadow:0 0 18px 5px var(--rc)}}@keyframes csSweep{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
-@media (max-width:760px){.cs-story{grid-template-columns:1fr!important}}
+@media (max-width:760px){.cs-story,.cs-cols{grid-template-columns:1fr!important}}   /* two-column pages stack on a phone (Play, Friends, Guns and the case view had fixed columns and overlapped) */
 @media (prefers-reduced-motion:reduce){.cs-tile.mythic,.cs-tile.mythic .img::after{animation:none}}
 .cs-tile .img{height:96px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 60%,var(--rc,#3d7dff)33 0,transparent 70%),linear-gradient(180deg,#2a3039,#1d2128)}
 .cs-tile canvas{width:100%;height:96px;display:block}
@@ -380,7 +386,7 @@ const MENU_CSS = `
  .cs-card{padding:9px;min-width:0}
  .cs-modal{place-items:end center;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
  .cs-modal>.cs-card{width:100%;max-height:86dvh;border-radius:14px}
- .cs-panel{left:8px!important;right:8px!important;top:calc(env(safe-area-inset-top,0px) + 8px)!important;bottom:calc(env(safe-area-inset-bottom,0px) + 8px)!important;width:auto!important;min-width:0!important;max-width:none;max-height:none;overflow:auto}
+ .cs-panel{transform:none!important;left:8px!important;right:8px!important;top:calc(env(safe-area-inset-top,0px) + 8px)!important;bottom:calc(env(safe-area-inset-bottom,0px) + 8px)!important;width:auto!important;min-width:0!important;max-width:none;max-height:none;overflow:auto}
  .cs-panel>div{min-width:0!important;width:100%}
  .cs-reel{height:126px}.cs-reel .cell{width:108px;height:108px}.cs-reel .cell canvas{height:64px}
  .cs-hud.touch .tl{left:calc(env(safe-area-inset-left,0px) + 7px);top:calc(env(safe-area-inset-top,0px) + 7px)}
@@ -714,7 +720,7 @@ export class Menu {
       <div class="cs-small cs-mut" style="margin:-6px 0 14px">${MODES[s.mode].about ? esc(MODES[s.mode].about) + (MODES[s.mode].kind === 'kz' ? '' : ' · bots fill empty slots') : `${MODES[s.mode].bomb ? 'Bomb defusal' : 'Combat only: no kill when time runs out = draw'} · first to ${MODES[s.mode].winTo} · bots fill empty slots`}</div>
       <div class="cs-maps">${Object.values(MAPS).filter(fits).map((m) => `<div class="cs-map ${s.map === m.id ? 'on' : ''}" data-map="${m.id}"><canvas width="440" height="260" data-mapprev="${m.id}"></canvas><span class="ck"></span><div class="nm">${esc(m.name)}<small>parody of ${esc(m.parody)}</small></div></div>`).join('')}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="cs-btn alt" id="pEdit">🛠 Map editor</button><button class="cs-btn alt" id="pComm">🌍 Community maps</button>${MAPS[s.map] && MAPS[s.map].custom ? '<button class="cs-btn alt" id="pEditThis">✏️ Edit this map</button>' : ''}</div>
-      <div style="display:grid;grid-template-columns:1fr 340px;gap:22px;margin-top:20px">
+      <div class="cs-cols" style="display:grid;grid-template-columns:1fr 340px;gap:22px;margin-top:20px">
         <div><div class="cs-sec">Lobby</div><div class="cs-seg">${[['bots', 'Offline with bots'], ['pub', 'Host public'], ['priv', 'Host private'], ['ranked', '🏆 Ranked']].map(([k, n]) => `<button data-host="${k}" class="${s.host === k ? 'on' : ''}">${n}</button>`).join('')}</div>
           <div class="cs-sec">Weather</div><div class="cs-seg">${Object.entries(WEATHER).map(([k, w]) => `<button data-wx="${k}" class="${(s.weather || 'day') === k ? 'on' : ''}">${esc(w.name)}</button>`).join('')}</div>
           <div class="cs-sec">Bot difficulty</div><div class="cs-seg">${Object.entries(BOT_LEVELS).filter(([k, b]) => !b.hidden && (s.host !== 'ranked' || RANKED_BOTS.includes(k))).map(([k, b]) => `<button data-bot="${k}" class="${s.bot === k ? 'on' : ''}">${b.name}</button>`).join('')}</div>
@@ -954,7 +960,7 @@ export class Menu {
     const c = CRATES.find((x) => x.id === id), m = document.createElement('div'); m.className = 'cs cs-modal';
     const fake = c.items.slice().sort((a, b) => b.tier - a.tier).map((d, k) => ({ uid: 'c' + k, def: d.id, float: 0.06, seed: 7, st: false }));
     m.innerHTML = `<div class="cs-card" style="width:min(1040px,96vw);padding:0"><div class="cs-row" style="padding:14px 18px;border-bottom:1px solid #2e343d"><b style="font-size:18px;letter-spacing:.04em">${esc(c.name)}</b><span class="cs-mut cs-small">${esc(c.desc)}</span><span style="flex:1"></span><button class="cs-btn alt sm" data-x>✕</button></div>
-      <div style="display:grid;grid-template-columns:240px 1fr;gap:18px;padding:18px"><div><canvas width="300" height="150" style="width:100%"></canvas>
+      <div class="cs-cols" style="display:grid;grid-template-columns:240px 1fr;gap:18px;padding:18px"><div><canvas width="300" height="150" style="width:100%"></canvas>
         <div style="margin:10px 0">${crateOdds(c).map((o) => `<div class="cs-row cs-small" style="margin:3px 0"><i style="width:10px;height:10px;border-radius:2px;background:${o.color};display:inline-block"></i>${esc(o.name)}<span style="flex:1"></span>${o.pct < 1 ? o.pct.toFixed(2) : o.pct.toFixed(1)}%</div>`).join('')}</div>
         <button class="cs-go" style="width:100%;justify-content:center;font-size:16px;padding:12px" data-open>UNLOCK · 🪙 ${c.price}</button><div class="cs-small cs-mut" style="margin-top:8px">You have 🪙 ${this.P.d.coins.toLocaleString()}</div></div>
       <div style="max-height:62vh;overflow:auto"><div class="cs-tiles">${fake.map((i) => itemCard(i)).join('')}</div></div></div></div>`;
@@ -972,7 +978,7 @@ export class Menu {
     m.innerHTML = `<div class="cs-card" style="width:min(760px,96vw)"><b>${esc(c.name)}</b><div class="cs-reel" style="margin-top:10px"><div class="strip">${filler.map((it) => { const inf = itemInfo(it); return `<div class="cell" style="border-color:${inf.rarity.color};background:radial-gradient(ellipse at 50% 45%,${inf.rarity.color}40,transparent 70%),#1d2128"><canvas width="260" height="160" data-draw="${esc(it.uid)}"></canvas><div>${esc(inf.wpn)}</div><div class="cs-mut">${esc(inf.finish)}</div></div>`; }).join('')}</div><div class="mark"></div></div>
       <div id="won" style="margin-top:12px;min-height:60px"></div></div>`;
     document.body.appendChild(m); paintAll(m, filler);
-    const strip = $('.strip', m), reel = $('.cs-reel', m), cell = 138, target = WIN * cell - reel.clientWidth / 2 + 65 + (Math.random() - 0.5) * 100;
+    const strip = $('.strip', m), reel = $('.cs-reel', m), { cell, target } = reelTarget(WIN, reel.clientWidth, strip.children[0], strip.children[1], Math.random());
     let t0 = performance.now(); const dur = 5200; this.h.sound('tick');
     let lastCell = -1;
     const anim = (now) => {
@@ -1026,7 +1032,7 @@ export class Menu {
     let list = [], trades = [];
     try { [list, trades] = await Promise.all([P.friends(), P.trades()]); } catch (e) { B.innerHTML = `<div class="cs-mut">${esc(e.message)}</div>`; return; }
     const tile = (it) => itemCard({ ...it, uid: 'x' + it.uid });
-    B.innerHTML = `<div style="display:grid;grid-template-columns:minmax(280px,380px) 1fr;gap:20px">
+    B.innerHTML = `<div class="cs-cols" style="display:grid;grid-template-columns:minmax(280px,380px) 1fr;gap:20px">
       <div><div class="cs-panel2"><h3>Add a friend</h3><div class="bd"><div class="cs-row"><input id="fAdd" placeholder="Username (or Name#1234)" style="flex:1"><button class="cs-btn" id="fAddGo">Add</button></div>
         <div class="cs-small cs-mut" style="margin-top:6px">You are <b style="color:#fff">${P.username ? '@' + esc(P.username) : esc(P.d.name || 'Player') + '#' + esc(P.tag || '')}</b>${P.username ? '' : ' · pick a username in Profile so friends can find you'}</div></div></div>
         <div class="cs-panel2"><h3>Friends (${list.filter((f) => f.state === 'accepted').length})</h3><div class="bd" id="fList">${list.map((f) => `<div class="cs-row" style="margin-bottom:8px"><div style="flex:1;min-width:0"><b>${esc(f.name)}</b><span class="cs-mut">${f.username ? ' @' + esc(f.username) : '#' + esc(f.tag)}</span><div class="cs-small cs-mut">${f.state === 'accepted' ? 'friend' : f.incoming ? 'wants to be friends' : 'request sent'}</div></div>
@@ -1146,7 +1152,7 @@ export class Menu {
     const bar = (wid) => { const xp = P.gun(wid).xp, l = gunLevel(xp); if (l >= GUN_MAX) return 100; const a = xpForLevel(l), b = xpForLevel(l + 1); return Math.round((xp - a) / (b - a) * 100); };
     const cats = [['rifle', 'Rifles'], ['sniper', 'Snipers'], ['smg', 'SMGs'], ['heavy', 'Heavy'], ['pistol', 'Pistols']];
     const g = P.gun(sel), L = lvlOf(sel), slotName = { optic: 'Optic', muzzle: 'Muzzle', reticle: 'Scope reticle' };
-    B.innerHTML = `<div style="display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px">
+    B.innerHTML = `<div class="cs-cols" style="display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px">
       <div class="cs-panel2" style="max-height:70vh;overflow:auto"><div class="bd">${cats.map(([c, n]) => `<div class="cs-h" style="margin-top:6px">${n}</div>` + list.filter((w) => w.cat === c).map((w) => `
         <div class="cs-card" data-gun="${w.id}" style="margin-bottom:6px;cursor:pointer;${w.id === sel ? 'outline:2px solid var(--acc,#e8a33a)' : ''}"><div class="cs-row"><img src="${weaponIcon(w.id)}" style="height:18px;opacity:.9"><b class="cs-small">${esc(w.name)}</b><span style="flex:1"></span><span class="cs-small">${lvlOf(w.id) >= GUN_MAX ? '★ ' : ''}Lv ${lvlOf(w.id)}</span></div>
         <div class="cs-bar" style="margin-top:6px"><i style="width:${bar(w.id)}%"></i></div></div>`).join('')).join('')}</div></div>
