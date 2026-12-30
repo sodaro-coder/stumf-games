@@ -159,9 +159,14 @@ export function moveStep(W, p, inp, dt, maxSpeed) {
   }
   if (!inp.jump) p.jumpHeld = false;
   clampVelocity(p);
+  const x0 = p.x, z0 = p.z;
   slideMove(W, p, dt, PHYS.radius, onGround ? CVARS.sv_stepsize : 0.05);
   p.y += p.vy * dt;
   const g2 = W.groundAt(p.x, p.z, p.y);
+  // walking down a ramp the feet stay on it. Without this the floor fell away a few centimetres every tick, so a run
+  // downhill was mostly "in the air": no friction, and the shots took the jumping penalty (measured at 6 m/s on a
+  // 0.35 slope: airborne 91% of the time). Only for a drop a slope explains (up to ~48 degrees); a ledge is still a fall.
+  if (onGround && !hop && p.vy <= 0 && p.y > g2 && p.y - g2 <= Math.hypot(p.x - x0, p.z - z0) * 1.1 + 0.02) p.y = g2;
   if (p.y < g2) { p.y = g2; if (p.vy < 0) p.vy = 0; }
   p.onGround = p.y <= g2 + 0.02;
   p.landT = p.onGround ? (p.wasAirEnd ? 0 : (p.landT ?? 9) + dt) : 9; p.wasAirEnd = !p.onGround;

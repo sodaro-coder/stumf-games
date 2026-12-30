@@ -617,8 +617,13 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // highest floor under a circle that's within stepping reach of the feet (what you stand on)
   const groundAt = (x, z, feet, r = R) => {
     let g = -50;
+    // standing on a ramp you stand on the slope under you. Each ramp cell used to answer with its nearest point, and the
+    // flat at the top counted too, so a ramp walked like a staircase: level for 40 cm, then a drop of up to 20 cm.
+    const oi = idx(Math.floor(x), Math.floor(z)), own = oi < 0 ? -1 : rid[oi], lip = own >= 0 ? Math.max(ramps[own].h0, ramps[own].h1) : 0, here = own >= 0 ? slope(own, x, z) : 0;
     for (let zz = Math.floor(z - r); zz <= Math.floor(z + r); zz++) for (let xx = Math.floor(x - r); xx <= Math.floor(x + r); xx++) {
-      const hh = cellTop(xx, zz, x, z); if (hh <= feet + PHYS.step + 1e-3 && hh > g) g = hh;
+      let hh;
+      if (own >= 0) { const i = idx(xx, zz), q = i < 0 ? -2 : rid[i]; hh = q === own || (q === -1 && Math.abs(h[i] - lip) < 0.011) ? here : cellTop(xx, zz, x, z); } else hh = cellTop(xx, zz, x, z);
+      if (hh <= feet + PHYS.step + 1e-3 && hh > g) g = hh;
     }
     return g;
   };
