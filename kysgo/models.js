@@ -1100,7 +1100,7 @@ const REAL_LEN = { g_glock: 0.24, g_usp: 0.25, g_p2000: 0.23, g_p250: 0.26, g_fi
   g_mac10: 0.3, g_mp9: 0.52, g_mp7: 0.64, g_ump: 0.69, g_p90: 0.5, g_bizon: 0.66, g_mag7: 0.55, g_sawedoff: 0.62, g_m249: 1.04, g_negev: 1.0,
   g_famas: 0.757, g_aug: 0.79, g_g3sg1: 1.02, g_scar20: 1.0, g_zeus: 0.21 };
 export const REAL_NADE = { he: 'frag', smoke: 'g_smoke', flash: 'g_flash', molotov: 'g_molotov', incendiary: 'g_incendiary', decoy: 'g_decoy' };
-const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: {}, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^ak body': { rear: 0.3 } } }, aks: {}, mp5: {}, deagle: {}, shotgun_m4: {}, shotgun_870: {}, sniper: {} };   // per-model nudges (metres) after the automatic fit
+const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: {}, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^ak body': { rear: 0.3 } } }, aks: {}, mp5: {}, deagle: { hideMat: '^Bullet$' }, shotgun_m4: {}, shotgun_870: {}, sniper: {} };   // per-model nudges (metres) after the automatic fit
 const realCache = new Map();
 export function releaseRealGuns() { for (const p of realCache.values()) p.then((R) => R && R.m && R.m.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); })); }
 export function realGunFile(mid, tier) {
@@ -1129,6 +1129,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null) {
     for (const c of g.children) if (!keep.has(c)) hide(c);
     if (ud.leftArm && ud.leftArm.userData.shell) ud.leftArm.userData.shell.visible = false;
     src.traverse((o) => { if (o.isMesh) { o.castShadow = !hands; o.frustumCulled = false; } });
+    if (tw.hideMat) { const re = new RegExp(tw.hideMat); src.traverse((o) => { if (o.isMesh && re.test(o.material.name || '')) o.visible = false; }); }   // a display piece that came with the file: the Deagle's loose cartridge hung in the air under the barrel
     // per-part fixes (REAL_FIT parts): the AK's butt pad is mapped onto a pale, fully metallic patch of the atlas and read
     // as a white block; it is black rubber
     if (hands) src.traverse((o) => { if (o.isMesh) o.material = vmGunMat(o.material); });
