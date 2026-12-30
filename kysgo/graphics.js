@@ -85,7 +85,10 @@ export class GraphicsSettingsManager {
     let q = setting;
     if (this.auto) {
       const saved = +(store.get('cs:autoq') || 0), weak = (nav.hardwareConcurrency || 4) <= 4 || (nav.deviceMemory || 8) <= 4 || /Mobi|Android|iPhone|iPad|CrOS|PlayStation|Nintendo|SMART-TV|SmartTV|Tizen|Web0S|webOS|CrKey|AFT[A-Z]/i.test(nav.userAgent || '');   // phones, Chromebooks, TV browsers and handheld consoles start on Low (Xbox: Ultra, below)
-      q = QSTEPS.includes(saved) && saved < 2 ? saved : weak ? 0.75 : 1;
+      // a remembered top tier counts where Auto is allowed to reach it by itself: recent iPhones (rememberHeadroom below) and the
+      // Xbox. It used to be thrown away for everyone, and an iPhone that had just earned the step up was sent down to
+      // Performance for its next match instead, because a phone falls back to the 'weak' guess.
+      q = QSTEPS.includes(saved) && (saved < 2 || this.iosVer >= 17 || this.xbox) ? saved : weak ? 0.75 : 1;
       if (this.xbox && !saved) q = QSTEPS[4];   // Edge on Xbox: the console's GPU gets the showcase tier (stepped down if it can't hold it)
       // iPhone / iPad: Apple's phone GPUs are strong (A12 and later run iOS 17+), so they start on High with the real
       // models, once (a phone that saved Performance before this gets High once too); Auto still steps down from there.

@@ -34,3 +34,14 @@ export async function skins() {
   const fx = readFileSync(new URL('fx.js', K), 'utf8'); const keys = [...fx.matchAll(/'([^']+)': (?:'(?:spin|shake|jiggle)'|\{ colors:)/g)].map((m) => m[1]).filter((k) => !finishes.has(k) && !knives.has(k));
   check('inspect and kill-effect tables too', keys.length === 0, keys.join(', '));
 }
+
+export async function pad() {
+  console.log('controls: touch and controller players can plant, and a controller turns at a usable speed');
+  const g = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8'), gp = readFileSync(new URL('../../kysgo/gamepad.js', import.meta.url), 'utf8');
+  check('the bomb is in the touch/pad weapon cycle', /const order = \[1, 2, 3, 5\]\.filter\(\(k\) => me\.inv\[k\]\)/.test(g));
+  check('holding USE or FIRE plants for clients too (the flag read only the mouse and E)', /const fl = \(me\.cur === 5 && \(mouseBtn\[0\] \|\| kd\('KeyE'\) \|\| E\.input\.touch\.buttons\.has\('use'\) \|\| E\.input\.touch\.buttons\.has\('fire'\)\)/.test(g));
+  // the pad adds sens * 1050 * dt look units per frame at full stick (gamepad.js); the game turns S.sens * 0.022 degrees per unit
+  const padUnits = +(gp.match(/\* (\d+) \* dt;/) || [])[1], m = g.match(/sens: \(\) => \(S\.touchSens \|\| 1\) \* (\d+) \/ (\d+) \/ Math\.max\(0\.002, S\.sens \* 0\.022\)/);
+  const degPerSec = (S) => (m ? (1 * +m[1] / +m[2] / Math.max(0.002, S * 0.022)) : 1) * padUnits * S * 0.022;
+  check('full stick turns about 220 degrees a second at any mouse sensitivity (was about 37 at the defaults)', !!m && Math.abs(degPerSec(1.6) - 220) < 1 && Math.abs(degPerSec(0.5) - 220) < 1 && Math.abs(degPerSec(4) - 220) < 1, `${Math.round(degPerSec(1.6))} deg/s; before: ${Math.round(padUnits * 1.6 * 0.022)} deg/s`);
+}
