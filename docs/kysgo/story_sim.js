@@ -4,6 +4,7 @@
 // the host broadcasts the story state (objective, markers, timers, boss) as an event and clients draw it.
 import { Match, moveStep } from './sim.js';
 import { W_BY_ID, MODES, PHYS } from './data.js';
+import { lineTime } from './story_time.js';
 import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS } from './story.js';
 
 const ENEMY_GUNS = [['glock', 'mac10'], ['mac10', 'galil'], ['galil', 'ak47', 'mp9'], ['ak47', 'galil', 'p90'], ['ak47', 'm4a4', 'p90'], ['ak47', 'm4a4', 'ssg08'], ['ak47', 'awp', 'm4a1s']];
@@ -152,7 +153,7 @@ export class StoryMatch extends Match {
     }
     const lines = this.lines(raw); this.skipVotes.clear();
     this.event('cut', { lines, title, which });
-    let acc = 0; this.dirs = lines.map((l) => { const d = { t: acc, o: l.o, who: l.who }; acc += 1.6 + l.text.length * 0.045 + ((l.o && l.o.hold) || 0); return d; }).filter((d) => d.o); this.sceneClock = 0;
+    let acc = 0; this.dirs = lines.map((l) => { const d = { t: acc, o: l.o, who: l.who }; acc += lineTime(l); return d; }).filter((d) => d.o); this.sceneClock = 0;
     const t = Math.min(120, 1.5 + acc);
     if (which === 'scene') this.sceneT = t;
     return t;

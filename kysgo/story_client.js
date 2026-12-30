@@ -6,11 +6,11 @@
 // tick() every frame, and shot() while a cutscene plays.
 import * as THREE from '../sdk/three.module.min.js';
 import { CHARACTERS, MISSIONS, CHAPTERS, SQUAD } from './story.js';
+import { lineTime, spoken } from './story_time.js';
 
 const COLORS = { headliner: '#d070ff', radio: '#a8b4bc', dad: '#c8a050', danny: '#f2b080', doctor: '#cfe0ea', nurse: '#cfe0ea', enemy: '#c8c8c8', wiener: '#e8613a', cancer: '#9ad0ff', ricky: '#c07aff', igor: '#8fd06a', recruit: '#d8d8a0', boss: '#ff3b3b', command: '#ffb04a', tape: '#9ad0ff', squad: '#ffffff' };
 const VOICE = { headliner: [1.35, 0.9], radio: [0.85, 1.25], dad: [0.55, 0.92], danny: [1.7, 1.1], doctor: [0.95, 0.95], nurse: [1.15, 1.0], bouncer: [0.6, 1.0], boss: [0.6, 1.0], ricky: [1.2, 1.05], igor: [0.75, 0.95], cancer: [0.9, 0.95], tape: [0.88, 0.92], wiener: [0.8, 1.05], command: [1.0, 1.15], recruit: [1.25, 1.1] };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const lineTime = (l) => 1.6 + String(l.text).length * 0.045 + ((l.o && l.o.hold) || 0);   // the same pace the host uses (story_sim.js scene())
 const stage = (t) => /^\(.*\)$|^\*.*\*$/.test(String(t).trim());   // "(laughing)", "*coughs*": a stage direction, not spoken
 
 export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDirect, music }) {
@@ -215,8 +215,9 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   const rings = [];
   // ---- state ----
   let camRef = null;
-  let S = null, cutQ = [], cutT = 0, cutAll = [], cutT0 = 0, talkQ = [], talkT = 0, barkT = 0, focusT = 0, groundAt = () => 0, lineIdx = 0, shotT = 0;
-  const say = (l, scene = true) => { if (!stage(l.text) && l.who !== 'credits' && audio && audio.say) { const v = VOICE[l.who] || [1, 1]; audio.say(String(l.text).replace(/\([^)]*\)|\*[^*]*\*/g, '').trim(), v[0], v[1], { who: l.who, scene }); } };   // each character keeps their own voice; a scene line cuts in, a mid-fight line waits its turn
+  let S = null, cutQ = [], cutT = 0, cutAll = [], cutT0 = 0, talkQ = [], talkT = 0, talkWait = 0, barkT = 0, focusT = 0, groundAt = () => 0, lineIdx = 0, shotT = 0;
+  const warm = (lines) => { if (audio && audio.warm) for (const l of lines || []) if (!stage(l.text) && l.who !== 'credits') audio.warm(spoken(l.text), l.who); };   // fetch a scene's voices as it starts, so each line speaks on time
+  const say = (l, scene = true) => { if (!stage(l.text) && l.who !== 'credits' && audio && audio.say) { const v = VOICE[l.who] || [1, 1]; audio.say(spoken(l.text), v[0], v[1], { who: l.who, scene }); } };   // each character keeps their own voice; a scene line cuts in, a mid-fight line waits its turn
   function showLine() {
     const l = cutQ[0]; document.body.classList.toggle('sc-cutting', !!l);
     if (!l) { $('.sc-cut').style.display = 'none'; return; }
@@ -333,10 +334,10 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   return {
     onEvent(type, data) {
       if (type === 'cut') { { const c = $('.sc-card'); if (c.style.display !== 'none' && c.style.opacity !== '0') { c.style.opacity = 0; setTimeout(() => { if (c.style.opacity === '0') c.style.display = 'none'; }, 650); } }   // the scene starts now: the title card makes way (it hid the first lines)
-        barkT = 0; $('.sc-bark').style.opacity = 0; $('.sc-unlock').style.display = 'none'; cutAll = (data.lines || []).slice(); cutQ = cutAll.slice(); cutT0 = performance.now(); lineIdx = 0; $('.sc-title').textContent = data.title || ''; $('.sc-skip').textContent = 'tap / Space / A: skip'; talkQ = []; talkT = 0; $('.sc-talk').style.opacity = 0; showLine(); }
+        barkT = 0; $('.sc-bark').style.opacity = 0; $('.sc-unlock').style.display = 'none'; cutAll = (data.lines || []).slice(); warm(cutAll); cutQ = cutAll.slice(); cutT0 = performance.now(); lineIdx = 0; $('.sc-title').textContent = data.title || ''; $('.sc-skip').textContent = 'tap / Space / A: skip'; talkQ = []; talkT = 0; $('.sc-talk').style.opacity = 0; showLine(); }
       if (type === 'cutSkip') { flushCut(); endCut(); }
       if (type === 'skipVotes') $('.sc-skip').textContent = `skip: ${data.n} of ${data.need} want to skip`;
-      if (type === 'talk') { talkQ.push(...(data.lines || [])); if (talkT <= 0) nextTalk(); }
+      if (type === 'talk') { warm(data.lines); talkQ.push(...(data.lines || [])); if (talkT <= 0) nextTalk(); }
       if (type === 'story') { S = data; render(); }
       if (type === 'obj' && audio) audio.play('radio');
       if (type === 'bark' && !talkT && !cutQ.length) { const el = $('.sc-bark'); el.style.setProperty('--c', COLORS[data.who] || '#fff'); el.innerHTML = `<b>${esc(data.name)}:</b> ${esc(data.text)}`; el.style.opacity = 1; barkT = 3.2; }
@@ -399,7 +400,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
         const cur = cutAll.length - cutQ.length;
         if (idx >= cutAll.length) endCut(); else if (idx > cur) { cutQ = cutAll.slice(idx); if (idx > 0) $('.sc-title').textContent = ''; showLine(); }
       }
-      if (talkT > 0) { talkT -= dt; if (talkT <= 0) nextTalk(); }
+      if (talkT > 0) { talkT -= dt; if (talkT <= 0) { if (talkWait < 3 && audio && audio.talking && audio.talking()) { talkT = 0.1; talkWait += 0.1; } else { talkWait = 0; nextTalk(); } } }   // a voice still speaking (a slow first download) gets up to 3 s more before the next line
       if (barkT > 0) { barkT -= dt; if (barkT <= 0) $('.sc-bark').style.opacity = 0; }
       if (focusT > 0) { focusT -= dt; if (focusT <= 0) $('.sc-focus').style.display = 'none'; }
       for (const o of markerObjs.values()) { const u = o.userData; u.ring.rotation.z += dt * 0.8; if (u.core) u.core.rotation.y += dt * 1.5; u.pillar.material.opacity = 0.12 + Math.sin(now * 3) * 0.05; }

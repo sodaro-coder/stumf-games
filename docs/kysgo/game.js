@@ -38,6 +38,7 @@ import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlaye
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
+import { budgetCache } from './lru.js';
 import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT } from './vmanim.js';
 let pmT = 0;
 
@@ -101,14 +102,18 @@ const CASE_SURF = { metal: [1.15, 1, 9000], cred: [1.1, 1, 8000], cblue: [1.1, 1
 const STEP_SND = { metal: [1800, 0.07, 'clank'], cred: [1500, 0.06, 'clank'], cblue: [1500, 0.06, 'clank'], cgreen: [1500, 0.06, 'clank'], corange: [1500, 0.06, 'clank'], bus: [1600, 0.06, 'clank'],
   wood: [600, 0.06, 'knock'], crate: [650, 0.06, 'knock'], darkwood: [550, 0.06, 'knock'], fence: [700, 0.05, 'knock'], roof: [600, 0.05, 'knock'],
   sand: [900, 0.07, 'soft'], dirt: [700, 0.07, 'soft'], grass: [800, 0.08, 'soft'], carpet: [500, 0.05, 'soft'] };
+const MAX_LIVE = 48, VO_KEEP = 150;   // most recorded sounds at once; seconds of decoded speech kept (about 29 MB at 48 kHz, estimated)
 function makeAudio(getVol) {
-  let ctx = null, master = null, verb = null, mlp = null, occl = null;
+  let ctx = null, master = null, verb = null, mlp = null, occl = null, voOut = null, live = 0;
   const ensure = () => {
-    if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); master = ctx.createGain(); mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 20000; master.connect(mlp); mlp.connect(ctx.destination);   // mlp: the world goes muffled (dying, memories)
+    if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); master = ctx.createGain(); mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 20000; master.connect(mlp);   // mlp: the world goes muffled (dying, memories)
+      // everything ends in a limiter: a full firefight plus a grenade used to add up past full scale and crackle
+      let end = ctx.destination; if (ctx.createDynamicsCompressor) { const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 9; lim.ratio.value = 14; lim.attack.value = 0.003; lim.release.value = 0.18; lim.connect(ctx.destination); end = lim; }
+      mlp.connect(end); voOut = ctx.createGain(); voOut.connect(end);   // voOut: recorded speech follows the volume setting but skips the muffle, so story lines stay clear in those scenes
       // a cheap echo for far shots: a feedback delay through a lowpass
       verb = ctx.createDelay(1); verb.delayTime.value = 0.13; const fb = ctx.createGain(); fb.gain.value = 0.35; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
       verb.connect(lp); lp.connect(fb); fb.connect(verb); lp.connect(master); }
-    if (ctx.state === 'suspended') ctx.resume(); master.gain.value = getVol(); loadSamples(); return ctx; };
+    if (ctx.state === 'suspended') ctx.resume(); master.gain.value = getVol(); voOut.gain.value = getVol(); loadSamples(); return ctx; };
   addEventListener('pointerdown', ensure); addEventListener('keydown', ensure);
   let noiseBuf = null;
   const noise = () => { if (!noiseBuf) { noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = ctx.createBufferSource(); s.buffer = noiseBuf; return s; };
@@ -118,7 +123,8 @@ function makeAudio(getVol) {
     for (const n of SND_FILES) { if (t === 'lo' && n.endsWith('_far')) continue;
       fetch('snd/' + t + '/' + n + '.mp3').then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? ctx.decodeAudioData(b) : null)).then((buf) => { if (buf && sLoaded === t) bufs.set(n, buf); }).catch(() => {}); } };
   const sample = (n, v, pan, { rate = 1, lp = 0, wet = 0, delay = 0 } = {}) => { const b = bufs.get(n); if (!b) return false;
-    const s0 = ctx.createBufferSource(), g = ctx.createGain(); s0.buffer = b; s0.playbackRate.value = rate; g.gain.value = v; s0.connect(g);
+    if (live >= MAX_LIVE && v < 0.3) return true;   // a very busy moment: the quiet far-off sounds are the ones left out
+    const s0 = ctx.createBufferSource(), g = ctx.createGain(); s0.buffer = b; live++; s0.onended = () => { live--; }; s0.playbackRate.value = rate; g.gain.value = v; s0.connect(g);
     let node = g; if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; g.connect(f); node = f; }
     node.connect(out(pan, wet)); s0.start(ctx.currentTime + delay); return true; };
   // a recorded shot: the close recording fading into the far one with distance (muffled by out()), its tail through the
@@ -224,20 +230,21 @@ function makeAudio(getVol) {
   const voiceFor = (who) => { if (!voices.length) loadVoices(); if (!voices.length) return null; let h = 7; for (const c of String(who || 'announcer')) h = (h * 31 + c.charCodeAt(0)) >>> 0; const pref = voices.filter((v) => /Google|Microsoft|Daniel|Alex|Samantha|Fred|Arthur|Aaron|Karen/i.test(v.name)); const pool = pref.length >= 2 ? pref : voices; return pool[h % pool.length]; };
   // recorded voices (voicebuild.py: a neural voice per character): every scripted line has a real recording in vo/;
   // the browser's text-to-speech is only the fallback (players' typed radio chat, or before the index has loaded)
-  let VO = null, voNode = null, voUntil = 0;
-  const voBufs = new Map();
+  let VO = null, voNode = null, voUntil = 0, voSeq = 0;
+  const voBufs = budgetCache(VO_KEEP);   // decoded speech kept in memory, in seconds; older lines are decoded again if replayed (their files stay in the browser's cache)
   try { fetch('vo/index.json').then((r) => (r.ok ? r.json() : null)).then((d) => { VO = d; }).catch(() => {}); } catch (e) { /* offline */ }
-  const voGet = (id) => { if (!voBufs.has(id)) voBufs.set(id, fetch('vo/' + id + '.mp3').then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? ctx.decodeAudioData(b) : null)).catch(() => null)); return voBufs.get(id); };
+  const voGet = (id) => { let p = voBufs.get(id); if (!p) { p = fetch('vo/' + id + '.mp3').then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? ctx.decodeAudioData(b) : null)).then((buf) => { if (buf) voBufs.cost(id, buf.duration); else voBufs.delete(id); return buf; }).catch(() => { voBufs.delete(id); return null; }); voBufs.set(id, p, 0); } return p; };
   const voSay = (text, o) => {
     const id = VO && VO[(o.who || 'announcer:classic') + '|' + text]; if (!id || !ensure()) return false;
     const scene = !!o.scene, now = performance.now();
     if (!scene && (now < voUntil || now < sceneTalk)) return true;   // someone is talking: the line is skipped (it was recorded, so never robot-voiced)
     if (scene) { try { if (voNode) voNode.stop(); } catch (e) { /* ended */ } try { speechSynthesis.cancel(); } catch (e) { /* none */ } }
     voUntil = now + 400 + text.length * 60;   // until the clip reports its real length
+    const mine = ++voSeq;
     voGet(id).then((buf) => {
-      if (!buf) return;
+      if (!buf || mine !== voSeq) return;   // a newer line started while this one was still downloading: it stays silent instead of talking over it
       const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf; g.gain.value = 1.25;   // master already carries the volume setting
-      src.connect(g); g.connect(master); src.start(); voNode = src;
+      src.connect(g); g.connect(voOut); src.start(); voNode = src;
       voUntil = performance.now() + buf.duration * 1000 + 150; if (scene) sceneTalk = voUntil;
     });
     return true;
@@ -253,7 +260,7 @@ function makeAudio(getVol) {
   } catch (e) { /* no voices */ } };
   return {
     wake: () => ensure(),   // the first controller press starts the sound (browsers only allow audio after an input)
-    play(name, vol = 1, pan = 0, extra) { if (!ensure()) return; far = 0; try { const pp = Math.max(-1, Math.min(1, pan)); if (GUN_SND[name]) { if (!shotSample(name, vol, pp)) gun(GUN_SND[name], vol, pan); } else if (!foley(name, vol, pp, extra)) { const fb = SND[name] ? name : FOLEY_FB[name] || (name === 'case' ? 'shell' : null); if (fb && SND[fb]) SND[fb](vol, pp, extra); } } catch (e) { /* audio busy */ } },
+    play(name, vol = 1, pan = 0, extra) { if (!ensure()) return; far = 0; try { const pp = Math.max(-1, Math.min(1, pan)); if (GUN_SND[name]) { if (!shotSample(name, vol, pp)) gun(GUN_SND[name], vol, pp); } else if (!foley(name, vol, pp, extra)) { const fb = SND[name] ? name : FOLEY_FB[name] || (name === 'case' ? 'shell' : null); if (fb && SND[fb]) SND[fb](vol, pp, extra); } } catch (e) { /* audio busy */ } },
     setTier(t) { sTier = t === 'lo' ? 'lo' : 'hi'; if (ctx) loadSamples(); },
     indoor(fn) { indoorAt = fn; },   // () => 0 open sky .. 1 under a roof, at the listener
     samples: () => [...bufs.keys()],
@@ -267,6 +274,8 @@ function makeAudio(getVol) {
       far = 0;
     },
     say,
+    talking: () => performance.now() < voUntil,   // a recorded line is being spoken (or fetched)
+    warm(text, who) { const id = VO && VO[(who || 'announcer:classic') + '|' + text]; if (id && ctx) voGet(id); },   // download and decode ahead of time
     occlude(fn) { occl = fn; },   // (x, y, z, listener) -> true when the listener can see the spot
     ctx: () => ensure(), bus: () => (ensure(), master),
     muffle(k) { if (!ensure()) return; mlp.frequency.setTargetAtTime(20000 * Math.pow(0.012, Math.max(0, Math.min(1, k))), ctx.currentTime, 0.35); },   // 0 clear .. 1 underwater
@@ -1669,7 +1678,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (data.winner === me.team && me.alive && (stats.roundK || 0) >= 2 && ![...st.players.values()].some((q) => q.id !== myId && q.alive && q.team === me.team)) stats.clutch = (stats.clutch || 0) + 1;
         stats.roundK = 0;
         hud.banner(data.text, data.mvp ? `MVP: ${data.mvp}${data.kit && KIT_BY_ID[data.kit] ? ' · ♫ ' + KIT_BY_ID[data.kit].name : ''}` : '', 4500);
-        if (data.kit && KIT_BY_ID[data.kit]) setTimeout(() => playKit(audio, data.kit, 0.45 * (S.vol ?? 0.6) / 0.6), 900);
+        if (data.kit && KIT_BY_ID[data.kit]) setTimeout(() => playKit(audio, data.kit, 0.45), 900);
         audio.play(data.winner && data.winner === me.team ? 'win' : 'lose'); setTimeout(() => announce(!data.winner ? 'draw' : data.winner === 'T' ? 'twin' : 'ctwin'), 400);
         if (data.winner === me.team) { stats.roundWin++; if (me.lastGun) addXp(me.lastGun, XP_RULES.win); }
         if (data.mvp && data.mvp === myName) stats.mvp++;
