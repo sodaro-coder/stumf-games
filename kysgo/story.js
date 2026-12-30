@@ -148,7 +148,7 @@ export const SPEAKERS = { command: 'Colonel Brisket (Command)', tape: 'Dale (on 
 
 export const CHAPTERS = [
   { id: 'c1', map: 'range', name: 'Wieners Protect Their Own', tease: 'Boot camp, a live-fire exercise, and the worst day of Sergeant Wiener\'s life. Twice.', hub: 'Frank Wiener got back up. He has never once told anyone what it cost.', missions: [
-    { id: 'm1', name: 'Reveille', map: 'barracks', tier: 0, intro: 'Fort Brisket. 0500. Somebody is already doing push-ups.',
+    { id: 'm1', name: 'Reveille', map: 'barracks', tier: 0, calm: true, intro: 'Fort Brisket. 0500. Somebody is already doing push-ups.',
       objectives: [
         { kind: 'explore', hint: 'Find your squad', points: [
           { zone: 'Bunks', label: 'Wiener', say: [['wiener', 'Thirty-nine. Forty. Forty-one.'], ['wiener', 'Don\'t ask what the number is for. Nobody asks. That\'s the rule.'], ['wiener', 'Sergeant Wiener. Yes, the costume is regulation. No, you may not touch the bun.'], ['wiener', 'One more rule. Wieners protect their own. You\'re all Wieners now. Don\'t make it weird.']] },
@@ -183,7 +183,7 @@ export const CHAPTERS = [
         out: [['wiener', 'Ricky! Cancer! Igor! ON ME!', { cam: 'wide' }], ['ricky', 'Sarge—! Get off me! GET OFF—', { capture: 'wiener' }], ['igor', '(A rifle butt. Igor goes down without a sound.)'], ['cancer', 'FRANK! Don\'t you dare come after—'],
           ['wiener', '(A round in the side. Another in the leg. He falls.)', { cam: 'pov_down', down: 'wiener', vision: 'dying', music: 'heartbeat' }], ['wiener', '(The rifle is right there. It is a mile away.)', { cam: 'pov_down' }], ['wiener', '(A truck pulls away. Three shapes in the back.)', { cam: 'pov_down', hold: 1.2 }],
           ['wiener', '...get... up...', { cam: 'pov_down' }], ['wiener', '(He can\'t.)', { cam: 'pov_down', hold: 1.6 }], ['wiener', '(His eyes close.)', { cam: 'pov_down', vision: 'black', hold: 1.6 }]] } },
-    { id: 'w4', name: 'The House', map: 'wiener_house', tier: 0, boss: true, featured: 'wiener', vision: 'flashback', music: '', intro: 'Thirty years earlier. The house on Mustard Street.',
+    { id: 'w4', name: 'The House', map: 'wiener_house', tier: 0, calm: true, boss: true, featured: 'wiener', vision: 'flashback', music: '', intro: 'Thirty years earlier. The house on Mustard Street.',
       scale: { wiener: 0.66 }, look: { wiener: 'wiener_young' }, loadout: { wiener: { guns: [], noKnife: true } },
       actors: [{ id: 'danny', look: 'wiener_little', scale: 0.5, zone: 'Danny\'s Room', name: 'Danny' }],
       objectives: [
@@ -378,7 +378,7 @@ export const CHAPTERS = [
         { kind: 'reach', zone: 'Stairs', hint: 'The stairs out', say: [['nurse', '(intercom) ...and the cafeteria is serving meatloaf, which I would not.'], ['cancer', '(A man waxes the floor. A kid in a wheelchair races his dad. Somebody laughs at a joke in a break room.)']] },
         { kind: 'reach', zone: 'Records', hint: 'The stairwell is chained. Take the service corridor',
           scene: [['cancer', '(Chained. Of course it is.)', { cam: 'close' }], ['nurse', '(intercom) Stairwell B is closed. Please use the service corridor past Medical Records.'], ['cancer', 'Thanks, lady. Very helpful. Suspiciously helpful.']] },
-        { kind: 'interact', targets: 1, zone: 'Records', hint: 'Search the back room',
+        { kind: 'interact', calm: true, targets: 1, zone: 'Records', hint: 'Search the back room',
           scene: [['cancer', '(A crate. Stencilled on the side: EXPERIMENTAL. CANCER-GAS. DO NOT INHALE.)', { cam: 'close', music: '' }], ['cancer', '(He looks at it for a long time.)', { hold: 1.5 }], ['cancer', '...you have GOT to be kidding me.', { unlock: 'cancer' }]] },
         { kind: 'clear', zone: 'Corridor', count: 3, hint: 'Three guards between you and the exit. Use the canisters (G)', give: ['cancer', 'p2000'], say: [['cancer', 'Breathe deep, boys. Doctor\'s orders.']], done: [['cancer', '(One of them dropped a pistol. He takes it.)']] },
         { kind: 'boss', boss: 'reaper', zone: 'Lobby Doors', hint: 'The exit',
@@ -494,7 +494,7 @@ export const CHAPTERS = [
       ],
       cut: { in: [['wiener', 'Wieners protect their own.', { cam: 'close' }], ['cancer', 'I know, Frank. Let me protect mine.', { hold: 1 }], ['wiener', '(He can\'t heal this. He knows it. Everybody knows it.)', { hold: 1.5 }], ['wiener', 'Wiener to squad: nobody gets within ten metres of him. Nobody.'], ['igor', 'Cancer. Comrade. It is honour.']],
         out: [['cancer', '(radio) Tank\'s armed. Pot\'s contained. Arena\'s safe.'], ['cancer', 'Hey, kid. When you get out of there... get yourself an expresso. On me.'], ['ricky', '(crying) Espresso, Dad.'], ['cancer', '...somebody write that down.'], ['cancer', '(two taps on the mic)'], ['ricky', '(two taps on his chest) Still ticking.'], ['squad', '(static)']] } },
-    { id: 'm27', name: 'Tape Four', map: 'barracks_night', tier: 6, absent: ['cancer'], intro: 'Fort Brisket, renamed. A week later.',
+    { id: 'm27', name: 'Tape Four', map: 'barracks_night', tier: 6, calm: true, absent: ['cancer'], intro: 'Fort Brisket, renamed. A week later.',
       objectives: [
         { kind: 'explore', hint: 'Walk the barracks', points: [
           { zone: 'Infirmary', label: 'His bunk', say: [['wiener', 'Gown\'s still on the hook. Nobody\'s moving it. That\'s an order.']] },

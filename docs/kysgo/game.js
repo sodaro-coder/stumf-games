@@ -1515,7 +1515,8 @@ export default function start({ cfg, E, N, smoke }) {
     function onFx(list) { st.effects = list || []; syncEffects(); }
     function onNade(n) { { const r = rigs.get(n.owner); if (r && r.soldier) soldierEvent(r, 'throw'); } const m = makeGrenade(n.type); m.position.set(n.x, n.y, n.z); fx.add(m); flying.set(n.id, { n: { ...n }, m }); audio.at('bounce', n.x, n.y, n.z, cam, 20); }
     function onChat(m) { hud.chat(m.name, m.team, m.text, m.teamOnly); audio.play('radio'); if (m.text.startsWith('📻 ') && S.voice) audio.say(m.text.slice(3), 1.0, 1.05, { who: 'radio' + m.name }); }
-    function announce(key) { if (!S.voice) return; const l = line(S.voicePack, key); if (l.text) audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack, noQueue: true }); sfxFor(S.voicePack, key).forEach((n, i) => setTimeout(() => audio.play(n, 0.8), i * 160)); }
+    function announce(key) { if (!S.voice || mode === 'story') return;   // the match announcer stays out of the story: its "Go go go!", kill call-outs and air horns played over the campaign's scenes
+ const l = line(S.voicePack, key); if (l.text) audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack, noQueue: true }); sfxFor(S.voicePack, key).forEach((n, i) => setTimeout(() => audio.play(n, 0.8), i * 160)); }
     // kill / death / flash call-outs (packs that have them, e.g. MLG 420): soundboard effects first, then the line
     let mkN = 0, mkT = 0, mkR = -1, flashSaid = 0, firstDone = -1;
     function announceEv(key) { if (!S.voice || !hasLine(S.voicePack, key)) return; announce(key); }

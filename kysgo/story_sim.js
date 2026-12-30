@@ -77,6 +77,14 @@ export class StoryMatch extends Match {
       p.nades = (L.nades || []).slice(); p.armor = L.armor ? 100 : 0; p.helmet = !!L.armor;
     }
     for (const k of ['scale', 'look', 'speed']) { const v = (this.mission[k] || {})[p.char]; if (k === 'scale') p.scale = v || 1; if (k === 'look') p.lookAs = v || null; if (k === 'speed') p.speedMul = v || 1; }
+    // What the level has handed this character so far comes back with the kit: the knife from the counter, the pistol a
+    // scene put in his hand, a rifle picked up. A retry or "Continue" rebuilds the kit from the level's loadout, and these
+    // used to be gone for good after any death (an unarmed child against the boss, a knife against riflemen).
+    const upto = this.kitObj != null ? this.kitObj : Math.max(this.obj, this.startObj), objs = this.mission.objectives || [];
+    for (let j = 0; j <= upto && j < objs.length; j++) {
+      for (const line of (Array.isArray(objs[j].scene) ? objs[j].scene : [])) { const g = line && line[2] && line[2].give; if (g && g[0] === p.char) this.give2(p, g[1]); }
+      if (j < upto && objs[j].give && objs[j].give[0] === p.char) this.give2(p, objs[j].give[1]);
+    }
     this.sendInv(p);
   }
   give2(p, w) { if (!p) return; if (w === 'knife') { p.inv[3] = { wid: 'knife' }; p.cur = 3; } else if (w === 'glock_sw') p.inv[2] = { wid: 'glock', ammo: GLOCK_SWITCH.mag, reserve: GLOCK_SWITCH.reserve, sw: true, fresh: true }; else if (W_BY_ID[w]) { const ww = W_BY_ID[w], sl = ww.cat === 'pistol' ? 2 : 1; p.inv[sl] = { wid: w, ammo: ww.mag, reserve: ww.reserve * 2, fresh: true }; p.cur = sl; } else if (['he', 'flash', 'smoke', 'molotov'].includes(w)) p.nades.push(w); this.sendInv(p); }
@@ -127,8 +135,9 @@ export class StoryMatch extends Match {
     }
   }
   cut(which) {
-    const raw = (this.mission.cut || {})[which] || [];
+    let raw = (this.mission.cut || {})[which] || [];
     if (!raw.length) return 0;
+    if (which === 'out' && this.outPre) { raw = [...this.outPre, ...raw]; this.outPre = null; }
     return this.scene(raw, which === 'in' ? `${this.mission.chapterName}: ${this.mission.name}` : '', which);
   }
   lines(raw) { return raw.map(([who, text, o]) => ({ who, name: who === 'boss' ? (this.boss && BOSSES[this.boss.bossKey] ? BOSSES[this.boss.bossKey].name : BOSS.name) : (CHARACTERS[who] || {}).name || SPEAKERS[who] || who, text, o: o || null })); }
@@ -252,6 +261,9 @@ export class StoryMatch extends Match {
     p.guard = opts.guard || null; this.enemies.add(id);
     return p;
   }
+  // a level or a single objective marked calm gets no gunmen while the player searches or picks something up: a flashback
+  // thirty years before the Brotherhood, a memorial, the first morning's tutorial, a man alone in a hospital gown
+  calm(o) { return !!(this.mission.calm || (o && o.calm)); }
   spawnWave(n, at) { const k = Math.max(1, Math.round(n * this.diff.enemyCount)); for (let i = 0; i < k; i++) { const pt = at || this.farFrom(null); this.enemy(this.reach(this.W.randomIn([pt[0] - 2.5, pt[1] - 2.5, pt[0] + 2.5, pt[1] + 2.5]))); } }
   // bots: enemies with a guard post hold it until they spot someone; squad AI stays with the humans or the NPC goal
   botGoal(p) {
@@ -278,7 +290,7 @@ export class StoryMatch extends Match {
   nearestHuman(p) { let best = null, bd = Infinity; for (const q of this.players.values()) if (q.squad && !q.bot && q.alive) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = q; } } return best; }
   humans() { return [...this.players.values()].filter((p) => p.squad && !p.bot && p.alive); }
   // ---- objectives ----
-  begin(i) {
+  begin(i, pre) {
     this.obj = i; const o = this.mission.objectives[i]; this.markers = []; this.alarm = 0;
     if (!o) return this.complete();
     const st = this.state = { kind: o.kind, hint: o.hint, t: 0, need: 0, have: 0, order: null };
@@ -299,7 +311,7 @@ export class StoryMatch extends Match {
       case 'collect': {
         st.need = o.count || 3;
         for (let k = 0; k < st.need; k++) { const z = this.W.B.zones[(hash(o.item + k + this.mi) % Math.max(1, this.W.B.zones.length))]; const q = z ? this.reach(this.W.randomIn([z[1], z[2], z[3], z[4]])) : this.zonePt(o.item, k); this.markers.push({ id: 'c' + k, x: q[0], z: q[1], kind: 'item', label: o.item }); }
-        this.spawnWave(3); break;
+        if (!this.calm(o)) this.spawnWave(3); break;
       }
       case 'interact': {
         st.need = o.targets || 1; st.prog = 0;
@@ -312,7 +324,7 @@ export class StoryMatch extends Match {
           for (let j = 1; j < 14 && !far(q); j++) { const c = j < 6 ? this.zonePt(place, i * 10 + k + j * 100) : this.reach(this.W.randomIn([q[0] - 8, q[1] - 8, q[0] + 8, q[1] + 8])); if (far(c)) q = c; }
           this.markers.push({ id: 't' + k, x: q[0], z: q[1], kind: 'terminal', label: o.puzzle ? String(order[k]) : 'USE', n: o.puzzle ? order[k] : 0, prog: 0 });
         }
-        st.next = 1; st.puzzle = !!o.puzzle; this.spawnWave(2); break;
+        st.next = 1; st.puzzle = !!o.puzzle; if (!this.calm(o)) this.spawnWave(2); break;
       }
       case 'defuse': { const q = this.zonePt('bomb' + this.mi, i); this.markers.push({ id: 'bomb', x: q[0], z: q[1], kind: 'bomb', label: 'Defuse', prog: 0 }); st.need = 7; this.waveT = 6; break; }
       case 'escort': {
@@ -370,7 +382,7 @@ export class StoryMatch extends Match {
     const cp = this.diffKey === 'hard' ? i - (i % 2) : i;   // Real Shoota: a checkpoint every second objective (as the difficulty card says)
     if (i > 0 && cp === i) this.event('checkpoint', { mission: this.mi, obj: i, runId: this.runId });   // the host saves here: a wipe or a reload resumes from this objective
     this.event('obj', { i, n: this.mission.objectives.length, hint: o.hint, kind: o.kind });
-    if (o.scene && !this.replay) this.scene(o.scene); else if (this.replay) this.replay = false;
+    if (o.scene && !this.replay) this.scene(pre && Array.isArray(o.scene) ? [...pre, ...o.scene] : o.scene); else if (this.replay) this.replay = false;
     this.talk(o.say);
     this.push(true);
   }
@@ -388,9 +400,12 @@ export class StoryMatch extends Match {
     for (const id of this.enemies) this.players.delete(id); this.enemies.clear();
     if (this.npc) { this.players.delete(this.npc.id); this.npc = null; }
     if (this.boss) { this.players.delete(this.boss.id); this.boss = null; }
+    const back = this.diffKey === 'hard' ? this.obj - (this.obj % 2) : this.obj;
+    this.kitObj = back;   // the kit is rebuilt as it stood at the objective being gone back to
     for (const p of this.players.values()) { p.downed = false; p.carrying = false; if (p.squad) { this.spawn(p); this.loadout(p); p.passive = false; } }
+    this.kitObj = null;
     this.broadcastRoster();
-    this.replay = true; this.begin(this.diffKey === 'hard' ? this.obj - (this.obj % 2) : this.obj);
+    this.replay = true; this.begin(back);
   }
   // ---- abilities (asked for by players; AI squadmates use theirs when it makes sense) ----
   ability(p) {
@@ -771,7 +786,14 @@ export class StoryMatch extends Match {
     }
     if (done) {
       if (o.give) { const q = [...this.players.values()].find((p) => p.squad && p.alive && p.char === o.give[0]); this.give2(q, o.give[1]); }
-      this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint }); this.talk(o.done); this.begin(this.obj + 1); return;
+      this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint });
+      // The lines that answer a finished objective. When the next objective opens with a scene, or the level's closing
+      // scene follows, that scene starts in the same tick and the clients clear the talk queue for it, so these lines were
+      // never seen or heard. They now open that scene, in order, with the same voices.
+      const nx = this.mission.objectives[this.obj + 1], hasDone = o.done && o.done.length;
+      if (hasDone && nx && Array.isArray(nx.scene) && nx.scene.length && !this.replay) { this.begin(this.obj + 1, o.done); return; }
+      if (hasDone && !nx && ((this.mission.cut || {}).out || []).length) { this.outPre = o.done; this.begin(this.obj + 1); return; }
+      this.talk(o.done); this.begin(this.obj + 1); return;
     }
     if (this.clock - this.lastSend > 0.5) this.push();
   }
