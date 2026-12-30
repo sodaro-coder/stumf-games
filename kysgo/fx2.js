@@ -246,8 +246,8 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
         d.t = 0; d.life = (opts.life ?? life) * lifeK(); d.grow = opts.grow || 0; d.size = size; d.max = opts.max || size; d.dry = opts.dry || 0; d.op = (opts.opacity ?? 1) * (opts.own ? 1 : baseOp); d.stretch = stretch;
         d.r0 = opts.soak ? 0.75 : 0.12; d.r1 = opts.soak ? 0.95 : 0.7; d.c0 = opts.soak ? SOAK : FRESH; d.drip = opts.drip || 0; d.len = 0.02; d.own = !!opts.own;
         if (d.drip) { d.top = d.top || new THREE.Vector3(); d.top.set(p.x + nrm.x * 0.013, p.y, p.z + nrm.z * 0.013); d.floor = opts.floor ?? -1e9; m.scale.set(size, d.len, 1); }
-        d.alpha = d.op; d.rough = d.own && std ? d.r0 : baseR;
-        if (d.own) d.col.copy(std ? d.c0 : LOWF);
+        d.alpha = d.op; d.rough = d.own && std ? d.r0 : baseR; d.lk = std ? 1 : lightAt(p.x + nrm.x * 0.05, p.y + nrm.y * 0.05, p.z + nrm.z * 0.05);   // (the plain low-tier blood has no lighting of its own: it takes the light of where it lies, once)
+        if (d.own) { d.col.copy(std ? d.c0 : LOWF); if (!std) d.col.multiplyScalar(d.lk); }
         d.dried = false; list.push(d); dirty = true; return d;
       },
       tick(dt) {
@@ -259,14 +259,14 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
           if (d.drip && d.len < d.drip) {   // a run down a wall: grows downward from where it landed, stops at the floor
             const l0 = d.len; d.len = Math.min(d.drip, d.len + dt * 0.35 * (1 - d.len / d.drip * 0.85), Math.max(0.02, d.top.y - d.floor)); if (d.len !== l0) { d.m.scale.y = d.len; d.m.position.set(d.top.x, d.top.y - d.len / 2, d.top.z); dirty = true; }
           }
-          if (dryStep && d.dry && d.own && !d.dried) { const k = Math.min(1, d.t / d.dry); if (std) { d.col.copy(d.c0).lerp(DRY, k); d.rough = d.r0 + (d.r1 - d.r0) * k * k; } else d.col.copy(LOWF).lerp(LOWD, k); if (k >= 1) d.dried = true; dirty = true; }
+          if (dryStep && d.dry && d.own && !d.dried) { const k = Math.min(1, d.t / d.dry); if (std) { d.col.copy(d.c0).lerp(DRY, k); d.rough = d.r0 + (d.r1 - d.r0) * k * k; } else d.col.copy(LOWF).lerp(LOWD, k).multiplyScalar(d.lk); if (k >= 1) d.dried = true; dirty = true; }
           if (d.t > d.life) { const f = Math.max(0, 1 - (d.t - d.life) / 3); d.alpha = d.op * f; if (f <= 0) list.splice(i, 1); dirty = true; }
         }
         if (dirty) { dirty = false; flush(); }
       },
       clear() { list.length = 0; dirty = false; flush(); },
       setCap(k) { lim = Math.max(4, Math.min(n, Math.round(n * k))); while (list.length > lim) { list.shift(); dirty = true; } },
-      get count() { return list.length; }, get cap() { return lim; }, size: n,
+      get count() { return list.length; }, get cap() { return lim; }, size: n, mesh: im,
     };
   }
   // ---- settings: how much of everything (effects density) and how long marks stay (decal persistence) ----
@@ -318,6 +318,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     };
   })();
   const splats = ring(ultra ? 160 : hq ? 96 : 48, bloodMat(T.splat), 70), sprays = ring(ultra ? 64 : hq ? 40 : 16, bloodMat(T.spray), 90), drips = ring(ultra ? 48 : hq ? 28 : 10, bloodMat(T.drip), 120), pools = ring(ultra ? 32 : 24, bloodMat(T.pool, 0, 0.97), 90);
+  splats.mesh.name = 'splats'; sprays.mesh.name = 'sprays'; drips.mesh.name = 'drips'; pools.mesh.name = 'pools';
 
   // ---- glowing sparks: additive, gravity, bounce off the floor, cool from white-yellow to orange and die ----
   const SPK = hq ? 260 : 120, spGeo = new THREE.BufferGeometry(), spPos = new Float32Array(SPK * 6), spCol = new Float32Array(SPK * 6);
@@ -365,17 +366,17 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
   // and lit by the map's sun and sky. They fall, and the ones that land leave a small spot.
   const DN = ultra ? 900 : hq ? 600 : 260, dGeo = new THREE.InstancedBufferGeometry();
   dGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); dGeo.setIndex([0, 1, 2, 0, 2, 3]);
-  const dP = new Float32Array(DN * 3), dV = new Float32Array(DN * 3), dSA = new Float32Array(DN * 2), dT = new Float32Array(DN);
-  dGeo.setAttribute('iP', new THREE.InstancedBufferAttribute(dP, 3)); dGeo.setAttribute('iV', new THREE.InstancedBufferAttribute(dV, 3)); dGeo.setAttribute('iSA', new THREE.InstancedBufferAttribute(dSA, 2));
+  const dP = new Float32Array(DN * 3), dV = new Float32Array(DN * 3), dSA = new Float32Array(DN * 2), dT = new Float32Array(DN), dL = new Float32Array(DN).fill(1);   // dL: the scene's light where the drop was thrown (blood in a dark room is dark)
+  dGeo.setAttribute('iP', new THREE.InstancedBufferAttribute(dP, 3)); dGeo.setAttribute('iV', new THREE.InstancedBufferAttribute(dV, 3)); dGeo.setAttribute('iSA', new THREE.InstancedBufferAttribute(dSA, 2)); dGeo.setAttribute('iL', new THREE.InstancedBufferAttribute(dL, 1));
   dGeo.instanceCount = DN;
   const dMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { sunCol: LIGHT.sunCol, skyCol: LIGHT.skyCol },
-    vertexShader: `attribute vec3 iP; attribute vec3 iV; attribute vec2 iSA; varying vec2 vC; varying float vA;
-      void main() { vec4 c = viewMatrix * vec4(iP, 1.0); vec2 d = (viewMatrix * vec4(iV, 0.0)).xy; float sp = length(d);
+    vertexShader: `attribute vec3 iP; attribute vec3 iV; attribute vec2 iSA; attribute float iL; varying vec2 vC; varying float vA; varying float vL;
+      void main() { vL = iL; vec4 c = viewMatrix * vec4(iP, 1.0); vec2 d = (viewMatrix * vec4(iV, 0.0)).xy; float sp = length(d);
         vec2 ax = sp > 1e-4 ? d / sp : vec2(0.0, 1.0), ay = vec2(-ax.y, ax.x); float L = iSA.x + sp * 0.012;
         c.xy += ax * position.y * L + ay * position.x * iSA.x; vC = position.xy; vA = iSA.y; gl_Position = projectionMatrix * c; }`,
-    fragmentShader: `uniform vec3 sunCol; uniform vec3 skyCol; varying vec2 vC; varying float vA;
+    fragmentShader: `uniform vec3 sunCol; uniform vec3 skyCol; varying vec2 vC; varying float vA; varying float vL;
       void main() { float r = length(vC); if (r > 1.0 || vA <= 0.0) discard;
-        vec3 lit = sunCol * 2.2 + skyCol * 1.2;
+        vec3 lit = (sunCol * 2.2 + skyCol * 1.2) * vL;
         vec3 col = mix(vec3(0.16, 0.008, 0.005), vec3(0.055, 0.002, 0.0015), r * r) * lit;                // thick in the middle, darker at the rim
         col += lit * 0.35 * smoothstep(0.42, 0.0, length(vC - vec2(-0.32, 0.38)));                        // the wet highlight
         gl_FragColor = vec4(col, vA * smoothstep(1.0, 0.72, r));
@@ -384,12 +385,13 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       }` });
   const drops = new THREE.Mesh(dGeo, dMat); drops.frustumCulled = false; drops.renderOrder = 3; root.add(drops); let dI = 0;
   function dropEmit(x, y, z, { n = 8, speed = 2.5, up = 0.4, size = 0.012, life = 1.2, dir = null, spread = 0.5 } = {}) {
+    const lit = lightAt(x, y, z); if (n > 0) dGeo.attributes.iL.needsUpdate = true;
     for (let k = 0; k < n; k++) {
       const i = dI = (dI + 1) % DN, a = Math.random() * 6.28, sv = speed * rnd(0.35, 1.25);
       let vx = Math.cos(a) * spread, vz = Math.sin(a) * spread, vy = rnd(-0.3, 1) * up; if (dir) { vx += dir.x; vy += dir.y; vz += dir.z; }
       dP[i * 3] = x + rnd(-0.03, 0.03); dP[i * 3 + 1] = y + rnd(-0.03, 0.03); dP[i * 3 + 2] = z + rnd(-0.03, 0.03);
       dV[i * 3] = vx * sv; dV[i * 3 + 1] = vy * sv + up * rnd(0.2, 1.4); dV[i * 3 + 2] = vz * sv;
-      dSA[i * 2] = size * rnd(0.45, 1.6); dSA[i * 2 + 1] = 1; dT[i] = life * rnd(0.6, 1.3);
+      dSA[i * 2] = size * rnd(0.45, 1.6); dSA[i * 2 + 1] = 1; dT[i] = life * rnd(0.6, 1.3); dL[i] = lit;
     }
   }
   function tickDrops(dt) {
@@ -400,7 +402,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       dP[o] += dV[o] * dt; dP[o + 1] += dV[o + 1] * dt; dP[o + 2] += dV[o + 2] * dt;
       const gy = W ? W.groundAt(dP[o], dP[o + 2], dP[o + 1] + 0.3) : -1e9;
       if (dP[o + 1] <= gy || dT[i] <= 0) {
-        if (dP[o + 1] <= gy && gore > 0 && Math.random() < 0.18) splats.add({ x: dP[o], y: gy, z: dP[o + 2] }, _up, rnd(0.03, 0.07) * (dSA[i * 2] / 0.012), Math.random() * 6.28, 1, { own: true, dry: 40, life: 70 });
+        if (dP[o + 1] <= gy && gore > 0 && Math.random() < 0.18 && floorAt(dP[o], dP[o + 2], gy + 0.1, 0.05)) splats.add({ x: dP[o], y: gy, z: dP[o + 2] }, _up, rnd(0.03, 0.07) * (dSA[i * 2] / 0.012), Math.random() * 6.28, 1, { own: true, dry: 40, life: 70 });
         dSA[i * 2 + 1] = 0;
       }
     }
@@ -543,6 +545,11 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
   }
   const _lp = new THREE.Vector3(), _sd = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), pending = [];
   const NONE = Object.freeze({}), _ro = { x: 0, y: 0, z: 0 }, _hp = { x: 0, y: 0, z: 0, side: true }, _hp0 = new THREE.Vector3();
+  // how a hit bleeds by where it landed: n drops, sp speed, up lift, fan spread, mist, reach of the spray behind him,
+  // down: how far the spray is tipped at the floor, run: it runs down him
+  const HIT = { head: { n: 1.4, sp: 1.2, up: 0.9, fan: 1.25, mist: 1.5, reach: 1.15, down: 0 }, chest: { n: 1, sp: 1, up: 0.6, fan: 1, mist: 1, reach: 1, down: 0 },
+    stomach: { n: 0.9, sp: 0.75, up: 0.3, fan: 0.9, mist: 0.6, reach: 0.75, down: 0.12, run: true }, legs: { n: 0.7, sp: 0.6, up: 0.1, fan: 0.8, mist: 0.35, reach: 0.5, down: 0.4 } };
+  const _bd = { x: 0, y: 0, z: 0 }, _bb = { x: 0, y: 0, z: 0 };
   // the sound of a round landing, by what it landed on: at most one every 50 ms (a shotgun's pellets are one thud, not nine)
   let clock = 0, thudAt = -1;
   function thud(kind, x, y, z) { if (!audio || !kind || clock - thudAt < 0.05) return; thudAt = clock; audio.at('impact', x, y, z, cam, 26, kind); }
@@ -642,8 +649,8 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       const pulse = 0.55 + 0.45 * Math.max(0, Math.sin(f.t * 9));
       while (f.acc > 0.04) {
         f.acc -= 0.04;
-        dropEmit(p.x, p.y, p.z, { n: Math.round(6 * k * pulse * GK()) + 1, speed: 2.8 * k * pulse + 0.4, up: 2.6 * k + 0.4, size: 0.011, life: 1.1, dir: f.dir, spread: 0.4 });
-        if (Math.random() < 0.5 * k) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(p.x, p.y, p.z); m.s.visible = true; m.t = 0; m.life = 0.5; m.v.set(f.dir.x * 1.2 + rnd(-0.4, 0.4), 1.6 * k + 0.3, f.dir.z * 1.2 + rnd(-0.4, 0.4)); m.s.scale.setScalar(rnd(0.12, 0.22)); }
+        dropEmit(p.x, p.y, p.z, { n: dn(6 * k * pulse * GK() + 1), speed: 2.8 * k * pulse + 0.4, up: 2.6 * k + 0.4, size: 0.011, life: 1.1, dir: f.dir, spread: 0.4 });
+        if (Math.random() < 0.5 * k) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(p.x, p.y, p.z); m.s.visible = true; m.s.material.color.setHex(0x4a0404).multiplyScalar(lightAt(p.x, p.y, p.z)); m.t = 0; m.life = 0.5; m.v.set(f.dir.x * 1.2 + rnd(-0.4, 0.4), 1.6 * k + 0.3, f.dir.z * 1.2 + rnd(-0.4, 0.4)); m.s.scale.setScalar(rnd(0.12, 0.22)); }
         if (W && Math.random() < 0.25 * k) { const gx = p.x + f.dir.x * rnd(0.3, 1.2) + rnd(-0.3, 0.3), gz = p.z + f.dir.z * rnd(0.3, 1.2) + rnd(-0.3, 0.3); splats.add({ x: gx, y: W.groundAt(gx, gz, p.y), z: gz }, { x: 0, y: 1, z: 0 }, rnd(0.15, 0.3), Math.random() * 6.28, 1.3, { own: true, color: 0x6a0505, dry: 40, life: 80 }); }
       }
     }
@@ -666,6 +673,35 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     const fx = hit.x - Math.floor(hit.x), fz = hit.z - Math.floor(hit.z);
     const ex = Math.min(fx, 1 - fx), ez = Math.min(fz, 1 - fz);
     return ex < ez ? _n.set(d.x > 0 ? -1 : 1, 0, 0) : _n.set(0, 0, d.z > 0 ? -1 : 1);
+  }
+
+  // ---- where blood may lie: on a floor or a wall that is really there, never on water or lava, never hanging in the air ----
+  // a flat mark of this size on the floor at (x, z) near height y: its height and how much of the size fits (it is
+  // made smaller beside an edge it would hang over); null where nothing can take it (water, lava, a wall's footprint)
+  const _fl = { y: 0, k: 1 };
+  function floorAt(x, z, y, size) {
+    if (!W) return null; const i = W.idx ? W.idx(Math.floor(x), Math.floor(z)) : 0; if (i < 0 || (W.flag && W.flag[i] === 3)) return null;
+    const gy = W.groundAt(x, z, y, 0.05); if (gy < -40 || (W.topAt && W.topAt(x, z) > gy + 0.3)) return null;
+    _fl.y = gy; _fl.k = 1; if (!W.topAt || (W.B && W.B.rid && W.B.rid[i] >= 0)) return _fl;   // (a ramp is all slope: left whole)
+    const r = size * 0.4; if (Math.abs(W.topAt(x + r, z) - gy) > 0.12 || Math.abs(W.topAt(x - r, z) - gy) > 0.12 || Math.abs(W.topAt(x, z + r) - gy) > 0.12 || Math.abs(W.topAt(x, z - r) - gy) > 0.12) _fl.k = 0.4;
+    return _fl;
+  }
+  // a mark of this size on a wall face at h (n points out of the wall): moved to sit between the floor in front and the
+  // wall's top, made smaller if the face is lower than the mark; 0 when there is no face to take it. (A spray on a
+  // crate's side used to stand half a metre above its lid.)
+  function wallFit(h, n, size) {
+    if (!W || !W.topAt) return size; const top = W.topAt(h.x - n.x * 0.05, h.z - n.z * 0.05), bot = W.topAt(h.x + n.x * 0.05, h.z + n.z * 0.05), room = top - bot; if (room < 0.12) return 0;
+    let s = Math.min(size, room); const tx = n.z * s * 0.45, tz = -n.x * s * 0.45;   // along the face: not past its end
+    if (W.topAt(h.x - n.x * 0.05 + tx, h.z - n.z * 0.05 + tz) < h.y || W.topAt(h.x - n.x * 0.05 - tx, h.z - n.z * 0.05 - tz) < h.y) s *= 0.5;
+    h.y = Math.max(bot + s / 2, Math.min(top - s / 2, h.y)); return s;
+  }
+  // nothing soft and see-through may sit on the crosshair: a puff within 3.5 m of the eye and within a few degrees of
+  // where it looks is thinned to 15% (1 further out). Read once per tick from the camera.
+  const _fw = new THREE.Vector3(); let fwOk = false;
+  function viewClear(p) {
+    if (!fwOk) return 1; const cp = cam.position, vx = p.x - cp.x, vy = p.y - cp.y, vz = p.z - cp.z, dep = vx * _fw.x + vy * _fw.y + vz * _fw.z; if (dep > 3.5 || dep < -0.3) return 1;
+    const off = Math.sqrt(Math.max(0, vx * vx + vy * vy + vz * vz - dep * dep)); if (dep < 0.25) return off < 0.5 ? 0.15 : 1;   // (right at the eye: only what is in front of the face)
+    return Math.max(0.15, Math.min(1, (off / dep - 0.04) / 0.14));
   }
 
   // ---- smoke that fills the space it's in: flood the open floor from the landing cell (walls stop it), stack billows ----
@@ -797,42 +833,51 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
     },
     get density() { return density; }, get decalLife() { return markLife; },
     counts() { return { marks: marks.count, markCap: marks.cap, splats: splats.count, sprays: sprays.count, drips: drips.count, pools: pools.count, bloodCap: splats.cap + sprays.cap + drips.cap + pools.cap, sparks: SPK, drops: DN, gibs: GN }; },
-    // a hit on a body: a burst of mist and droplets along the shot, and a splat on whatever is behind them
-    blood(x, y, z, d, heavy = false) {
-      if (noBlood) { for (let k = 0; k < (heavy ? 3 : 2); k++) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.2, 0.35); m.v.set(d.x * rnd(0.5, 1.2) + rnd(-0.3, 0.3), rnd(0.1, 0.5), d.z * rnd(0.5, 1.2) + rnd(-0.3, 0.3)); m.s.scale.setScalar(rnd(0.12, 0.2)); } return; }
+    // a hit on a body: a burst of mist and droplets along the shot, and a splat on whatever is behind them. Where it
+    // landed decides how it looks (group: the game's own hit groups; without one, heavy = a head hit as before):
+    //   head: a fine wide mist and the furthest, highest spray; chest: the standard burst straight through;
+    //   stomach: slower, darker, less mist, and it runs: drops falling at his feet; legs: a short low spray angled
+    //   at the floor, marks on the ground just behind him, nothing at wall height
+    blood(x, y, z, d, heavy = false, group = null) {
+      const H = HIT[group] || (heavy ? HIT.head : HIT.chest), lit = lightAt(x, y, z);
+      if (noBlood) { for (let k = 0; k < (heavy ? 3 : 2); k++) { const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.2, 0.35); m.v.set(d.x * rnd(0.5, 1.2) + rnd(-0.3, 0.3), rnd(0.1, 0.5), d.z * rnd(0.5, 1.2) + rnd(-0.3, 0.3)); m.s.scale.setScalar(rnd(0.12, 0.2)); m.s.material.color.setHex(0xcfc8bc); } return; }
       const G = GK();
-      for (let k = 0; k < Math.round((heavy ? 8 : 4) * G); k++) {
-        const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.35, 0.6);
-        m.v.set(d.x * rnd(1.5, 3) + rnd(-0.6, 0.6), d.y * 2 + rnd(-0.2, 0.6), d.z * rnd(1.5, 3) + rnd(-0.6, 0.6)); m.s.scale.setScalar(rnd(0.15, 0.28));
+      for (let k = 0, nm = dn((heavy ? 8 : 4) * G * H.mist); k < nm; k++) {
+        const m = mist[mi = (mi + 1) % mist.length]; m.s.position.set(x, y, z); m.s.visible = true; m.t = 0; m.life = rnd(0.35, 0.6); m.s.material.color.setHex(0x4a0404).multiplyScalar(lit);   // the mist takes the light of the room it is in
+        m.v.set((d.x * rnd(1.5, 3) + rnd(-0.6, 0.6)) * H.sp, d.y * 2 + rnd(-0.2, 0.6) - H.down * 2, (d.z * rnd(1.5, 3) + rnd(-0.6, 0.6)) * H.sp); m.s.scale.setScalar(rnd(0.15, 0.28) * (group === 'head' ? 1.2 : 1));
       }
-      dropEmit(x, y, z, { n: Math.round((heavy ? 26 : 14) * G), speed: 2.6 + (gore > 1 ? 1.4 : 0), up: 0.6, size: 0.01, life: 1.0, dir: d, spread: 0.45 + (gore > 1 ? 0.2 : 0) });   // the spray: beads and streaks along the shot
-      if (gore > 0) dropEmit(x, y, z, { n: Math.round(10 * G), speed: 0.8, up: 0.3, size: 0.006, life: 0.5, dir: { x: -d.x * 0.6, y: 0.1, z: -d.z * 0.6 }, spread: 0.8 });   // back spatter toward the shooter
+      _bd.x = d.x; _bd.y = d.y - H.down; _bd.z = d.z;
+      dropEmit(x, y, z, { n: dn((heavy ? 26 : 14) * G * H.n), speed: (2.6 + (gore > 1 ? 1.4 : 0)) * H.sp, up: H.up, size: 0.01, life: 1.0, dir: _bd, spread: (0.45 + (gore > 1 ? 0.2 : 0)) * H.fan });   // the spray: beads and streaks along the shot
+      if (gore > 0) { _bb.x = -d.x * 0.6; _bb.y = 0.1; _bb.z = -d.z * 0.6; dropEmit(x, y, z, { n: dn(10 * G * H.n), speed: 0.8, up: 0.3, size: 0.006, life: 0.5, dir: _bb, spread: 0.8 }); }   // back spatter toward the shooter
+      if (H.run && gore > 0) { _bb.x = 0; _bb.y = -0.4; _bb.z = 0; dropEmit(x, y - 0.05, z, { n: dn(8 * G), speed: 0.5, up: 0.05, size: 0.011, life: 1.2, dir: _bb, spread: 0.35 }); }   // a gut wound runs: heavy drops straight down
       if (!W) return;
       // the spray follows the shot: streaked droplets fanned out behind the victim, on the wall (running down it) or the floor
-      const fan = gore > 1 ? (heavy ? 4 : 3) : gore > 0 ? 2 : 1;
+      const fan = Math.max(1, Math.round((gore > 1 ? (heavy ? 4 : 3) : gore > 0 ? 2 : 1) * Math.min(1.5, density)));
       for (let k = 0; k < fan; k++) {
-        const a = k ? rnd(-0.35, 0.35) : rnd(-0.08, 0.08), dd = _sd.set(d.x * Math.cos(a) - d.z * Math.sin(a), d.y - 0.12 + (k ? rnd(-0.2, 0.15) : 0), d.x * Math.sin(a) + d.z * Math.cos(a));
-        const h2 = rayAt({ x, y, z }, dd, k ? 4.5 : 3.2);
-        if (h2) {
-          const n = normalOf(h2, dd).clone(), along = Math.abs(dd.x * n.x + dd.y * n.y + dd.z * n.z), big = (heavy ? 1.3 : 1) * (1 - Math.min(0.5, Math.hypot(h2.x - x, h2.z - z) / 9));
-          sprays.add({ x: h2.x, y: h2.y, z: h2.z }, n, rnd(0.45, 0.8) * big, 0, 1 + (1 - along) * 1.4, { own: true, dry: 45, life: 100, along: dd });
-          if (Math.abs(n.y) < 0.5 && gore > 0) for (let j = 0; j < (heavy ? 3 : 1 + (gore > 1 ? 1 : 0)); j++) {   // what hits a wall runs down it
-            const sx = h2.x + n.z * rnd(-0.2, 0.2), sz = h2.z - n.x * rnd(-0.2, 0.2), sy = h2.y + rnd(-0.1, 0.12);
-            drips.add({ x: sx, y: sy, z: sz }, n, rnd(0.08, 0.14), 0, 1, { own: true, drip: rnd(0.35, 1.2) * (heavy ? 1.3 : 1), floor: W.groundAt(sx - n.x * 0.1, sz - n.z * 0.1, sy) + 0.02, dry: 50, life: 120 });
+        const a = k ? rnd(-0.35, 0.35) * H.fan : rnd(-0.08, 0.08), dd = _sd.set(d.x * Math.cos(a) - d.z * Math.sin(a), d.y - 0.12 - H.down + (k ? rnd(-0.2, 0.15) : 0), d.x * Math.sin(a) + d.z * Math.cos(a));
+        const h2 = rayAt({ x, y, z }, dd, (k ? 4.5 : 3.2) * H.reach);
+        if (h2 && h2.side) {   // a wall behind him: on its face, fitted to it, and what hits it runs down
+          const n = normalOf(h2, dd).clone(), along = Math.abs(dd.x * n.x + dd.y * n.y + dd.z * n.z), big = (heavy ? 1.3 : 1) * (1 - Math.min(0.5, Math.hypot(h2.x - x, h2.z - z) / 9)), sz = wallFit(h2, n, rnd(0.45, 0.8) * big);
+          if (sz <= 0) continue;
+          sprays.add({ x: h2.x, y: h2.y, z: h2.z }, n, sz, 0, 1 + (1 - along) * 1.4 * Math.min(1, sz / 0.45), { own: true, dry: 45, life: 100, along: dd });
+          if (gore > 0) for (let j = 0; j < (heavy ? 3 : 1 + (gore > 1 ? 1 : 0)); j++) {
+            const sx = h2.x + n.z * rnd(-0.2, 0.2) * sz, sz2 = h2.z - n.x * rnd(-0.2, 0.2) * sz, sy = h2.y + rnd(-0.1, 0.12) * sz, fl = W.groundAt(sx + n.x * 0.1, sz2 + n.z * 0.1, sy) + 0.02;
+            if (sy - fl > 0.1) drips.add({ x: sx, y: sy, z: sz2 }, n, rnd(0.08, 0.14), 0, 1, { own: true, drip: rnd(0.35, 1.2) * (heavy ? 1.3 : 1), floor: fl, dry: 50, life: 120 });
           }
-        } else {
-          const gx = x + dd.x * rnd(0.8, 2.2), gz = z + dd.z * rnd(0.8, 2.2);
-          sprays.add({ x: gx, y: W.groundAt(gx, gz, y), z: gz }, _up, rnd(0.4, 0.7) * (heavy ? 1.3 : 1), 0, rnd(1.4, 2.2), { own: true, dry: 45, life: 100, along: dd });
+        } else {   // open ground (or the floor itself): where the spray comes down, if there is a floor there to take it
+          const gx = h2 ? h2.x : x + dd.x * rnd(0.8, 2.2) * H.reach, gz = h2 ? h2.z : z + dd.z * rnd(0.8, 2.2) * H.reach, sz = rnd(0.4, 0.7) * (heavy ? 1.3 : 1), F = floorAt(gx, gz, h2 ? h2.y + 0.1 : y, sz);
+          if (F) sprays.add({ x: gx, y: F.y, z: gz }, _up, sz * F.k, 0, rnd(1.4, 2.2), { own: true, dry: 45, life: 100, along: dd });
         }
       }
-      if (gore > 0) { const gx = x + d.x * 0.3, gz = z + d.z * 0.3; splats.add({ x: gx, y: W.groundAt(gx, gz, y), z: gz }, _up, rnd(0.15, 0.3), Math.random() * 6.28, 1, { own: true, dry: 40, life: 80 }); }   // drops straight down under the wound
+      if (gore > 0) { const gx = x + d.x * 0.3, gz = z + d.z * 0.3, F = floorAt(gx, gz, y, 0.25); if (F) splats.add({ x: gx, y: F.y, z: gz }, _up, rnd(0.15, 0.3) * F.k, Math.random() * 6.28, 1, { own: true, dry: 40, life: 80 }); }   // drops straight down under the wound
     },
     // the dead: a pool that spreads out underneath and darkens
     // the dead: a pool that creeps out from under them (a lobe runs downhill after a few seconds); on sand, dirt and
     // grass it soaks in: a dull, wider wet stain round a smaller glossy middle that dries sooner
     pool(x, y, z) {
       if (noBlood) return;
-      const gy = W ? W.groundAt(x, z, y + 1) : y, big = [0.7, 1.3, 2][gore] || 1, px = x + rnd(-0.2, 0.2), pz = z + rnd(-0.2, 0.2);
+      if (W && !floorAt(x, z, y + 1, 1)) return;   // (he died in water or lava, or on no floor at all: nothing to pool on)
+      const gy = W ? W.groundAt(x, z, y + 1) : y, big = ([0.7, 1.3, 2][gore] || 1) * (W ? 0.5 + 0.5 * _fl.k : 1), px = x + rnd(-0.2, 0.2), pz = z + rnd(-0.2, 0.2);
       const soft = W && W.matName && softGround(W.matName(W.mat[W.idx(Math.floor(px), Math.floor(pz))]));
       if (soft) pools.add({ x: px, y: gy - 0.002, z: pz }, _up, 0.2, Math.random() * 6.28, 1, { own: true, soak: true, grow: 0.09 * big, max: rnd(1.4, 1.9) * big, dry: 90, life: 140, opacity: 0.8 });
       pools.add({ x: px, y: gy, z: pz }, _up, 0.15, Math.random() * 6.28, 1, { own: true, grow: 0.12 * big, max: rnd(1.0, 1.5) * big * (soft ? 0.8 : 1), dry: soft ? 35 : 70, life: 140, opacity: 0.97 });
@@ -843,7 +888,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       }
     },
     // gore: chunks flying from a body (explosions, a head that came off), and a wound that pumps (pos() follows the body)
-    gibs(x, y, z, n, dir = null, force = 1) { if (noBlood) return; if (gore > 0) gibBurst(x, y, z, Math.round(n * (gore > 1 ? 1 : 0.5)), dir, force); if (gore > 1 && n >= 20) organ(x, y, z, dir, force); },
+    gibs(x, y, z, n, dir = null, force = 1) { if (noBlood) return; if (gore > 0) gibBurst(x, y, z, Math.round(n * (gore > 1 ? 1 : 0.5) * Math.min(1, density)), dir, force); if (gore > 1 && n >= 20) organ(x, y, z, dir, force); },
     // a hit that stays: entry (and exit) wound on the bone, and the wound keeps bleeding: drops run off it to the floor
     wound(bone, p, dir, size = 0.04, exit = false, bleed = 0) { if (noBlood || (gore < 1 && exit)) return null; const m = wound(bone, p, dir, size, exit);
       if (m && bleed > 0 && gore > 0) { const wp = new THREE.Vector3(); fountains.push({ pos: () => (m.parent && m.visible ? m.getWorldPosition(wp) : null), dur: 0.01, dir: { x: 0, y: -1, z: 0 }, t: 0, acc: 0, drip: bleed }); }
@@ -889,7 +934,8 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       tickSparks(dt);
       if (muzzleT > 0) { muzzleT -= dt; if (muzzleT <= 0) muzzle.intensity = 0; }
       if (blastT > 0) { blastT -= dt; blast.intensity = Math.max(0, 60 * blastT / 0.18); }
-      for (const m of mist) { if (!m.s.visible) continue; m.t += dt; const k = m.t / m.life; if (k >= 1) { m.s.visible = false; continue; } m.v.y -= 3 * dt; m.s.position.addScaledVector(m.v, dt); m.s.scale.multiplyScalar(1 + dt * 1.8); m.s.material.opacity = 0.75 * (1 - k); }
+      fwOk = !!(cam && cam.getWorldDirection); if (fwOk) cam.getWorldDirection(_fw);
+      for (const m of mist) { if (!m.s.visible) continue; m.t += dt; const k = m.t / m.life; if (k >= 1) { m.s.visible = false; continue; } m.v.y -= 3 * dt; m.s.position.addScaledVector(m.v, dt); m.s.scale.multiplyScalar(1 + dt * 1.8); m.s.material.opacity = 0.75 * (1 - k) * viewClear(m.s.position); }
       for (const r of rips) { if (!r.m.visible) continue; r.t += dt; const k = r.t / r.life; if (k >= 1) { r.m.visible = false; continue; } r.m.scale.setScalar(0.1 + r.max * k); r.m.material.opacity = 0.6 * (1 - k); }
       for (const m of mags) {
         m.t += dt; if (m.t > 25) { m.o.visible = false; continue; } m.o.visible = true; if (m.b > 1) continue;

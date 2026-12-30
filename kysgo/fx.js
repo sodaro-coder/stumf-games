@@ -12,7 +12,7 @@ export class Particles {
     this.scene = scene; this.geo = new THREE.BoxGeometry(1, 1, 1); this.groundAt = groundAt; this.cols = new Map(); this.live = 0; this.i = 0;
     this.im = new THREE.InstancedMesh(this.geo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), n); this.im.frustumCulled = false; this.im.visible = false;
     this.im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this._o = new THREE.Object3D(); this._zero = new THREE.Matrix4().makeScale(0, 0, 0); this._c = new THREE.Color();
-    this.p = []; this.light = null; this.density = 1;   // light(x, y, z): how bright the scene is there (fx2.js sceneLight): debris in a dark room is dark, not glowing
+    this.p = []; this.light = null; this.density = 1; this.view = null; this._f = new THREE.Vector3();   // view: the camera (soft puffs are thinned where they would sit on the crosshair)   // light(x, y, z): how bright the scene is there (fx2.js sceneLight): debris in a dark room is dark, not glowing
     for (let i = 0; i < n; i++) { this.im.setMatrixAt(i, this._zero); this.im.setColorAt(i, this.col('#ffffff')); this.p.push({ i, t: 0, x: 0, y: 0, z: 0, rx: 0, ry: 0, s: 0, k: 1, vx: 0, vy: 0, vz: 0, g: 1, spin: 0 }); }
     this.im.instanceColor.setUsage(THREE.DynamicDrawUsage); scene.add(this.im);
   }
@@ -48,11 +48,17 @@ export class Particles {
     }
   }
   tick(dt) {
+    const cam = this.view && this.view.getWorldDirection ? this.view : null, f = this._f; if (cam && this.sp) cam.getWorldDirection(f);
     if (this.sp) for (const q of this.sp) {
       if (q.t <= 0) continue;
       q.t -= dt; if (q.t <= 0) { q.m.visible = false; continue; }
       const k = 1 - q.t / q.life; q.m.position.x += q.vx * dt; q.m.position.y += q.vy * dt; q.m.position.z += q.vz * dt;
-      q.m.scale.setScalar(q.s0 * (1 + q.grow * k)); q.m.material.opacity = q.a * (1 - k) * Math.min(1, k * 8);
+      q.m.scale.setScalar(q.s0 * (1 + q.grow * k)); let op = q.a * (1 - k) * Math.min(1, k * 8);
+      if (cam) {   // within 3.5 m of the eye and a few degrees of where it looks: thinned to 15%, so dust and smoke never hide the crosshair
+        const p = q.m.position, c = cam.position, vx = p.x - c.x, vy = p.y - c.y, vz = p.z - c.z, dep = vx * f.x + vy * f.y + vz * f.z;
+        if (dep > 0.25 && dep < 3.5) op *= Math.max(0.15, Math.min(1, (Math.sqrt(Math.max(0, vx * vx + vy * vy + vz * vz - dep * dep)) / dep - 0.04) / 0.14));
+      }
+      q.m.material.opacity = op;
     }
     if (!this.live) { if (this.im.visible) this.im.visible = false; return; }
     for (const q of this.p) {

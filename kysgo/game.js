@@ -933,7 +933,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !['potato', 'low'].includes(gfx.tier), ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
       if (!dfx) dfx = createDestructFx({ scene, cfx, parts, audio, cam }); brkSync();   // glass, props and cover as they stand now
-      cfx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); parts.light = cfx.lightAt;   // how much is thrown and how long marks stay (settings); debris takes the light of where it is
+      cfx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); parts.light = cfx.lightAt; parts.view = cam;   // how much is thrown and how long marks stay (settings); debris takes the light of where it is
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
       hud.radarBase(W);
       if (SC) SC.setWorld(W);
@@ -1242,7 +1242,7 @@ export default function start({ cfg, E, N, smoke }) {
       sand: { colors: ['#d8c49a', '#c8b07a', '#e8d8b0'], n: 5, speed: 1.0, up: 0.9, size: 0.016, life: 0.7 }, dirt: 'sand', grass: 'sand',
       concrete: { colors: ['#9a9a96', '#c8c8c0', '#6a6a66'], n: 6, speed: 1.6, up: 0.7, size: 0.018, life: 0.6 },
       water: { colors: ['#e8f4ff', '#b8d8f0', '#ffffff'], n: 12, speed: 1.4, up: 2.4, size: 0.02, life: 0.7 }, lava: 'sand' };
-    const EXIT_HOLE = { exit: true };
+    const EXIT_HOLE = { exit: true }, HIT_Y = { head: 1.7, chest: 1.25, stomach: 1.0, legs: 0.55 };   // where on the body each hit group bleeds from (fx2.js blood() shapes the spray by group)
     const RICO = new Set(['metal', 'cred', 'cblue', 'cgreen', 'corange', 'bus', 'potty', 'concrete', 'asphalt', 'rock', 'brick', 'dustwall', 'sandwall', 'trim', 'tile', 'sill']);   // what a grazing round skips off
     const impactFx = (m) => { let e = IMPACT[m] || IMPACT.concrete; if (typeof e === 'string') e = IMPACT[e]; return e; };
     const decalGeo = new THREE.PlaneGeometry(0.12, 0.12), decalMat = new THREE.MeshBasicMaterial({ color: 0x1a1612, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -1781,7 +1781,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (type === 'hit' && data.by !== myId && data.id !== myId) {   // someone else's round landing on someone else: the same stagger you see from your own
         const rg = rigs.get(data.id), q = st.players.get(data.id);
         if (rg && q && q.alive) { const dx = q.x - data.x, dz = q.z - data.z, L = Math.hypot(dx, dz) || 1; hitReact(rg, dx / L, dz / L, data.g, Math.min(1.6, Math.max(0.5, (data.k || 20) / 30)));
-          if (cfx && Math.hypot(q.x - me.x, q.z - me.z) < 45) cfx.blood(q.x, q.y + (data.g === 'head' ? 1.7 : data.g === 'legs' ? 0.6 : 1.2), q.z, { x: dx / L, y: 0, z: dz / L }, data.g === 'head'); }
+          if (cfx && Math.hypot(q.x - me.x, q.z - me.z) < 45) cfx.blood(q.x, q.y + (HIT_Y[data.g] || 1.2), q.z, { x: dx / L, y: 0, z: dz / L }, data.g === 'head', data.g); }
       }
       if (type === 'nadefx') {
         const f = flying.get([...flying.keys()].find((k) => flying.get(k).n.owner === data.owner && flying.get(k).n.type === data.type)); if (f) { fx.remove(f.m); flying.delete(f.n.id); }
@@ -1964,7 +1964,7 @@ export default function start({ cfg, E, N, smoke }) {
         const TH = tr.hits.map((h) => ({ ...h })), TW = tr.wallHits.map((h) => ({ ...h })), D = { x: d.x, y: d.y, z: d.z }, calF = calOf(w.id);
         const flyT = calF && w.cat !== 'zeus' ? ((TH[0] ? TH[0].dist : TW[0] ? Math.hypot(TW[0].x - eye.x, TW[0].y - eye.y, TW[0].z - eye.z) : 0) / calF.v) : 0;
         const landFx = () => { if (!W) return;
-          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, D, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1);   // the round's push: he rocks, and his legs step to catch him
+          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (HIT_Y[h.group] || 1.2), p.z, D, h.group === 'head', h.group); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1);   // the round's push: he rocks, and his legs step to catch him
             if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
           if (cfx && TW.length > 1) for (let wi = 0; wi < TW.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
             const wh = TW[wi], o2 = { x: wh.x - D.x * 0.02, y: wh.y - D.y * 0.02, z: wh.z - D.z * 0.02 }, th = W.thickness(o2, D, 0, 1.2);
