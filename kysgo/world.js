@@ -535,7 +535,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // a bake made offline for this exact map and sun (browserdev/lightbake.mjs, see lightbake.js) replaces the quick one
   // as soon as it has downloaded; until then a coarse quick bake (2 texels per metre) keeps the load short
   const key = bakeKey(mapHash(B), sd), pre = opt.prebaked && opt.prebaked.key === key ? opt.prebaked : null;
-  const bctx = { w, d, K: opt.bakeFull ? (opt.bakeK || 6) : pre ? 2 : opt.bakeK || (quality >= 2 ? 8 : quality >= 1.5 ? 6 : quality >= 0.75 ? 4 : 2), topR, roofAt, occAt, maxH, sd, albedo };
+  const bctx = { w, d, K: opt.bakeFull ? (opt.bakeK || 6) : pre ? 2 : opt.bakeK || (quality >= 2 ? 8 : quality >= 1.5 ? 6 : quality >= 0.75 ? 4 : 2), topR, roofAt, occAt, maxH, sd, albedo, indoor: B.indoor };
   let { K, TW, TD, data: bake } = bakeLight(bctx, !!opt.bakeFull);
   const bakeOut = opt.bakeFull ? { key, K, TW, TD, data: bake } : null;
   let gone = false;   // set by dispose(): late downloads for this build are dropped

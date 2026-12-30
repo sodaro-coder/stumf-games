@@ -402,7 +402,7 @@ function barracks(night = false) {
   B.sign(52, 37.95, 3.0, Math.PI, 'ARMORY\nsign out every gun\n(Ricky: ONE glock)', 3.4, 1.1, '#2a2a2a', '#ffd23a');
   B.prop('lamp', 20, 17, {}).prop('lamp', 44, 37, {}).prop('lamp', 20, 37, {}).prop('lamp', 44, 17, {}).prop('tree', 4, 22, {}).prop('tree', 60, 32, {}).prop('tree', 26, 50, {})
     .prop('barrel', 25, 40, {}).prop('barrel', 47, 20, {}).prop('tv', 8, 9, {});
-  B.photos = { plaster: ['plaster2', 3], concrete: ['concrete2', 4], metal: ['metal2', 2], tile: ['vinyl', 2.44] }; B.weathering = 1.0;   // a base that has seen thirty winters
+  B.photos = { plaster: ['plaster2', 3], concrete: ['concrete2', 4], metal: ['metal2', 2], tile: ['vinyl', 2.44] }; B.weathering = 1.0; B.indoor = night ? 0.3 : 0.02;   // a base that has seen thirty winters; huts unlit at dawn (the door is the light), a bulb on at night
   if (night) { B.fogNear = 14; B.fogFar = 120; B.haze = [0.25, 0.45, 0]; B.motes = { density: 0.3, color: 0xaab8d8 }; B.wind = [0.4, 0.3, 0.6]; }
   else { B.fogNear = 22; B.fogFar = 190; B.haze = [0.5, 0.6, 0]; B.motes = { density: 1, color: 0xffe2b8 }; }   // dawn: ground mist the low sun shines through, dust over the parade ground
   B.photo = night ? 'night' : 'sunrise'; if (night) B.photoTint = [0.5, 0.6, 1.0];   // the real sky over it
@@ -456,7 +456,7 @@ function hospital() {
   B.sky = 0x8ab0d8; B.fog = 0xd8e0e8; B.sunColor = 0xfff8f0; B.amb = [0xe8f0ff, 0x8a8a90]; B.sunDir = [0.4, 0.8, 0.3]; B.sunI = 2.0; B.ambI = 1.35;
   B.photo = 'misty';   // the real sky over it (sky_<name>_*.jpg)
   B.photos = { plaster: ['plaster2', 3, 0xe9f0e6], tile: ['vinyl', 2.44], '^tile': ['ceiling', 2.4], '^plaster': ['ceiling', 2.4], concrete: ['concrete2', 4], metal: ['metal2', 2] }; B.weathering = 0.45;   // kept clean, repainted often: institutional green-white
-  B.motes = { density: 0.5, color: 0xf0f4ff }; B.haze = [0.2, 0.3, 0];
+  B.motes = { density: 0.5, color: 0xf0f4ff }; B.haze = [0.2, 0.3, 0]; B.indoor = 0.45;   // strip lights in every corridor
   B.wet = 3.2;   // screen-space reflections: polished hospital tile
   return B;
 }
@@ -526,7 +526,7 @@ function wienerHouse() {
   B.sky = 0x1c1626; B.fog = 0x2a2030; B.sunColor = 0xffb070; B.amb = [0xffb878, 0x3a2418]; B.sunDir = [0.5, 0.5, 0.3]; B.sunI = 1.2; B.ambI = 1.15; B.fogNear = 20; B.fogFar = 90;
   B.photo = 'night'; B.photoTint = [0.55, 0.62, 0.95];   // the real sky over it (sky_<name>_*.jpg)
   B.photos = { plaster: ['plaster2', 3, 0xfff4dc] }; B.weathering = 0.9;   // nobody has painted since 1997
-  B.motes = { density: 0.9, color: 0xffcf9a }; B.haze = [0.3, 0.4, 0]; B.wind = [0.35, 0.25, 0.6];   // a memory: still air, dust hanging in the lamp light
+  B.motes = { density: 0.9, color: 0xffcf9a }; B.haze = [0.3, 0.4, 0]; B.wind = [0.35, 0.25, 0.6]; B.indoor = 0.25;   // a memory: still air, dust hanging in the lamp light
   return B;
 }
 
@@ -617,7 +617,7 @@ function mansion() {
   B.sky = 0x0a0e1e; B.fog = 0x10142a; B.sunColor = 0x9aaeff; B.amb = [0x46507a, 0x16121a]; B.sunDir = [0.4, 0.7, 0.3]; B.sunI = 1.1; B.ambI = 1.0; B.fogNear = 30; B.fogFar = 150;
   B.photo = 'night'; B.photoTint = [0.55, 0.62, 0.95];   // the real sky over it (sky_<name>_*.jpg)
   B.photos = { plaster: ['plaster2', 3, 0xfff6e4], tile: ['marble', 2.4] }; B.weathering = 0.35; B.damp = 0.55; B.puddles = 0.66;   // money keeps it up; the street outside is wet from the evening's rain
-  B.motes = { density: 0.3, color: 0xb8c4e8 }; B.haze = [0.2, 0.5, 0]; B.wind = [0.5, 0.4, 0.8];
+  B.motes = { density: 0.3, color: 0xb8c4e8 }; B.haze = [0.2, 0.5, 0]; B.wind = [0.5, 0.4, 0.8]; B.indoor = 0.6;   // every light in the house is on
   B.wet = 3.0;   // screen-space reflections: marble and lacquered wood
   return B;
 }
@@ -645,7 +645,7 @@ function outpost() {
   B.sky = 0xc8ccd4; B.fog = 0xdfe4ea; B.sunColor = 0xe8eef8; B.amb = [0xd8e0ec, 0x8a90a0]; B.sunDir = [0.2, 0.8, 0.3]; B.sunI = 1.3; B.ambI = 1.45; B.fogNear = 6; B.fogFar = 62;
   B.photo = 'overcast';   // the real sky over it (sky_<name>_*.jpg)
   B.photos = { snow: ['snow2', 4], concrete: ['concrete2', 4], metal: ['metal2', 2] }; B.weathering = 1.0;
-  B.motes = { kind: 'snow', density: 2.4, color: 0xffffff }; B.wind = [1.6, 0.9, 1.8]; B.haze = [0.15, 0.25, 0];   // the blizzard: snow driven flat across the valley, the pines bending
+  B.motes = { kind: 'snow', density: 2.4, color: 0xffffff }; B.wind = [1.6, 0.9, 1.8]; B.haze = [0.15, 0.25, 0]; B.indoor = 0.05;   // the blizzard: snow driven flat across the valley, the pines bending
   return B;
 }
 

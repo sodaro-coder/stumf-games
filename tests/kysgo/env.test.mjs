@@ -69,3 +69,27 @@ export async function air() {
   Wb.useLight(); const fg = Wm.LIGHT.fogX.value; check('a map sets its haze (barracks at dawn: ground mist the sun shines through); copied maps have none', fg.x > 0 && fg.y > 0 && (() => { const Wd = build('dust', 'low'); Wd.useLight(); const ok = Wm.LIGHT.fogX.value.x === 0 && Wm.LIGHT.fogX.value.y === 0; Wd.dispose(); return ok; })(), [fg.x, fg.y].join(','));
   Wb.dispose(); Wh.dispose();
 }
+
+export async function rooms() {
+  console.log('environments: light through doors and windows');
+  const LB = await import(new URL('lightbake.js', K)), { decode } = await import(new URL('../tools/env/bake.mjs', K)), { BAKE } = await import(new URL('bake_data.js', K)), { readFileSync } = await import('node:fs');
+  // a 12 x 12 m yard with a 6 x 6 m room (walls 3 m, roof at 3 m) and a door in its south wall
+  const room = (door) => { const h = (x, z) => (x < 0 || z < 0 || x >= 12 || z >= 12 ? 0 : x >= 3 && x < 9 && z >= 3 && z < 9 && (x < 4 || x >= 8 || z < 4 || z >= 8) && !(door && z >= 8 && x >= 5 && x < 7) ? 3 : 0), roof = (x, z) => (x >= 3 && x < 9 && z >= 3 && z < 9 ? (door && z >= 8 && x >= 5 && x < 7 ? 2.2 : 3) : -99);
+    return { w: 12, d: 12, K: 4, topR: (x, z) => h(Math.floor(x), Math.floor(z)), roofAt: (x, z) => roof(Math.floor(x), Math.floor(z)), occAt: (x, z) => Math.max(h(Math.floor(x), Math.floor(z)), roof(Math.floor(x), Math.floor(z))), maxH: 3, sd: [0, 0.5, 0.86], albedo: () => [180, 170, 150], indoor: 0 }; };
+  const shut = room(false), open = room(true);
+  check('a sealed room sees no sky; a room with a door sees some, most by the door', LB.skyThrough(shut, 6, 6, 1.2) === 0 && LB.skyThrough(open, 6, 7.5, 1.2) > LB.skyThrough(open, 6, 4.5, 1.2) && LB.skyThrough(open, 6, 4.5, 1.2) > 0, [LB.skyThrough(open, 6, 7.5, 1.2), LB.skyThrough(open, 6, 4.5, 1.2)].map((v) => v.toFixed(3)).join(' '));
+  const at = (b, x, z, c) => b.data[((Math.floor(z * b.K) * b.TW) + Math.floor(x * b.K)) * 4 + c], shH = (b, x, z) => at(b, x, z, 0) / 255 * 16 - 2;
+  const bs = LB.bakeLight(shut, true), bo = LB.bakeLight(open, true);
+  check('the sun (low, from the south) lays a patch on the floor inside the door, and nowhere in the sealed room', shH(bo, 6, 7.5) < 0 && shH(bo, 4.3, 4.3) > 2.5 && shH(bs, 6, 7.5) > 2.5, [shH(bo, 6, 7.5), shH(bo, 4.3, 4.3), shH(bs, 6, 7.5)].map((v) => v.toFixed(2)).join(' '));
+  check('the room is brighter by the door than in its far corner, and brighter than the sealed one', at(bo, 6, 7.5, 3) > at(bo, 4.3, 4.3, 3) + 20 && at(bo, 4.3, 4.3, 3) > at(bs, 4.3, 4.3, 3), [at(bo, 6, 7.5, 3), at(bo, 4.3, 4.3, 3), at(bs, 4.3, 4.3, 3)].join(' '));
+  check('outside nothing changes with the door (same sun shadow on the yard north of the room)', shH(bo, 6, 2.5) === shH(bs, 6, 2.5) && shH(bo, 6, 2.5) > 0);
+  const q = LB.bakeLight(open, false);
+  check('the quick bake (while the real one downloads) also dims the room and lights the doorway; open ground stays 128', at(q, 4.3, 4.3, 3) < 100 && at(q, 6, 7.5, 3) > at(q, 4.3, 4.3, 3) && at(q, 1, 10, 3) === 128 && shH(q, 6, 7.5) < 0, [at(q, 4.3, 4.3, 3), at(q, 6, 7.5, 3)].join(' '));
+  check('lamps: a map with indoor light has brighter rooms', at(LB.bakeLight({ ...open, indoor: 0.5 }, false), 4.3, 4.3, 3) > at(q, 4.3, 4.3, 3) + 40);
+  { const id = 'wiener_house', W = buildWorld({ tex: { canvas: () => null } }, MAPS[id], new THREE.Scene(), 1, { bakeFull: true, bakeK: 6, probes: false, streamDelay: 1e9 }), b = W.bakeOut, o = BAKE[id], cur = decode(readFileSync(new URL(o.file, K)), o.TW, o.TD); let diff = 0; for (let i = 0; i < cur.length; i++) if (cur[i] !== b.data[i]) diff++;
+    check('the shipped bake of an original map is this code\'s bake (14 Mustard Street, texel for texel)', o.key === b.key && cur.length === b.data.length && diff === 0, `${diff} differ`);
+    let lit = 0; for (let z = 0; z < b.TD; z++) for (let x = 0; x < b.TW; x++) { const px = (x + 0.5) / 6, pz = (z + 0.5) / 6, k = (z * b.TW + x) * 4, y0 = b.data[k + 2] / 255 * 16 - 2; if (W.roofAt(px, pz) > y0 + 0.1 && b.data[k] / 255 * 16 - 2 < y0) lit++; }
+    check('and has sun on the floor inside its doors', lit > 40, `${lit} texels = ${(lit / 36).toFixed(1)} m2`); W.dispose(); }
+  const keys = ORIGINALS.filter((id) => { const B = MAPS[id].build(), W = build(id, 'low'), ok = !!BAKE[id] && existsSync(new URL(BAKE[id].file, K)); W.dispose(); return !ok; });
+  check('every original map has its bake file', keys.length === 0, keys.join(','));
+}
