@@ -5,11 +5,11 @@
 const shape = (sex, race = 'caucasian', age = 'young', muscle = 'average', weight = 'average') => [[`macrodetails/universal-${sex}-${age}-${muscle}muscle-${weight}weight`, 1], [`macrodetails/${race}-${sex}-${age}`, 1]];
 const face = (eye = 'brown', brow = 'eyebrow001', lash = 'eyelashes01') => [{ item: 'low-poly', material: 'materials/' + eye, kind: 'eye', as: 'eyes', keepBody: true }, { item: brow, alpha: true, kind: 'hair', as: 'brows', keepBody: true, neutral: true }, { item: lash, alpha: true, kind: 'hair', as: 'lashes', keepBody: true }];
 const hair = (item) => ({ item, alpha: true, kind: 'hair', as: 'hair', neutral: true });
-const top = (item, puff = 1.3) => ({ item, as: 'top', neutral: true, puff }), legs = (item) => ({ item, as: 'legs', neutral: true }), shoes = (item = 'toigo_ankle_boots_male') => ({ item, as: 'shoes', neutral: true }), gloves = () => ({ item: 'toigo_gloves_short', as: 'gloves', neutral: true });
+const top = (item, puff = 0.5) => ({ item, as: 'top', neutral: true, puff }), legs = (item) => ({ item, as: 'legs', neutral: true }), shoes = (item = 'toigo_ankle_boots_male') => ({ item, as: 'shoes', neutral: true }), gloves = () => ({ item: 'toigo_gloves_short', as: 'gloves', neutral: true });
 const TEE = top('elvs_crude_t-shirt_male'), CARGO = legs('cortu_cargo_pants');
 export const SKINS = ['young_caucasian_male', 'young_caucasian_male2', 'middleage_caucasian_male', 'old_caucasian_male', 'young_african_male', 'middleage_african_male', 'old_african_male', 'young_asian_male', 'middleage_asian_male', 'young_caucasian_female', 'middleage_caucasian_female', 'old_caucasian_female', 'young_african_female', 'young_asian_female'];
 export const PEOPLE = [
-  { name: 'man_tee', shape: shape('male'), skin: 'young_caucasian_male', wear: [...face('brownlight'), hair('short02'), TEE, CARGO, shoes()] },
+  { name: 'man_tee', shape: shape('male'), skin: 'young_caucasian_male', wear: [...face('brownlight'), hair('short02'), { item: 'male_casualsuit04', split: true, neutral: true, patch: [[0.49, 0.09, 0.635, 0.245]] }, shoes()] },
   { name: 'man_gloves', shape: shape('male'), skin: 'young_caucasian_male', wear: [...face('brownlight'), hair('short04'), TEE, CARGO, shoes(), gloves()] },
   { name: 'man_polo', shape: shape('male', 'caucasian', 'young', 'max'), skin: 'middleage_caucasian_male', wear: [...face('blue', 'eyebrow002'), hair('short01'), top('namuhekam_male_polo_shirt'), legs('toigo_wool_pants'), shoes()] },
   { name: 'man_sweater', shape: shape('male', 'caucasian', 'old'), skin: 'old_caucasian_male', wear: [...face('grey', 'eyebrow006'), hair('short01'), top('toigo_fisherman_sweater'), legs('toigo_wool_pants'), shoes()] },

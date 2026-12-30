@@ -40,11 +40,17 @@ function material(P, part, hq, look) {
 // The soldier's bones keep their names and rest turns (every clip, IK pass, hit reaction and ragdoll works on them as it
 // is) but move to THIS body's joints: a person's proportions, not the rig's. Helper bones are added for the skin only:
 // a 'half' bone sits on a limb's joint and turns half-way between the pose the body was sculpted in and where the limb
-// is now (shoulders, hips, elbows, knees keep their thickness instead of folding flat); a twist bone takes a share of
-// the hand's turn about the forearm (no candy-wrapper wrists). Each works itself out in its own updateMatrix, so
-// whatever moved the limb (a clip, the arm IK, a ragdoll), the helper has followed by the time anything reads it.
-const _hq = new THREE.Quaternion(), OM = THREE.Object3D.prototype.updateMatrix;
-function halfUpdate() { const u = this.userData; this.position.copy(u.of.position); this.scale.copy(u.of.scale); this.quaternion.copy(u.q).slerp(u.of.quaternion, u.k); OM.call(this); }
+// is now, taking none of the limb's twist (shoulders, hips, elbows, knees keep their thickness instead of folding flat);
+// three 'limb twist' bones are the upper arm or thigh with none, a third and two thirds of its twist about its own
+// length, so a twisted limb turns gradually from shoulder to elbow instead of wringing the shoulder; a twist bone takes
+// a share of the hand's turn about the forearm (no candy-wrapper wrists). Each works itself out in its own
+// updateMatrix, so whatever moved the limb (a clip, the arm IK, a ragdoll), the helper has followed by the time anything reads it.
+const _hq = new THREE.Quaternion(), _ht = new THREE.Quaternion(), _hi = new THREE.Quaternion(), OM = THREE.Object3D.prototype.updateMatrix;
+// the limb's turn from its sculpted pose, in its own frame (left in _hq), and how much of it is twist about its own length
+function limbTwist(u) { const a = u.a; _hq.copy(u.qi).multiply(u.of.quaternion); let ang = 2 * Math.atan2(_hq.x * a.x + _hq.y * a.y + _hq.z * a.z, _hq.w); if (ang > Math.PI) ang -= 2 * Math.PI; else if (ang < -Math.PI) ang += 2 * Math.PI; return ang; }
+function halfUpdate() { const u = this.userData; this.position.copy(u.of.position); this.scale.copy(u.of.scale); const tw = limbTwist(u); _hq.multiply(_ht.setFromAxisAngle(u.a, -tw));   // (_hq is now the swing alone)
+  this.quaternion.copy(u.q).multiply(_hi.identity().slerp(_hq, u.k)); OM.call(this); }
+function limbUpdate() { const u = this.userData; this.position.copy(u.of.position); this.scale.copy(u.of.scale); const tw = limbTwist(u); this.quaternion.copy(u.of.quaternion).multiply(_ht.setFromAxisAngle(u.a, -tw * (1 - u.k))); OM.call(this); }
 function twistUpdate() { const u = this.userData, a = u.a; _hq.copy(u.of.quaternion).multiply(u.qi); let ang = 2 * Math.atan2(_hq.x * a.x + _hq.y * a.y + _hq.z * a.z, _hq.w); if (ang > Math.PI) ang -= 2 * Math.PI; else if (ang < -Math.PI) ang += 2 * Math.PI; this.quaternion.setFromAxisAngle(a, ang * u.k); OM.call(this); }
 function personRig(P, bones) {
   const m = P.meta, r0 = bones[0].userData; if (r0.personRig) return r0.personRig; if (!m.rest) return bones;
@@ -52,7 +58,8 @@ function personRig(P, bones) {
   for (let i = 0; i < m.bones.length; i++) bones[i].position.fromArray(m.rest, i * 3);
   const all = bones.slice();
   for (const h of m.helpers || []) { const b = new THREE.Bone(), u = b.userData; b.name = h.n; u.of = bones[h.of]; u.q = new THREE.Quaternion().fromArray(h.q);
-    if (h.tw) { u.k = h.tw; u.a = new THREE.Vector3().fromArray(h.a); u.qi = u.q.clone().invert(); b.updateMatrix = twistUpdate; } else { u.k = h.k; b.updateMatrix = halfUpdate; }
+    u.a = new THREE.Vector3().fromArray(h.a); u.qi = u.q.clone().invert();
+    if (h.tw) { u.k = h.tw; b.updateMatrix = twistUpdate; } else if (h.lt !== undefined) { u.k = h.lt; b.updateMatrix = limbUpdate; } else { u.k = h.k; b.updateMatrix = halfUpdate; }
     bones[h.p].add(b); all.push(b); }
   return (r0.personRig = all);
 }
