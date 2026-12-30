@@ -216,6 +216,23 @@ export function macroCanvas(size = 64) {
   g.putImageData(im, 0, 0); return c;
 }
 
+// the same layer with the weathering every surface shares packed beside it (world.js reads it by world position, so it
+// never repeats in step with a surface's own tile): R the soft variation above, G stains and rain marks, B hairline
+// cracks, A where water pools. Raw bytes, not a canvas: a canvas would premultiply R, G, B by the puddle mask.
+export function weatherData(size = 256) {
+  const d = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x / size, v = y / size, k = (y * size + x) * 4;
+    const st = fbm(u, v, 3, 5, 911) * 0.75 + fbm(u, v, 24, 3, 912) * 0.25;
+    const w1 = fbm(u, v, 4, 3, 913) - 0.5, w2 = fbm(u, v, 4, 3, 914) - 0.5, cu = u + w1 * 0.09, cv = v + w2 * 0.09;
+    const ca = Math.abs(fbm(cu, cv, 5, 4, 915) - 0.5), cb = Math.abs(fbm(cv + 0.37, cu + 0.11, 7, 3, 916) - 0.5);
+    const line = Math.max(1 - sm(0.0, 0.011, ca), (1 - sm(0.0, 0.008, cb)) * 0.7) * sm(0.46, 0.58, fbm(u, v, 3, 3, 917));
+    d[k] = fbm(u, v, 4, 4, 901) * 255; d[k + 1] = Math.min(255, Math.max(0, (st - 0.2) / 0.6 * 255)); d[k + 2] = line * 255;
+    d[k + 3] = Math.min(255, Math.max(0, ((fbm(u, v, 5, 4, 918) * 0.8 + fbm(u, v, 20, 2, 919) * 0.2) - 0.15) / 0.7 * 255));
+  }
+  return d;
+}
+
 // tiling cloud cover (alpha = cloud), for the sky dome
 export function cloudCanvas(size = 256) {
   const c = document.createElement('canvas'); c.width = c.height = size;

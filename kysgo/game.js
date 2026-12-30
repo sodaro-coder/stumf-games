@@ -5,7 +5,7 @@
 import * as THREE from '../sdk/three.module.min.js';
 import { WEAPONS, W_BY_ID, G_BY_ID, MODES, PHYS, BOMB, U, slotOf, itemName, forTeam, RANKS, rankOf, RANKED_BOTS, PLACEMENTS, BOT_LEVELS, myRegion } from './data.js';
 import { buildWorld, LIGHT, pruneTx } from './world.js';
-import { WEATHER, applyWeather, Precip } from './weather.js';
+import { WEATHER, applyWeather, Precip, EnvFx } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
 import { KIT_BY_ID, playKit } from './musickits.js';
 import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash } from './graphics.js';
@@ -690,7 +690,7 @@ export default function start({ cfg, E, N, smoke }) {
 
     let culler = null, lobbyPanel = null, sunLight = null, sky = null, parts = null, cfx = null, sunDir = [0.6, 0.7, 0.4];
     let W = null, mode = opt.mode, mapId = opt.map, botLevel = opt.bot || 'normal', match = null, bots = null, ended = false, started = false;
-    let weather = WEATHER[opt.weather] ? opt.weather : 'day', precip = null; const sprays = [];
+    let weather = WEATHER[opt.weather] ? opt.weather : 'day', precip = null; const sprays = [], envFx = new EnvFx();
     // ranked: bots only on Normal or Hard, real players fill one team first, and that team must be all real to start
     let ranked = !!opt.ranked; if (ranked && !RANKED_BOTS.includes(botLevel)) botLevel = 'hard';
     const rankedReady = () => { if (!match) return false; const n = MODES[mode].size; return [...match.players.values()].filter((q) => !q.bot && q.team === 'T').length >= n || [...match.players.values()].filter((q) => !q.bot && q.team === 'CT').length >= n; };
@@ -2551,6 +2551,7 @@ export default function start({ cfg, E, N, smoke }) {
       for (const sp of W.spinners || []) sp.rotation.y += dt * 0.5;   // mirror balls
       animateGlow(now, dt);   // Mythic finishes and outfits: pulsing, crawling veins
       if (precip) precip.update(cam, dt);   // rain / snow around the camera
+      envFx.update(W, cam, dt, gfx.tier, scene, LIGHT);   // wind on the plants, dust in the light (weather.js)
       tickDecoys(dt);
       if (postOn()) {
         const rt = postTarget(); renderer.setRenderTarget(rt);
