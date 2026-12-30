@@ -8,6 +8,7 @@ import { PHYS, ECON, BOMB, MODES, ARMS, W_BY_ID, G_BY_ID, GEAR_BY_ID, MAX_GRENAD
 export { moveStep } from './controller.js';
 // hitscan, hitboxes, spread and recoil live in weapons.js (allocation free); re-exported for existing callers
 export { traceShot, hitboxes, spreadOf, recoilAt, aimDir, TraceResult, RecoilState } from './weapons.js';
+import { penAlong, hitboxes } from './weapons.js';
 export { LEAN };
 export const eyeHeight = (p) => { const e = PHYS.eye - (PHYS.eye - PHYS.crouchEye) * p.crouch; return e + (PHYS.proneEye - e) * (p.prone || 0); };
 export const speedOf = (p) => Math.hypot(p.vx, p.vz);
@@ -407,7 +408,18 @@ export class Match {
       const v = this.players.get(h.id); if (!v || !v.alive) continue;
       const dist = Math.hypot(v.x - origin.x, v.z - origin.z);
       if (w.cat === 'knife' || w.cat === 'zeus') { if (dist > (w.range || 2) + 1.2) continue; }
-      if (!p.bot && dist > 3 && !this.W.los({ x: origin.x, y: origin.y, z: origin.z }, { x: v.x, y: v.y + 1.2, z: v.z }) && !(h.pen < 1)) continue;
+      const hb = !p.bot && dist > 3 ? hitboxes(v).find((g) => g[0] === h.group) : null, y0 = hb ? hb[1][1] : v.y + 1.15, y1 = hb ? hb[1][4] : v.y + 1.5;
+      if (!p.bot && dist > 3 && !this.W.los({ x: origin.x, y: origin.y, z: origin.z }, { x: v.x, y: (y0 + y1) / 2, z: v.z })) {
+        // behind cover on the host's copy of the map: the hit only counts if this gun can really reach the part of the
+        // body it claims, through whatever is in the way, and for no more than those walls leave of it (a client could
+        // claim a wall-bang through anything). A few points on that part and a step to either side are tried, so a
+        // target who moved since the shot still counts, and so does a head showing over a low wall (that one used to be
+        // thrown out, because only the chest was checked).
+        let best = 0; const sx = -(v.z - origin.z) / dist * 0.4, sz = (v.x - origin.x) / dist * 0.4;
+        for (const f of [0.5, 0.85, 0.15]) for (const k of [0, 1, -1]) { const q = penAlong(this.W, origin, { x: v.x + sx * k, y: y0 + (y1 - y0) * f, z: v.z + sz * k }, w); if (q > best) best = q; }
+        if (best <= 0) continue;
+        h.pen = Math.min(h.pen, best);
+      }
       let r;
       if (w.cat === 'knife') { const back = this.isBackstab(p, v); const base = h.heavy ? (back ? w.backstab[1] : w.heavy) : (back ? w.backstab[0] : w.dmg); r = damageFor({ ...w, dmg: base, rm: 1, headMult: 1 }, 0, 'chest', v.armor, v.helmet); }
       else r = damageFor(w, dist, h.group, v.armor, v.helmet, Math.max(0.1, Math.min(1, h.pen || 1)));

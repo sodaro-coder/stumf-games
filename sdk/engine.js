@@ -16,7 +16,7 @@ export function rng(seed) {
 }
 
 // ---- loop ----------------------------------------------------------------------------------------------------------
-export function loop(update, render, hz = 60) {
+export function loop(update, render, hz = 60, opts = {}) {
   const step = 1 / hz; let acc = 0, last = performance.now(), running = true, raf = 0;
   const frame = (now) => {
     raf = requestAnimationFrame(frame);
@@ -27,7 +27,9 @@ export function loop(update, render, hz = 60) {
     while (acc >= step && n < 5) { update(step); acc -= step; n++; }
     if (n === 5) acc = 0;
     render(acc / step, dt);
-    input.endFrame();
+    // holdInput: taps and look deltas wait for the next logic step instead of being wiped on a frame that ran none
+    // (screens faster than the logic rate draw such frames all the time, and used to lose half of all pad/touch input)
+    if (!opts.holdInput || n > 0) input.endFrame();
   };
   document.addEventListener('visibilitychange', () => { last = performance.now(); acc = 0; });
   raf = requestAnimationFrame(frame);
@@ -200,16 +202,25 @@ export const tex = {
 
 // ---- adaptive quality: drop render resolution when frames are slow, raise it back when there's headroom ------------
 export function qualityGovernor(setScale, opts = {}) {
-  let scale = opts.start || Math.min(1, devicePixelRatio || 1), avg = 16, t = 0;
+  let scale = opts.start || Math.min(1, devicePixelRatio || 1), avg = 16, t = 0, clock = 0, good = 0, upAt = -1e9, ceil = Infinity, ceilUntil = 0, backoff = 60, lastGood = scale;
   const min = opts.min || 0.45, max = opts.max || Math.min(1.5, devicePixelRatio || 1), target = opts.targetMs || 17.5;
   setScale(scale);
   return (dt) => {
     avg = avg * 0.95 + dt * 1000 * 0.05; t += dt;
     // resizing reallocates the frame buffers (a visible hitch), so it waits for a clear, lasting trend and moves in
     // bigger, rarer steps instead of nudging every 1.5 s
-    if (t < 4) return; t = 0;
-    if (avg > target * 1.25 && scale > min) { scale = Math.max(min, scale - 0.15); setScale(scale); }
-    else if (avg < target * 0.6 && scale < max) { scale = Math.min(max, scale + 0.1); setScale(scale); }
+    if (t < 4) return; t = 0; clock += 4;
+    if (avg > target * 1.25 && scale > min) {
+      // a raise that didn't hold: remember that level as too much and wait longer each time before trying it again
+      if (clock - upAt <= 12) { ceil = scale; ceilUntil = clock + backoff; backoff = Math.min(600, backoff * 2); scale = Math.max(min, lastGood); upAt = -1e9; }
+      else scale = Math.max(min, scale - 0.15);
+      good = 0; setScale(scale);
+    } else if (avg < target * 1.08 && scale < max) {
+      // on target for three windows in a row (12 s): try one step up. With vsync the frame time can't fall far below
+      // the target, so waiting for "well under" (the old 0.6x test) meant a lowered resolution never came back
+      const next = Math.min(max, scale + 0.1);
+      if (++good >= 3 && (next < ceil - 1e-6 || clock >= ceilUntil)) { if (clock >= ceilUntil) ceil = Infinity; lastGood = scale; scale = next; good = 0; upAt = clock; setScale(scale); }
+    } else good = 0;
   };
 }
 

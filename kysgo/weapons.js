@@ -76,6 +76,20 @@ export function traceShot(W, players, shooterId, o, d0, w, range = 8192 * U, out
   return res;
 }
 function tilt(d0, k) { _dd.x = d0.x; _dd.y = d0.y - k; _dd.z = d0.z; const L = Math.hypot(_dd.x, _dd.y, _dd.z) || 1; _dd.x /= L; _dd.y /= L; _dd.z /= L; return _dd; }
+// How much of a round reaches point b from a through whatever stands between (1 = clear, 0 = stopped): the wall rules of
+// traceStraight below, walked along one line. The host uses it to check a wall-bang a client claims.
+export function penAlong(W, a, b, w) {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz); if (L < 1e-3) return 1;
+  const d = { x: dx / L, y: dy / L, z: dz / L }; let t = 0, pen = 1;
+  for (let n = 0; n < 3; n++) {
+    const wall = W.ray(a, d, L, t); if (!wall || wall.t >= L) return pen;
+    const th = W.thickness(a, d, wall.t), cost = th * W.density(wall.m), cap = ((w && w.pen) || 1) * 0.55;
+    if (!isFinite(th) || cost >= cap) return 0;
+    pen *= (1 - cost / cap) * 0.85; t = wall.t + th + 0.01;
+    if (pen < 0.1) return 0;
+  }
+  const more = W.ray(a, d, L, t); return more && more.t < L ? 0 : pen;
+}
 function traceStraight(W, players, shooterId, o, d, w, range, res) {
   let t = 0, pen = 1;
   for (let n = 0; n < 3; n++) {
