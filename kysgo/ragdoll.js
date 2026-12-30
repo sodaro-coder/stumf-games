@@ -10,7 +10,7 @@
 // moving sleeps and costs nothing. A severed limb's points leave the simulation.
 import * as THREE from '../sdk/three.module.min.js';
 
-const STEP = 1 / 60, ITER = 10, G = 9.81, VMAX2 = (12 * STEP) ** 2;
+const STEP = 1 / 60, ITER = 10, G = 9.81, VMAX2 = (12 * STEP) ** 2, SOFT_ACC = 40, SOFT_T = 0.35, SOFT = SOFT_ACC * STEP * STEP / (0.3 * ITER);
 // [name, bone, radius m, mass share]; 'HeadC' is the middle of the skull (from the Head bone and the top of the head)
 const PTS = [['Hips', 'Hips', 0.12, 3], ['Chest', 'Spine2', 0.14, 3], ['Neck', 'Neck', 0.07, 1], ['HeadC', 'Head', 0.11, 1.2],
   ['LArm', 'LeftArm', 0.07, 1], ['LFore', 'LeftForeArm', 0.05, 0.8], ['LHand', 'LeftHand', 0.045, 0.5],
@@ -23,7 +23,13 @@ const LINKS = [['Neck', 'HeadC'], ['LArm', 'LFore'], ['LFore', 'LHand'], ['RArm'
   ['LUp', 'LLeg'], ['LLeg', 'LFoot'], ['LFoot', 'LToe'], ['RUp', 'RLeg'], ['RLeg', 'RFoot'], ['RFoot', 'RToe']];
 // not closer than this share of their starting distance: elbows and knees do not fold flat, the head does not sink into the chest, feet don't fold into the shin
 const MINS = [['LArm', 'LHand', 0.42], ['RArm', 'RHand', 0.42], ['LUp', 'LFoot', 0.38], ['RUp', 'RFoot', 0.38], ['HeadC', 'Chest', 0.85], ['HeadC', 'LArm', 0.8], ['HeadC', 'RArm', 0.8],
-  ['LLeg', 'LToe', 0.85], ['RLeg', 'RToe', 0.85], ['LHand', 'Chest', 0.3], ['RHand', 'Chest', 0.3], ['LFoot', 'RFoot', 0.0], ['LLeg', 'RLeg', 0.0]];
+  ['LLeg', 'LToe', 0.85], ['RLeg', 'RToe', 0.85], ['LHand', 'Chest', 0.3], ['RHand', 'Chest', 0.3], ['LFoot', 'RFoot', 0.0], ['LLeg', 'RLeg', 0.0],
+  // a limp body does not stay folded tight: the weight of a leg and the give in a joint open a knee bent double and a
+  // trunk doubled over the thighs. These four are SOFT (the 4th number: the share of the gap closed per pass, about
+  // SOFT_ACC m/s2 at a 30 cm fold) and only start SOFT_T seconds in: he crumples as he did, then eases out to lie as a
+  // body lies instead of staying in a ball. (The old knee rule did this by accident, shoving the knee forward ten
+  // times a step: see knees().)
+  ['LUp', 'LFoot', 0.82, SOFT], ['RUp', 'RFoot', 0.82, SOFT], ['Chest', 'LLeg', 0.8, SOFT], ['Chest', 'RLeg', 0.8, SOFT]];
 // bones turned to follow their points: [bone, from point, to point] (direction only, twist kept); the hips and the chest
 // take a whole frame (up and across) from their points
 const AIM = [['LeftArm', 'LArm', 'LFore'], ['LeftForeArm', 'LFore', 'LHand'], ['RightArm', 'RArm', 'RFore'], ['RightForeArm', 'RFore', 'RHand'],
@@ -79,7 +85,7 @@ export function startRagdoll(r, W, { dir = null, imp = 0, at = 'Chest', vel = nu
   const link = (a, b, stiff = 1) => { if (P[a].off || P[b].off) return; C.push({ a: P[a], b: P[b], L: P[a].p.distanceTo(P[b].p), s: stiff, min: 0 }); };
   for (let i = 0; i < TORSO.length; i++) for (let j = i + 1; j < TORSO.length; j++) link(TORSO[i], TORSO[j], 1);
   for (const [a, b] of LINKS) link(a, b, 1);
-  for (const [a, b, k] of MINS) { if (P[a].off || P[b].off) continue; const L = P[a].p.distanceTo(P[b].p); C.push({ a: P[a], b: P[b], L: k > 0 ? L * k : P[a].rad + P[b].rad, s: 1, min: 1 }); }
+  for (const [a, b, k, soft] of MINS) { if (P[a].off || P[b].off) continue; const L = P[a].p.distanceTo(P[b].p); C.push({ a: P[a], b: P[b], L: k > 0 ? L * k : P[a].rad + P[b].rad, s: soft || 1, min: 1, soft: !!soft }); }
   // each bone's starting world rotation and direction (what the pose was: the bones only swing from there)
   const aims = [];
   for (const [bn, f, t] of AIM) { const b = B[bn]; if (!b || P[f].off || P[t].off) continue; aims.push({ b, f: P[f], t: P[t], q0: b.getWorldQuaternion(new THREE.Quaternion()), d0: P[t].p.clone().sub(P[f].p).normalize() }); }
@@ -145,7 +151,7 @@ export function stepRagdoll(r, dt) {
     for (let it = 0; it < ITER; it++) {
       for (const c of rd.C) {
         const a = c.a, b = c.b; _a.copy(b.p).sub(a.p); const d = _a.length() || 1e-6;
-        if (c.min && d >= c.L) continue;
+        if (c.min && (d >= c.L || (c.soft && rd.t < SOFT_T))) continue;
         const k = (d - c.L) / d / (a.w + b.w) * c.s; a.p.addScaledVector(_a, k * a.w); b.p.addScaledVector(_a, -k * b.w);
       }
       knees(P);
