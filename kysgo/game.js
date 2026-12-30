@@ -16,7 +16,7 @@ import { MAPS } from './maps.js';
 import { mobileControls } from './mobile.js';
 import { gamepadControls } from './gamepad.js';
 import { registerCustom, registerLocal } from './mapedit.js';
-import { Match, moveStep, traceShot, eyeHeight, eyePos, leanOff, LEAN, spreadOf, recoilAt, nadeStep, speedOf, aimDir } from './sim.js';
+import { Match, moveStep, traceShot, eyeHeight, eyePos, leanOff, LEAN, spreadOf, recoilAt, nadeStep, speedOf, aimDir, blastSeen, blastPush } from './sim.js';
 import { Bots, botNames } from './bots.js';
 import { StoryMatch } from './story_sim.js';
 import { storyClient } from './story_client.js';
@@ -914,7 +914,7 @@ export default function start({ cfg, E, N, smoke }) {
       }
       W.spinners = []; W.breakables = []; for (const p of B.props) { const m = makeProp({ ...p, y: W.H(Math.floor(p.x), Math.floor(p.z)), fit: roomAbove(W, p) }); W.group.add(m); if (culler) culler.add(m, p.x, p.z); if (m.userData.spin) W.spinners.push(m.userData.spin); if (m.userData.breakable) W.breakables.push(m); }
       if (W.placements && W.placements.length) { W.models = placeModels(W.placements, { hq: P.hqModels && P.props.hq && !gfx.mobile, far: P.props.near, max: P.props.max }); W.group.add(W.models); }   // real crates, barrels, windows, shutters and litter (glb.js), instanced
-      if (!parts) parts = new Particles(scene, (x, z) => (W ? W.groundAt(x, z, 60) : 0));
+      if (!parts) parts = new Particles(scene, (x, z, y) => (W ? W.groundAt(x, z, (y ?? 60) - 0.3, 0.05) : 0));   // the floor under the particle itself (it used to be the highest thing within 40 cm: dust from a wall hit jumped onto the wall's top)
       if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !['potato', 'low'].includes(gfx.tier), ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
@@ -930,7 +930,12 @@ export default function start({ cfg, E, N, smoke }) {
     const blobGeo = new THREE.PlaneGeometry(1, 1), blobMat = new THREE.MeshBasicMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(0.55, 'rgba(0,0,0,.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
     // gore on a kill. Max: a headshot takes the head off (a neck that pumps, skull and meat flying), a close shotgun blast
     // takes an arm, explosives blow the body apart. Heavy: explosions only. Low: blood only.
-    const EXPLOSIVE = /^(he|c4|molotov|incgrenade|rocket|rocket_ball|triple_ball|dunk|explosion|bomb|vest)$/;
+    const EXPLOSIVE = /^(he|c4|molotov|incgrenade|rocket|rocket_ball|triple_ball|dunk|explosion|bomb|vest)$/, FIRE = /^(molotov|incendiary|incgrenade|lava)$/;
+    // a body takes a round: the spine gives for a moment, and the push rocks him so his legs step to catch him
+    function hitReact(rg, dx, dz, group, k = 1, pellets = false) {
+      rg.flinch = { x: dx, z: dz, t: group === 'legs' ? 0.3 : 0.22, d: group === 'legs' ? 0.3 : 0.22, k: (group === 'head' ? 1.3 : 1) * k, zone: group };
+      soldierShove(rg, dx, dz, k * (pellets ? 0.45 : 1), group);
+    }
     // a round's wounds on a body (ballistics.js decides how big and whether it went through): the bone under the hit,
     // the entry on the side facing the shooter, the exit out the back. A shotgun leaves a spread of pellet holes
     const WBONE = { head: ['Head'], chest: ['Spine2', 'Spine1'], stomach: ['Spine', 'Spine1'], legs: ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'] };
@@ -950,7 +955,11 @@ export default function start({ cfg, E, N, smoke }) {
       const g = S.gore ?? 2, at = (bone, fy) => { const b = r.bones && r.bones[bone]; if (b) { const v = new THREE.Vector3(); b.getWorldPosition(v); return v; } return new THREE.Vector3(vp.x, vp.y + fy, vp.z); };
       const cap = (parent, child, rad) => { const c = r.bones && cfx.stumpCap(r.bones[parent], r.bones[child], rad); if (c) (r.caps || (r.caps = [])).push(c); };
       if (g <= 0) return;
-      if (EXPLOSIVE.test(String(data.weapon || ''))) {
+      const wid = String(data.weapon || ''), bd = r.rag && r.rag.blastD;
+      if (FIRE.test(wid)) return;   // burned: the body falls whole (a fire bottle used to blow people to pieces)
+      // only a blast right on top of someone takes the body apart (a frag within 3 m, the bomb within 6); further out it throws him and he bleeds
+      if (EXPLOSIVE.test(wid) && bd != null && bd > (wid === 'he' ? 3 : 6)) { cfx.blood(vp.x, vp.y + 1.1, vp.z, { x: dir.x, y: 0.3, z: dir.z }, false); cfx.pool(vp.x + dir.x * 0.8, vp.y, vp.z + dir.z * 0.8); return; }
+      if (EXPLOSIVE.test(wid)) {
         cfx.gibs(vp.x, vp.y + 1.0, vp.z, 30, dir, 1.5); cfx.pool(vp.x, vp.y, vp.z); cfx.pool(vp.x + dir.x * 1.2, vp.y, vp.z + dir.z * 1.2);
         cfx.blood(vp.x, vp.y + 1.1, vp.z, { x: dir.x, y: 0.3, z: dir.z }, true); r.gibbed = true;
         if (g > 1 && r.soldier) {   // max: the head and an arm come away whole and fly with the blast
@@ -1525,7 +1534,9 @@ export default function start({ cfg, E, N, smoke }) {
     function onHurt(m) {
       me.hp = m.hp; me.armor = m.armor; audio.play('hurt'); if ((S.gore ?? 2) >= 0) hud.bloodScreen(m.dmg, S.gore ?? 2); if (mob) mob.buzz(Math.min(60, 12 + (m.dmg | 0))); if (m.by) dmgFrom.set(m.by, (dmgFrom.get(m.by) || 0) + (m.dmg | 0));
       const ang = m.from ? angDiff(me.yaw, Math.atan2(-(m.from[0] - me.x), -(m.from[1] - me.z))) : null;
-      hud.hurt(ang != null ? -ang : null); me.punch += 0.03;
+      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130));
+      // a round checks your stride: the harder the hit the more, a leg hit most (the view used to nod the same 2 degrees for a pistol or a sniper round, and you ran on untouched)
+      if (!/^(molotov|incendiary|lava|fall)$/.test(String(m.w || '')) && m.dmg > 0) { const slow = Math.min(0.55, (m.dmg | 0) / 90 * (m.group === 'legs' ? 1.5 : 1)); me.vx *= 1 - slow; me.vz *= 1 - slow; }
       if (m.hp <= 0) me.alive = false;
     }
     const dmgFrom = new Map(), dmgTo = new Map();
@@ -1739,12 +1750,19 @@ export default function start({ cfg, E, N, smoke }) {
           hud.banner('You died', data.killer ? `${data.killer} · ${itemName(data.weapon)}${data.head ? ' · headshot' : ''}${k ? ` · they had ${Math.max(0, k.hp | 0)} HP` : ''} · you dealt ${gave}, took ${took}` : '', 4000);
         }
         if (data.assist === myName) stats.a++;
-        const r = rigs.get(data.vid); if (r) { r.dieT = 0.001; const kp2 = data.kid === myId ? me : st.players.get(data.kid), vp = st.players.get(data.vid); if (kp2 && vp) { const dx = vp.x - kp2.x, dz = vp.z - kp2.z, L = Math.hypot(dx, dz) || 1; r.fall = { x: dx / L, z: dz / L, side: Math.random() < 0.5 ? -1 : 1, close: L < 6 };
-          const W2 = W_BY_ID[data.weapon] || {}; r.rag = { t: 0, head: !!data.head, force: Math.min(1.6, 0.7 + (W2.dmg || 30) / 60 + (W2.pellets > 1 && L < 8 ? 0.5 : 0) + (data.weapon === 'he' ? 0.6 : 0)),
+        const r = rigs.get(data.vid); if (r) { r.dieT = 0.001; const kp2 = data.kid === myId ? me : st.players.get(data.kid), vp = st.players.get(data.vid); const src = kp2 || (data.at ? { x: data.at[0], z: data.at[2] } : null); if (src && vp) { const dx = vp.x - src.x, dz = vp.z - src.z, L = Math.hypot(dx, dz) || 1;   // the bomb has no killer: the blast itself throws the body r.fall = { x: dx / L, z: dz / L, side: Math.random() < 0.5 ? -1 : 1, close: L < 6 };
+          const W2 = W_BY_ID[data.weapon] || {}, fire = FIRE.test(String(data.weapon || '')), boom = !fire && EXPLOSIVE.test(String(data.weapon || ''));
+          // a blast throws the body away from the blast (it used to be away from whoever threw it), up as well as out, harder the nearer it was
+          let bd = null, dir = { x: dx / L, y: 0, z: dz / L };
+          if (data.at) { const bx = vp.x - data.at[0], by = vp.y + 1 - data.at[1], bz = vp.z - data.at[2]; bd = Math.hypot(bx, by, bz) || 0.01; const up = Math.max(0.35, by / bd), il = 1 / Math.hypot(bx / bd, up, bz / bd); dir = { x: bx / bd * il, y: up * il, z: bz / bd * il }; r.fall.x = dir.x; r.fall.z = dir.z; }
+          const part = { head: 'HeadC', chest: 'Chest', stomach: 'Hips', legs: Math.random() < 0.5 ? 'LUp' : 'RUp' }[data.group] || (data.head ? 'HeadC' : 'Chest');
+          const v0 = data.vel || [r.vx || 0, 0, r.vz || 0], vc = (v, m) => (Math.abs(v) < m ? v : 0);
+          r.rag = { t: 0, head: !!data.head, force: Math.min(1.6, 0.7 + (W2.dmg || 30) / 60 + (W2.pellets > 1 && L < 8 ? 0.5 : 0) + (data.weapon === 'he' ? 0.6 : 0)), blastD: bd,
             zone: data.head ? 'head' : (W2.cat === 'knife' || data.weapon === 'knife') ? 'knife' : (W2.pellets > 1 && L < 8) || (W2.dmg || 0) >= 80 ? 'heavy' : 'body',
-            // the ragdoll's push: the round's momentum along the shot, at the part hit; how they were moving carries on
-            imp: EXPLOSIVE.test(String(data.weapon || '')) ? 30 : momentum(data.weapon, L), dir: { x: dx / L, y: 0, z: dz / L }, at: data.head ? 'HeadC' : 'Chest', vel: { x: Math.abs(r.vx || 0) < 8 ? r.vx || 0 : 0, y: 0, z: Math.abs(r.vz || 0) < 8 ? r.vz || 0 : 0 } };   // a different death for each: dropped where they stood, slumped round the blade, thrown back, or the fall
-          if (cfx) goreKill(r, vp, data, W2, { x: dx / L, y: 0, z: dz / L }, L); if (r.rd && r.lost) ragdollLose(r, r.lost); } }
+            // the ragdoll's push: the round's momentum along the shot, at the part hit; a blast's by how close it was; fire
+            // pushes nobody. How they were moving carries on, a jump or a fall included
+            imp: fire ? 0 : boom ? (bd != null ? 12 + 34 * Math.max(0, 1 - bd / 9) : 30) : momentum(data.weapon, L), dir, at: boom ? 'Hips' : part, vel: { x: vc(v0[0], 9), y: vc(v0[1], 22), z: vc(v0[2], 9) } };
+          if (cfx) goreKill(r, vp, data, W2, { x: dir.x, y: 0, z: dir.z }, L); if (r.rd && r.lost) ragdollLose(r, r.lost); } }
         const fxd = data.fx && KILL_FX[data.fx], vp2 = data.vid === myId ? me : st.players.get(data.vid);
         if (fxd && vp2) { if (parts) parts.emit(vp2.x, vp2.y + 1.2, vp2.z, { n: fxd.n, colors: fxd.colors, speed: fxd.speed, up: 1, size: 0.06, life: 1.4, g: fxd.g ?? 1 }); if (fxd.text) textPop(scene, vp2.x, vp2.y + 2.2, vp2.z, fxd.text, fxd.textColor); audio.at(fxd.sound, vp2.x, vp2.y, vp2.z, cam, 40); }
       }
@@ -1756,12 +1774,22 @@ export default function start({ cfg, E, N, smoke }) {
         audio.at('explode', data.x, data.y, data.z, cam, 200);
         const d = Math.hypot(data.x - me.x, data.z - me.z), R = data.r || 12;
         me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5)));
+        for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, R, 14);
+        for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < R * 1.6) soldierShove(rg2, bx || 0.01, bz, 2.4 * (1 - bd / (R * 1.6))); }
+        if (me.alive && d < R * 1.6) blastPush(me, data, d, R * 1.6, W.los({ x: data.x, y: data.y + 0.5, z: data.z }, { x: me.x, y: me.y + 1, z: me.z }) ? 1.4 : 0.5);
         if (cfx) { cfx.he(data.x, data.y, data.z); for (let k = 0; k < 5; k++) setTimeout(() => { if (!ended && cfx) cfx.he(data.x + Math.cos(k * 1.26) * R * 0.3, data.y, data.z + Math.sin(k * 1.26) * R * 0.3); }, 70 + k * 60); }
+      }
+      if (type === 'hit' && data.by !== myId && data.id !== myId) {   // someone else's round landing on someone else: the same stagger you see from your own
+        const rg = rigs.get(data.id), q = st.players.get(data.id);
+        if (rg && q && q.alive) { const dx = q.x - data.x, dz = q.z - data.z, L = Math.hypot(dx, dz) || 1; hitReact(rg, dx / L, dz / L, data.g, Math.min(1.6, Math.max(0.5, (data.k || 20) / 30)));
+          if (cfx && Math.hypot(q.x - me.x, q.z - me.z) < 45) cfx.blood(q.x, q.y + (data.g === 'head' ? 1.7 : data.g === 'legs' ? 0.6 : 1.2), q.z, { x: dx / L, y: 0, z: dz / L }, data.g === 'head'); }
       }
       if (type === 'nadefx') {
         const f = flying.get([...flying.keys()].find((k) => flying.get(k).n.owner === data.owner && flying.get(k).n.type === data.type)); if (f) { fx.remove(f.m); flying.delete(f.n.id); }
         audio.at(data.type === 'he' ? 'he' : data.type === 'flash' ? 'flash' : data.type === 'smoke' ? 'smoke' : data.type === 'decoy' ? 'bounce' : 'fire', data.x, data.y, data.z, cam, 120);
-        if (data.type === 'he') { puff(data.x, data.y + 0.3, data.z, '#ffaa33'); if (cfx) cfx.he(data.x, data.y, data.z); camShake = Math.max(camShake, 0.5);
+        if (data.type === 'he') { puff(data.x, data.y + 0.3, data.z, '#ffaa33'); if (cfx) cfx.he(data.x, data.y, data.z);
+          { const G = G_BY_ID.he, dm = Math.hypot(me.x - data.x, me.y + 1 - data.y, me.z - data.z); camShake = Math.max(camShake, 0.9 * Math.max(0, 1 - dm / 22) ** 2);   // the ground shakes less the further off it went (it was the same everywhere)
+            if (me.alive) { const seen = blastSeen(W, data, me); if (seen.dist < G.radius && seen.k > 0) { blastPush(me, data, seen.dist, G.radius, seen.k); me.punch += 0.1 * (1 - seen.dist / G.radius) * seen.k; } } }
           for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < 8 && Math.abs(q.y - data.y) < 4) soldierShove(rg2, bx || 0.01, bz, 1.9 * (1 - bd / 8)); }   // the blast wave: everyone standing within 8 m is rocked away from it
           // the blast moves what lies loose: bodies already down (their ragdoll wakes) and spent cases on the floor
           for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, 5, 6);
@@ -1937,7 +1965,7 @@ export default function start({ cfg, E, N, smoke }) {
         const TH = tr.hits.map((h) => ({ ...h })), TW = tr.wallHits.map((h) => ({ ...h })), D = { x: d.x, y: d.y, z: d.z }, calF = calOf(w.id);
         const flyT = calF && w.cat !== 'zeus' ? ((TH[0] ? TH[0].dist : TW[0] ? Math.hypot(TW[0].x - eye.x, TW[0].y - eye.y, TW[0].z - eye.z) : 0) / calF.v) : 0;
         const landFx = () => { if (!W) return;
-          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, D, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { rg.flinch = { x: D.x, z: D.z, t: h.group === 'legs' ? 0.3 : 0.22, d: h.group === 'legs' ? 0.3 : 0.22, k: (h.group === 'head' ? 1.3 : 1) * (calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1), zone: h.group }; soldierShove(rg, D.x, D.z, rg.flinch.k / (h.group === 'head' ? 1.3 : 1) * (w.pellets > 1 ? 0.45 : 1), h.group);   // the round's push: he rocks, and his legs step to catch him
+          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, D, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1);   // the round's push: he rocks, and his legs step to catch him
             if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
           if (cfx && TW.length > 1) for (let wi = 0; wi < TW.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
             const wh = TW[wi], o2 = { x: wh.x - D.x * 0.02, y: wh.y - D.y * 0.02, z: wh.z - D.z * 0.02 }, th = W.thickness(o2, D, 0, 1.2);
@@ -2220,7 +2248,7 @@ export default function start({ cfg, E, N, smoke }) {
       pressed.clear(); E.input.touch.tapped.clear();   // a tap counts once, however many logic steps this frame runs
 
       // grenades in flight (visual)
-      for (const [id, f] of flying) { nadeStep(W, f.n, dt); f.m.position.set(f.n.x, f.n.y + 0.06, f.n.z); f.m.rotation.x += dt * 8; f.n.age += dt; if (f.n.age > 8) { fx.remove(f.m); flying.delete(id); } }
+      for (const [id, f] of flying) { nadeStep(W, f.n, dt); f.m.position.set(f.n.x, f.n.y + 0.06, f.n.z); if (!f.n.rest) { const sp = Math.hypot(f.n.vx, f.n.vy, f.n.vz); f.m.rotation.x += dt * (f.n.roll ? sp / 0.06 * 0.5 : Math.min(14, 3 + sp * 0.7)); if (f.n.roll && sp > 0.2) f.m.rotation.y = Math.atan2(f.n.vx, f.n.vz); } f.n.age += dt; if (f.n.age > 8) { fx.remove(f.m); flying.delete(id); } }
       for (let i = tracers.length - 1; i >= 0; i--) { tracers[i].t -= dt; if (tracers[i].s !== undefined) tickTracer(tracers[i], dt); if (tracers[i].t <= 0) { fx.remove(tracers[i].l); tracers[i].l.geometry.dispose(); tracers.splice(i, 1); } }
       for (let i = puffs.length - 1; i >= 0; i--) { puffs[i].t -= dt; puffs[i].m.scale.setScalar(1 + (0.25 - puffs[i].t) * 6); if (puffs[i].t <= 0) { fx.remove(puffs[i].m); puffs.splice(i, 1); } }
       // bomb beeps

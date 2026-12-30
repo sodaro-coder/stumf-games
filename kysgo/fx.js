@@ -55,7 +55,7 @@ export class Particles {
       q.t -= dt; if (q.t <= 0) { this.live--; this.im.setMatrixAt(q.i, this._zero); continue; }
       q.vy -= 14 * q.g * dt;
       q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
-      const gr = this.groundAt(q.x, q.z);
+      const gr = this.groundAt(q.x, q.z, q.y);
       if (q.y < gr) { q.y = gr; q.vy *= -0.35; q.vx *= 0.6; q.vz *= 0.6; }
       q.rx += q.spin * dt; q.ry += q.spin * dt * 0.7; this.place(q);
     }

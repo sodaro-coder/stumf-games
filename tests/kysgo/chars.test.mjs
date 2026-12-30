@@ -117,7 +117,7 @@ export async function stagger() {
   check('the push follows the bullet, whichever way it came', (() => { const q = run(1, 'chest', true, [0, -2]); let ok = true; const r = { soldier: true }; C.soldierShove(r, 0, -2, 1, 'chest'); C.staggerTick(r.stag, 0.1, true); return r.stag.oz < -0.02 && Math.abs(r.stag.ox) < 1e-9 && q.peak > 0.08 && ok; })());
   check('the dead and the unhit are left alone', (() => { const d = { soldier: true, dead: true }; C.soldierShove(d, 1, 0, 1); const z = { soldier: true }; C.soldierShove(z, 0, 0, 1); return !d.stag && !z.stag && C.staggerTick(undefined, 0.016) === false; })());
   const src = readFileSync(new URL('game.js', K), 'utf8');
-  check('bullet hits and grenade blasts both shove the bodies they reach', /soldierShove\(rg, D\.x, D\.z/.test(src) && /bd < 8 && Math\.abs\(q\.y - data\.y\) < 4\) soldierShove\(rg2/.test(src));
+  check('bullet hits and grenade blasts both shove the bodies they reach', /hitReact\(rg, D\.x, D\.z/.test(src) && /function hitReact\(rg, dx, dz, group, k = 1, pellets = false\) \{[^}]*\}[^}]*soldierShove\(rg, dx, dz/.test(src) && /bd < 8 && Math\.abs\(q\.y - data\.y\) < 4\) soldierShove\(rg2/.test(src));
   // on a real body: the feet stay planted while the hips go
   const real = globalThis.fetch; globalThis.fetch = async (u) => { try { if (!/^chars\.(json|bin)$/.test(String(u))) return { ok: false }; const b = readFileSync(new URL(String(u), K)); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
   C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); globalThis.fetch = real;

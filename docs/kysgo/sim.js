@@ -19,14 +19,69 @@ export const leanOff = (p, f = 1) => { const l = (p.lean || 0) * LEAN * f; retur
 export const eyePos = (p) => { const o = leanOff(p); return { x: p.x + o.x, y: p.y + eyeHeight(p) - Math.abs(p.lean || 0) * 0.05, z: p.z + o.z }; };
 
 // ---- grenade physics (the same function on every machine, so everyone sees the same bounce) ----------------------
+// A grenade is a small heavy thing: it flies, bounces less off sand than off concrete, comes off walls and ceilings,
+// lands on a ramp as a slope (not a staircase), rolls on along the floor and downhill, and stops where friction wins.
+const NADE = { wall: 0.45, roof: 0.4, roll: 0.9, R: 0.06 };
+const NADE_MAT = { sand: [0.2, 0.45, 6], dirt: [0.22, 0.5, 5.5], grass: [0.2, 0.45, 6], snow: [0.1, 0.3, 9], carpet: [0.22, 0.5, 5], water: [0.03, 0.15, 14], lava: [0.03, 0.15, 14],
+  metal: [0.48, 0.62, 2.6], bus: [0.48, 0.62, 2.6], wood: [0.38, 0.6, 2.8], crate: [0.38, 0.6, 2.8], darkwood: [0.38, 0.6, 2.8], tile: [0.42, 0.66, 2.2] };
+const NADE_HARD = [0.36, 0.6, 2.8];   // [bounce, speed kept along the floor at a bounce, rolling resistance m/s2]: concrete, asphalt, rock, brick...
 export function nadeStep(W, n, dt) {
+  if (n.rest) return;
+  const top = W.topAt || ((x, z) => W.H(Math.floor(x), Math.floor(z)));
+  const surf = (x, z) => { const i = W.idx ? W.idx(Math.floor(x), Math.floor(z)) : -1; return (i >= 0 && W.matName && NADE_MAT[W.matName(W.mat[i])]) || NADE_HARD; };
+  // the slope under a point (walls and ledges on either side don't count: those are not a slope)
+  const grad = (x, z, g) => { const e = 0.15; let a = top(x + e, z) - g, b = g - top(x - e, z), c = top(x, z + e) - g, d = g - top(x, z - e);
+    if (Math.abs(a) > 0.3) a = Math.abs(b) > 0.3 ? 0 : b; if (Math.abs(b) > 0.3) b = a; if (Math.abs(c) > 0.3) c = Math.abs(d) > 0.3 ? 0 : d; if (Math.abs(d) > 0.3) d = c;
+    return [(a + b) / (2 * e), (c + d) / (2 * e)]; };
+  const wallAt = (x, z, from) => top(x, z) - Math.max(n.y, from) > 0.3;
+  if (n.roll) {   // on the ground
+    const g0 = top(n.x, n.z), [gx, gz] = grad(n.x, n.z, g0), S = surf(n.x, n.z), G = PHYS.gravity * 0.6;
+    n.vx -= gx * G * dt; n.vz -= gz * G * dt;
+    const v = Math.hypot(n.vx, n.vz), drop = S[2] * dt;
+    if (v <= drop && Math.hypot(gx, gz) * G < S[2]) { n.vx = n.vz = n.vy = 0; n.y = g0; n.roll = false; n.rest = true; return; }
+    if (v > drop) { n.vx *= (v - drop) / v; n.vz *= (v - drop) / v; }
+    const nx = n.x + n.vx * dt, nz = n.z + n.vz * dt;
+    if (wallAt(nx, n.z, g0)) n.vx *= -NADE.wall; else n.x = nx;
+    if (wallAt(n.x, nz, g0)) n.vz *= -NADE.wall; else n.z = nz;
+    const g1 = top(n.x, n.z);
+    if (g1 < n.y - 0.12 - Math.hypot(n.vx, n.vz) * dt * 1.2) { n.roll = false; n.vy = 0; } else n.y = g1;   // rolled off an edge: it falls
+    return;
+  }
   n.vy -= PHYS.gravity * dt;
-  const nx = n.x + n.vx * dt, ny = n.y + n.vy * dt, nz = n.z + n.vz * dt;
-  const hAt = (x, z) => W.H(Math.floor(x), Math.floor(z));
-  if (hAt(nx, n.z) > n.y) { n.vx *= -0.45; } else n.x = nx;
-  if (hAt(n.x, nz) > n.y) { n.vz *= -0.45; } else n.z = nz;
-  const g = hAt(n.x, n.z);
-  if (ny < g) { n.y = g; n.vy = -n.vy * 0.35; n.vx *= 0.6; n.vz *= 0.6; if (Math.abs(n.vy) < 0.6) { n.vy = 0; n.rest = true; } n.bounced = true; } else n.y = ny;
+  const nx = n.x + n.vx * dt, nz = n.z + n.vz * dt; let ny = n.y + n.vy * dt;
+  const here = top(n.x, n.z);
+  if (wallAt(nx, n.z, here)) { n.vx *= -NADE.wall; n.hit = true; } else n.x = nx;
+  if (wallAt(n.x, nz, here)) { n.vz *= -NADE.wall; n.hit = true; } else n.z = nz;
+  const g = top(n.x, n.z);
+  // ceilings: a room's roof stops it (it used to fly straight through)
+  const roof = W.roofAt ? W.roofAt(n.x, n.z) : -99;
+  if (roof > g + 1 && n.vy > 0 && n.y < roof && ny + NADE.R >= roof) { ny = roof - NADE.R; n.vy *= -NADE.roof; n.vx *= 0.8; n.vz *= 0.8; n.hit = true; }
+  if (ny < g) {
+    const [gx, gz] = grad(n.x, n.z, g), S = surf(n.x, n.z), il = 1 / Math.hypot(gx, 1, gz), ux = -gx * il, uy = il, uz = -gz * il;   // the ground's normal
+    const vn = n.vx * ux + n.vy * uy + n.vz * uz; n.y = g; n.bounced = true; n.hit = true;
+    if (vn < 0) { const tx = n.vx - vn * ux, ty = n.vy - vn * uy, tz = n.vz - vn * uz, out = -vn * S[0];
+      n.vx = tx * S[1] + ux * out; n.vy = ty * S[1] + uy * out; n.vz = tz * S[1] + uz * out;
+      if (out < NADE.roll) { n.vy = 0; n.roll = true; } }
+  } else n.y = ny;
+}
+
+// How much of a body a blast can see: the head, the middle and the feet at the stance it is really in (standing,
+// crouched, prone). Behind a crate with only the head showing takes a third; it used to be one ray to standing chest
+// height, so crouching behind cover made no difference. dist is to the middle of the body.
+export function blastSeen(W, n, p) {
+  const eh = eyeHeight(p), o = { x: n.x, y: n.y + 0.3, z: n.z }; let k = 0;
+  for (const y of [eh, eh * 0.55, 0.15]) if (W.los(o, { x: p.x, y: p.y + y, z: p.z })) k++;
+  return { k: k / 3, dist: Math.hypot(p.x - n.x, p.y + eh * 0.55 - n.y, p.z - n.z) };
+}
+// A blast throws a standing person back: up to BLAST.push m/s next to it, nothing at its edge, less behind cover.
+export const BLAST = { push: 7, up: 2.4 };
+export function blastPush(p, n, dist, radius, k = 1) {
+  const f = Math.max(0, 1 - dist / radius) * k; if (f <= 0) return 0;
+  let dx = p.x - n.x, dz = p.z - n.z; const h = Math.hypot(dx, dz) || 1; dx /= h; dz /= h;
+  const flat = Math.min(1, h / Math.max(0.3, dist)), s = BLAST.push * f * (1 - (p.prone || 0) * 0.6);
+  p.vx = (p.vx || 0) + dx * s * flat; p.vz = (p.vz || 0) + dz * s * flat;
+  if (p.onGround !== false && f > 0.35 && !p.prone) { p.vy = Math.max(p.vy || 0, BLAST.up * f); p.y += 0.03; }
+  return s;
 }
 
 // ---- the match (host only) ---------------------------------------------------------------------------------------
@@ -308,7 +363,9 @@ export class Match {
       if (b.state === 'planted' && b.timer <= 0) {
         b.state = 'exploded'; this.send('bomb', b); this.onLocal('bomb', b);
         this.endRound('T', 'bomb');   // first: the blast killing the planter must not hand CT an elimination win
+        this._blast = { x: b.x, y: b.y, z: b.z };
         for (const p of this.players.values()) if (p.alive) { const dist = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z); if (dist < BOMB.radius) { const dmg = BOMB.dmg * Math.exp(-((dist / (BOMB.radius / 3)) ** 2)); this.damage(p, null, Math.round(dmg * (p.armor ? 0.5 : 1)), 'bomb', 'chest', false); } }
+        this._blast = null;
         this.event('explode', { x: b.x, y: b.y, z: b.z, r: BOMB.radius });
       }
     } else if (this.phase === 'end' && this.timer <= 0) this.newRound();
@@ -340,8 +397,10 @@ export class Match {
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i]; n.age += dt; nadeStep(this.W, n, dt);
       const G = G_BY_ID[n.type];
-      const fireOnGround = (n.type === 'molotov' || n.type === 'incendiary') && n.bounced && n.y <= this.W.groundAt(n.x, n.z, n.y + 0.3) + 0.05;
-      if (n.age >= G.fuse || fireOnGround || ((n.type === 'smoke' || n.type === 'decoy') && n.rest && n.age > 0.8)) { this.nades.splice(i, 1); this.detonate(n); }
+      // a fire bottle bursts on what it hits (floor, wall or ceiling), never in mid-air; smoke and decoys start where they
+      // come down; a frag goes off on its fuse wherever it is
+      const fire = n.type === 'molotov' || n.type === 'incendiary', soft = n.type === 'smoke' || n.type === 'decoy', down = n.rest || n.roll || n.bounced;
+      if (fire ? n.hit || n.age >= 8 : soft ? (down && (n.age >= G.fuse || (n.rest && n.age > 0.8))) || n.age >= G.fuse + 2.5 : n.age >= G.fuse) { this.nades.splice(i, 1); this.detonate(n); }
     }
     for (let i = this.effects.length - 1; i >= 0; i--) { const e = this.effects[i]; e.t -= dt; if (e.t <= 0) { this.effects.splice(i, 1); this.send('fx', this.effects); this.onLocal('fx', this.effects); } }
     this.checkWin();
@@ -375,17 +434,22 @@ export class Match {
   detonate(n) {
     const G = G_BY_ID[n.type], owner = this.players.get(n.owner);
     if (n.type === 'he') {
+      this._blast = { x: n.x, y: n.y, z: n.z };
       for (const p of this.players.values()) if (p.alive) {
-        const dist = Math.hypot(p.x - n.x, p.y + 1 - n.y, p.z - n.z);
-        if (dist < G.radius && this.W.los({ x: n.x, y: n.y + 0.3, z: n.z }, { x: p.x, y: p.y + 1.2, z: p.z })) {
-          let dmg = G.dmg * (1 - dist / G.radius) ** 1.5; if (p.armor) { p.armor = Math.max(0, p.armor - dmg * 0.5); dmg *= 0.57; }
+        const seen = blastSeen(this.W, n, p), dist = seen.dist;
+        if (dist < G.radius && seen.k > 0) {
+          let dmg = G.dmg * (1 - dist / G.radius) ** 1.5 * seen.k; if (p.armor) { p.armor = Math.max(0, p.armor - dmg * 0.5); dmg *= 0.57; }
+          if (p.bot) blastPush(p, n, dist, G.radius, seen.k);   // people's own machines move them (game.js does the same sum)
           this.damage(p, owner, Math.round(dmg), 'he', 'chest', false, true);
         }
       }
+      this._blast = null;
     } else if (n.type === 'smoke') {
+      n.y = this.W.groundAt(n.x, n.z, n.y + 0.3);
       this.effects.push({ type: 'smoke', x: n.x, y: n.y, z: n.z, r: G.radius, t: G.last });
       for (let i = this.effects.length - 1; i >= 0; i--) { const e = this.effects[i]; if (e.type === 'fire' && Math.hypot(e.x - n.x, e.z - n.z) < G.radius + e.r) this.effects.splice(i, 1); }
     } else if (n.type === 'molotov' || n.type === 'incendiary') {
+      n.y = this.W.groundAt(n.x, n.z, n.y + 0.3);   // burst on a wall or a ceiling: the burning fuel falls to the floor
       if (!this.effects.some((e) => e.type === 'smoke' && Math.hypot(e.x - n.x, e.z - n.z) < e.r)) this.effects.push({ type: 'fire', kind: n.type, x: n.x, y: n.y, z: n.z, r: G.radius, t: G.last, owner: n.owner });
     } else if (n.type === 'decoy') this.effects.push({ type: 'decoy', x: n.x, y: n.y, z: n.z, r: 0, t: G.last, wid: (owner && owner.inv[1] && owner.inv[1].wid) || 'ak47' });
     this.event('nadefx', { type: n.type, x: n.x, y: n.y, z: n.z, owner: n.owner });
@@ -442,10 +506,12 @@ export class Match {
     v.hp -= amount;
     if (this.onDamaged && by && by !== v) this.onDamaged(v, by);   // bots turn on whoever shot them
     if (by && by !== v) by.dmgDealt.set(v.id, (by.dmgDealt.get(v.id) || 0) + dealt);
-    const info = { id: v.id, hp: Math.max(0, Math.round(v.hp)), armor: Math.round(v.armor), from: by ? [by.x, by.z] : null, by: by ? by.id : null, dmg: Math.round(dealt), group };
+    const info = { id: v.id, hp: Math.max(0, Math.round(v.hp)), armor: Math.round(v.armor), from: by ? [by.x, by.z] : null, by: by ? by.id : null, dmg: Math.round(dealt), group, w: weapon };
     if (v.local) this.onLocal('hurt', info); else if (!v.bot) this.send('hurt', info, v.id);
     if (by && !by.bot && by !== v) { const m = { id: v.id, dmg: Math.round(dealt), group, kill: v.hp <= 0 }; if (by.local) this.onLocal('hitconfirm', m); else this.send('hitconfirm', m, by.id); }
-    if (v.hp <= 0) this.kill(v, by, weapon, group === 'head', wallbang);
+    // everyone sees a body take a round (the shooter's own machine has already shown it): which part, and from where
+    if (!silent && by && by !== v && v.hp > 0) this.event('hit', { id: v.id, by: by.id, g: group, k: Math.round(dealt), x: +by.x.toFixed(1), z: +by.z.toFixed(1) });
+    if (v.hp <= 0) { this._group = group; this.kill(v, by, weapon, group === 'head', wallbang); this._group = null; }
   }
   kill(v, by, weapon, head, wallbang) {
     v.alive = false; v.hp = 0; v.d++; v.defusing = false; v.plant = false;
@@ -472,7 +538,8 @@ export class Match {
       else if (weapon === 'knife') { v.lvl = Math.max(0, (v.lvl || 0) - 1); by.lvl = Math.min(ARMS.length - 1, (by.lvl || 0) + 1); if (by.alive) this.armsGive(by); }   // knifed: you go down a gun
       this.score[by.team] = Math.max(...[...this.players.values()].filter((q) => q.team === by.team).map((q) => q.lvl || 0));
     }
-    this.event('kill', { fx: by && this.killFx ? this.killFx(by, weapon) : null, killer: by ? by.name : '', kteam: by ? by.team : '', kid: by ? by.id : null, victim: v.name, vteam: v.team, vid: v.id, weapon, head, wallbang, assist: assist ? assist.name : '' });
+    this.event('kill', { fx: by && this.killFx ? this.killFx(by, weapon) : null, killer: by ? by.name : '', kteam: by ? by.team : '', kid: by ? by.id : null, victim: v.name, vteam: v.team, vid: v.id, weapon, head, wallbang, assist: assist ? assist.name : '',
+      group: this._group || (head ? 'head' : 'chest'), at: this._blast ? [+this._blast.x.toFixed(2), +this._blast.y.toFixed(2), +this._blast.z.toFixed(2)] : null, vel: [+(v.vx || 0).toFixed(1), +(v.vy || 0).toFixed(1), +(v.vz || 0).toFixed(1)] });
     this.checkWin();
   }
   // a match decided by a target (kills / the last gun) rather than rounds
