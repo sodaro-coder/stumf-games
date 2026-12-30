@@ -58,3 +58,17 @@ g_molotov: "Molotov Cocktail" by LiliumLetifer, CC BY 4.0, https://sketchfab.com
 g_incendiary: "Incendiary Grenade" by R.Linden, CC BY 4.0, https://sketchfab.com/3d-models/incendiary-grenade-74a5e9a18c1947118d1895dca900afb5
 g_decoy: "Modern frag grenade concept" by Viktor Tselikov, CC BY 4.0, https://sketchfab.com/3d-models/modern-frag-grenade-concept-bb296d20e35c4d0eab8a4116b6ec6b4b
 g_c4: "Makeshift C-4 Explosive" by lion.gelders, CC BY 4.0, https://sketchfab.com/3d-models/makeshift-c-4-explosive-b72abe326c5d4bc5affe67e41edb88ad
+
+People (models/people/): bodies, face shapes, skin photos, eyes, eyebrows, eyelashes, hair and clothes from the
+MakeHuman project and its community asset packs, all released CC0 (public domain dedication):
+  body mesh, shapes and rig: MakeHuman / MPFB2 (github.com/makehumancommunity/mpfb2, data released CC0, Sept 2020;
+    Data Collection AB, Joel Palmius, Jonas Hauquier)
+  asset packs from files.makehumancommunity.org/asset_packs (each pack's own manifest marks the items CC0):
+    makehuman_system_assets (skins, hair short01/02/04, long01, bob01/02, ponytail01, eyebrows, eyelashes, eyes,
+    male_elegantsuit01, male_worksuit01, shoes02), shirts01 (elvs_crude_t-shirt_male, namuhekam_male_polo_shirt,
+    toigo_basic_tucked_t-shirt, toigo_fisherman_sweater), pants01 (cortu_cargo_pants, cortu_jeans_shorts,
+    toigo_wool_pants), shoes01 (toigo_ankle_boots_male, toigo_ankle_boots_female), gloves01 (toigo_gloves_short),
+    dress01 (toigo_dress_with_tiered_skirt)
+  Built by tools/people/build.mjs; the exact item list of a build is models/people/used.json. Items that are not CC0
+  by their own files, carry an unsettled licence line, or show another owner's character are refused by the tool
+  (tools/people/excluded.json).

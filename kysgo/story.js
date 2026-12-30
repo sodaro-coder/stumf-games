@@ -110,9 +110,9 @@ export const STORY_LOOKS = {
   wiener_little: { body: '#e06a48', legs: '#f0c47a', head: '#e06a48', hat: 'bun', hatColor: '#f2cc84' },
   father: { body: '#9a3426', legs: '#5a4a3a', head: '#9a3426', hat: 'bun', hatColor: '#b88a4a', belly: true },
   reaper: { body: '#0e0e10', legs: '#0e0e10', head: '#d6d2c6', hat: 'none' },
-  doctor: { body: '#e8eef2', legs: '#7a90a8', head: '#8a5a3a', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#141010', beard: 'none' } },
+  doctor: { person: { n: 'man_polo', skin: 'middleage_darkskinned_male_diffuse', tint: { top: '#e8eef2', legs: '#7a90a8', shoes: '#e4e4e0', hair: '#141010', brows: '#141010' } }, body: '#e8eef2', legs: '#7a90a8', head: '#8a5a3a', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#141010', beard: 'none' } },
   security: { body: '#34425e', legs: '#24242c', head: '#c89a74', hat: 'cap', hatColor: '#24304a' },
-  suit: { body: '#1c1c20', legs: '#1c1c20', head: '#b8875e', hat: 'none', shoes: '#0e0e10', face: { hair: 'buzz', hairColor: '#1a1410', beard: 'none' } },
+  suit: { person: { n: 'man_suit', skin: 'young_darkskinned_male_diffuse', tint: { hair: '#1a1410', brows: '#1a1410' } }, body: '#1c1c20', legs: '#1c1c20', head: '#b8875e', hat: 'none', shoes: '#0e0e10', face: { hair: 'buzz', hairColor: '#1a1410', beard: 'none' } },
   winter_a: { body: '#d6dad6', legs: '#c4c8c4', head: '#d8b896', hat: 'helmet', hatColor: '#dcdedc' },
   winter_b: { body: '#c8d0c4', legs: '#b6beb2', head: '#caa486', hat: 'helmet', hatColor: '#a8b2a2' },
   // the Velvet Rope's dancers, now the Brotherhood's: bikinis, big hair, and bomb vests

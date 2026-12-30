@@ -8,6 +8,7 @@ import * as THREE from '../sdk/three.module.min.js';
 import { litPatch } from './world.js';
 import { glowMask, glowify, gunSurface } from './models.js';
 import { loadGLB, modelManifest, modelFile, texTierKey } from './glb.js';
+import { personReady, personMeshes } from './people.js';
 
 let D = null, P = null;
 // the real soldiers (models/, assetbuild.py): photographed-texture operators on a Mixamo skeleton, so the game's own
@@ -152,6 +153,7 @@ function dye(m, cs) {
 // human: shirt, plate carrier, cargo trousers, balaclava, gloves and boots, each in a scanned fabric (Poly Haven),
 // coloured from the agent's look.
 const HAT_UP = 0.11, HAT_BACK = 0.03, HAT_FIT = 0.94;
+const PHAT_UP = +(globalThis.__PHAT_UP ?? 0.0), PHAT_BACK = +(globalThis.__PHAT_BACK ?? 0.0), PHAT_FIT = +(globalThis.__PHAT_FIT ?? 1.0);   // the same hats on a realistic person's head
 const HUMAN_HATS = new Set(['balaclava', 'helmet', 'shemagh', 'none', undefined]);
 // A costume that is a person in ordinary clothes with their own hat or hair (a cardigan and curlers, chef's whites), or
 // in nothing but a pair of trunks. They used to be the armoured soldier painted in the costume's colours, which read as
@@ -532,7 +534,10 @@ export function makeSoldier(look, team, hq = true) {
   const human = isHuman(L) && D.meshes.some((m) => m.name.startsWith('human_')), civ = human && civLook(L), suit = human && suitLook(L), bareHead = (!!L.real && !suit) || civ, hatOn = bareHead || suit;
   const mat = human ? null : material(team, tint, hq, L.glow ? { glow: L.glow, t: L.glowT || 'circuit' } : null, costumeOf(L));
   let humanHelm = null;
-  if (human) {   // one skinned mesh for the whole body (+ the helmet on its own, hidden until worn or bought)
+  // a realistic person (people.js: a sculpted body with photo skin, hair and clothes) where the look names one and it is loaded
+  const pn = human && L.person ? (L.person.n || L.person) : null, person = pn && personReady(pn) ? personMeshes(pn, bones, { hq, look: typeof L.person === 'object' ? L.person : null, skip: (pt) => (pt.name === 'hair' && L.person.hair === false) }) : null;
+  if (person) for (const m of person) root.add(m);
+  else if (human) {   // one skinned mesh for the whole body (+ the helmet on its own, hidden until worn or bought)
     const sm = new THREE.SkinnedMesh(humanGeo(L.hat === 'shemagh', !!L.visor, bareHead, !!L.belly && (civ || suit), bareSkin(L) || (civ && !!L.gown) || suit, suit), humanBodyMat(L, team, hq)); sm.frustumCulled = false; root.add(sm);
     const inv = c.bones.map(() => new THREE.Matrix4()), m0 = D.meshes.find((m) => m.name === 'human_shirt');
     m0.joints.forEach((j, k) => inv[j].copy(m0.inverses[k]));
@@ -557,8 +562,9 @@ export function makeSoldier(look, team, hq = true) {
   const tpGun = new THREE.Group(); g.add(tpGun);
   const head = new THREE.Group(); g.add(head);
   if (!human) hat(head, L);
-  else if (hatOn && !HUMAN_HATS.has(L.hat)) {   // the hats were modelled for the small built head, whose middle is 5 cm above the head bone; the human skull's middle is 17 cm above it and 3 cm further back (measured on the rest pose), so their own hat is lifted to sit on the skull, not over the eyes
-    const hg = new THREE.Group(); hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); head.add(hg); hat(hg, L, true);
+  else if (person && L.person.noHat) { /* their hair is their own now (the mullet and the bob were hats) */ }
+  else if ((hatOn || person) && !HUMAN_HATS.has(L.hat)) {   // the hats were modelled for the small built head, whose middle is 5 cm above the head bone; the human skull's middle is 17 cm above it and 3 cm further back (measured on the rest pose), so their own hat is lifted to sit on the skull, not over the eyes
+    const hg = new THREE.Group(); if (person) { hg.position.set(0, PHAT_UP, PHAT_BACK); hg.scale.setScalar(PHAT_FIT); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true);
   }   // the human's headgear is fitted to its head (charbuild.py); a story character's own hat sits on the bare head
   // the gear you bought, worn on top of the uniform: a plate carrier with its pouches, a ballistic helmet
   const chest = new THREE.Group(); chest.visible = false; g.add(chest);
