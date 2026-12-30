@@ -631,6 +631,10 @@ export default function start({ cfg, E, N, smoke }) {
       }
       return post.rt;
     };
+    // the gun in your hands has its own lights (vmSun and the rest follow the map's sun and probes); the map's baked shade and
+    // the players' shadow map are looked up by world position, which means nothing in the gun's own little scene, so they
+    // are switched off for this draw (the gun files' materials carry them for the guns other players hold)
+    const drawVm = () => { const b = LIGHT.bake.value; LIGHT.bake.value = 0; renderer.render(vmScene, vmCam); LIGHT.bake.value = b; };
     const freePost = () => { if (post.rt) { if (post.rt.depthTexture) post.rt.depthTexture.dispose(); post.rt.dispose(); post.vt.dispose(); post.rt = post.vt = null; } if (post.bt) { post.bt.dispose(); post.bt = null; } post.w = post.h = 0; };
     // tier switches that live outside the map: post defines and target, models, the dynamic player shadows
     let dsh = null;
@@ -642,7 +646,7 @@ export default function start({ cfg, E, N, smoke }) {
       post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0;
       if (!P.post) freePost();   // a tier that draws straight to the screen gives the full-size picture buffers back (about 50 MB at 1080p, estimated)
       if (dsh) { dsh.dispose(); dsh = null; }
-      if (P.shadows && renderer.capabilities.isWebGL2) dsh = new DynamicShadows(gfx.mobile && gfx.tier === 'ultra' ? { ...P.shadows, cascades: P.shadows.cascades.map((c) => ({ ...c, r: Math.min(c.r, 8), size: Math.min(c.size, 2048) })) } : P.shadows);   // Mobile Ultra: a 2K shadow map (48 MB less) drawn over a smaller area, so the shadows near you are sharper than desktop Ultra's (7.8 mm texels)
+      if (P.shadows && renderer.capabilities.isWebGL2) dsh = new DynamicShadows(gfx.mobile && gfx.tier === 'ultra' ? { ...P.shadows, cascades: P.shadows.cascades.map((c) => ({ ...c, r: Math.min(c.r, 8), size: Math.min(c.size, 2048) })) } : P.shadows, { lo: P.shadowLo });   // Mobile Ultra: a 2K shadow map (48 MB less) drawn over a smaller area, so the shadows near you are sharper than desktop Ultra's (7.8 mm texels)
     };
     applyTier();
     const resize = () => { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = vmCam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); vmCam.updateProjectionMatrix(); };
@@ -853,10 +857,15 @@ export default function start({ cfg, E, N, smoke }) {
         let sum = 0, n = 0;
         for (let y = h / 2; y < h; y++) for (let x = 0; x < w; x += 4) { const i = (y * w + x) * 4, e = src[i + 3]; if (e) { const f = Math.pow(2, e - 136); sum += Math.min(40, 0.2126 * src[i] * f + 0.7152 * src[i + 1] * f + 0.0722 * src[i + 2] * f); n++; } }
         const k = n && sum > 0 ? target / (sum / n) : 1, toH = THREE.DataUtils.toHalfFloat;
+        // below the horizon the photo shows where it was taken (a meadow, a car park): steel and the undersides of everything
+        // reflected green grass in a fort yard. From 6 degrees under the horizon down it is this map's own ground: the
+        // hemisphere light's ground colour, as bright against the sky as that light has it
+        const gc = new THREE.Color((B.amb || [])[1] || 0x555555), ac = new THREE.Color((B.amb || [])[0] || 0xffffff), gk = target / Math.max(0.05, 0.2126 * ac.r + 0.7152 * ac.g + 0.0722 * ac.b);
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
           const i = (y * w + x) * 4, o = (y * w + ((x + shift) % w + w) % w) * 4, e = src[i + 3], f = e ? Math.pow(2, e - 136) * k : 0;
           let r = src[i] * f, g = src[i + 1] * f, b = src[i + 2] * f; const m = Math.max(r, g, b), cap = 60 * k;
           if (m > cap) { const s = cap / m; r *= s; g *= s; b *= s; }
+          if (y < h / 2) { const t = Math.min(1, (h / 2 - y) / (h / 30)); r += (gc.r * gk - r) * t; g += (gc.g * gk - g) * t; b += (gc.b * gk - b) * t; }
           out[o] = toH(r); out[o + 1] = toH(g); out[o + 2] = toH(b); out[o + 3] = toH(1);
         }
         const tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -2340,7 +2349,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off
         if (!r.soldier) posePlayer(r, { speed: Math.min(sp, 7), t: r.t, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT ? Math.min(1, r.dieT * 3) : 0, emote: r.emote });
         if (!r.soldier && r.torso && p.lean) r.torso.rotation.z -= p.lean * 0.35;
-        if (r.blob) { r.blob.visible = r.g.visible; const gy = W.groundAt(p.x, p.z, p.y + 0.1); r.blob.position.set(p.x, gy + 0.02, p.z); const k = Math.max(0.2, 1 - (p.y - gy) * 0.8); r.blob.scale.setScalar(0.95 * k); }
+        if (r.blob) { r.blob.visible = r.g.visible; const gy = W.groundAt(p.x, p.z, p.y + 0.1); r.blob.position.set(p.x, gy + 0.02, p.z); const k = Math.max(0.2, 1 - (p.y - gy) * 0.8); r.blob.scale.setScalar(0.95 * k * (dsh ? 1 - 0.42 * W.sunAt(p.x, gy + 0.3, p.z) : 1)); }   // where the sun throws the player's real shadow, the round patch shrinks to the dark under the feet (it sat beside the real shadow as a second one)
         { const gf = r.tpGun.children[0]; if (gf && gf.userData.flash) { r.flashT = (r.flashT || 0) - dt; gf.userData.flash.visible = r.flashT > 0; if (r.flashT > 0) gf.userData.flash.rotation.z = Math.random() * 6.3; } }
         if (r.dieT && r.fall && r.soldier && W && !r.rd) {   // knocked away from the shot: turn to face the shooter (the fall is backwards) and slide a little
           const k = 1 - Math.exp(-r.dieT * 4), push = Math.min(0.5, (r.rag && r.rag.imp || 0) * 0.04) * ({ head: 0.3, knife: 0.2, heavy: 1 }[r.rag && r.rag.zone] || 0.6);   // the death clip (no ragdoll free): they drop where they stood; only a shotgun or a .338 up close moves them, a few cm per kg m/s of the round's momentum
@@ -2542,11 +2551,11 @@ export default function start({ cfg, E, N, smoke }) {
         post.mat.uniforms.exposure.value = 1.08 * (S.bright || 1);   // the player's brightness setting
         post.mat.uniforms.upV.value.set(0, 1, 0).transformDirection(cam.matrixWorldInverse); post.mat.uniforms.ssrK.value = W && W.B && W.B.wet != null ? W.B.wet : 2.2;   // how wet this map is (rain, polish)
         renderer.setRenderTarget(post.vt); const cc = renderer.getClearColor(_cc), ca = renderer.getClearAlpha(); renderer.setClearColor(0x000000, 0); renderer.clear();
-        if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) renderer.render(vmScene, vmCam);
+        if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) drawVm();
         renderer.setClearColor(cc, ca);
         if (post.bt) { post.bmat.uniforms.tex.value = rt.texture; post.bmat.uniforms.vmTex.value = post.vt.texture; renderer.setRenderTarget(post.bt); renderer.render(post.bscene, post.cam); }
         renderer.setRenderTarget(null); post.mat.uniforms.tex.value = rt.texture; post.mat.uniforms.vmTex.value = post.vt.texture; post.mat.uniforms.ads.value = vm && vm.visible ? me.ads : 0; post.cineK = (post.cineK || 0) + ((SC && SC.cutscene ? 1 : 0) - (post.cineK || 0)) * Math.min(1, dt * 2.5); post.mat.uniforms.cine.value = post.cineK; post.mat.uniforms.focusZ.value = post.focus || 3; post.mat.uniforms.aperture.value = post.aperture || 1; post.mat.uniforms.time.value = (post.mat.uniforms.time.value + dt) % 100; renderer.render(post.scene, post.cam);
-      } else { renderer.toneMappingExposure = 1.08 * (S.bright || 1); renderer.clear(); renderer.render(scene, cam); renderer.clearDepth(); if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) renderer.render(vmScene, vmCam); }
+      } else { renderer.toneMappingExposure = 1.08 * (S.bright || 1); renderer.clear(); renderer.render(scene, cam); renderer.clearDepth(); if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) drawVm(); }
       // ---- HUD (throttled) ----
       hudT += dt; radarT += dt;
       hud.flashAmt(me.flash > 1.5 ? 1 : me.flash / 1.5);

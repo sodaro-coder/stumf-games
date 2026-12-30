@@ -98,6 +98,11 @@ export const LIGHT = { shTex: { value: null }, shInfo: { value: new THREE.Vector
 const grey1 = () => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); t.needsUpdate = true; return t; };
 Object.assign(LIGHT, { mipBias: { value: 0 }, dsTex0: { value: null }, dsTex1: { value: null }, dsMat0: { value: new THREE.Matrix4() }, dsMat1: { value: new THREE.Matrix4() },
   dsInfo: { value: new THREE.Vector4(0, 0, 0, 1) }, prTex: { value: grey1() }, prInfo: { value: new THREE.Vector4(0, 0, 0, 0) } });
+// players, guns and props under the same light as the ground they stand on (litPatch): dsDyn = the player shadow map read on
+// the bodies themselves [offset along the normal (m), depth bias, how much sun a shadow leaves, 0]; ambK = sky light for
+// three-lit objects so it matches the surface shader's [hemisphere gain where a reflection map adds its own, that map's
+// diffuse share, hemisphere gain without one, 0] (set per map in buildWorld)
+Object.assign(LIGHT, { dsDyn: { value: new THREE.Vector4(0.02, 0.0002, 0.25, 0) }, ambK: { value: new THREE.Vector4(1, 1, 1, 0) } });
 let macroT = null;
 export const macroTex = () => { if (!macroT) { macroT = new THREE.CanvasTexture(macroCanvas(64)); macroT.wrapS = macroT.wrapT = THREE.RepeatWrapping; } return macroT; };
 // ---- the world's surface shader: a lean custom one (texture, sky + sun light, baked shadow/AO, fog, tone mapping).
@@ -280,31 +285,90 @@ vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDire
 // colour variation so tiling doesn't show); 'dyn': players and props (shadow at their own position); 'prop': model
 // files placed in the world (glb.js placeModels): like 'dyn', but the shadow is looked up just outside the surface, so
 // a crate standing on its own baked footprint isn't shaded by itself
+// The sun is the only directional light in a map's scene, so the baked shade and the players' shadow map are applied to
+// directional light inside three's own light loop: a muzzle flash or a blast (point lights) still lights a body that
+// stands in the shade or indoors, and the sun's highlight goes out with its light (it used to glint in full shade).
+const DIR_HOOK = 'getDirectionalLightInfo( directionalLight, directLight );';
+const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin.includes(DIR_HOOK) ? THREE.ShaderChunk.lights_fragment_begin.replace(DIR_HOOK, DIR_HOOK + '\n\t\tdirectLight.color *= litSun;') : null;
+// the players' sun-shadow map (graphics.js DynamicShadows) read on the bodies, guns and props themselves: an arm shades
+// the chest, a rifle the hands, one player the next. Cascade 0 only (every profile has one). The lookup is pushed out
+// along the normal (more at grazing angles) and fades at the terminator, where the light is already gone: no acne from
+// a 7-18 mm shadow texel on a curved limb. 1, 4 or 9 taps as the tier's filter says; skipped where no map is drawn.
+const DYN_PARS = `
+uniform sampler2D dsTex0; uniform mat4 dsMat0; uniform vec4 dsInfo; uniform vec4 dsDyn; uniform vec3 dsSun; uniform vec4 ambK; uniform vec3 litSunC;
+float dsTapD(sampler2D t, vec2 uv, float z) { return step(z, texture2D(t, uv).r); }
+float dynShadowD() {
+	vec3 n = normalize(vWN); if (!gl_FrontFacing) n = -n;
+	float ndl = dot(n, dsSun); if (ndl <= 0.02) return 1.0;
+	vec4 c = dsMat0 * vec4(vWP + n * dsDyn.x * (2.0 - ndl), 1.0); vec3 q = c.xyz * 0.5 + 0.5;
+	if (q.x <= 0.0 || q.y <= 0.0 || q.x >= 1.0 || q.y >= 1.0 || q.z >= 1.0) return 1.0;
+	float z = q.z - dsDyn.y, tx = dsInfo.y, s;
+	if (dsInfo.w > 4.5) { s = 0.0; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += dsTapD(dsTex0, q.xy + vec2(float(i), float(j)) * tx * 1.2, z); s /= 9.0; }
+	else if (dsInfo.w > 1.5) s = (dsTapD(dsTex0, q.xy + vec2(-0.5, -0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(0.5, -0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(-0.5, 0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(0.5, 0.5) * tx, z)) * 0.25;
+	else s = dsTapD(dsTex0, q.xy, z);
+	vec2 e = min(q.xy, 1.0 - q.xy); return mix(1.0, s, smoothstep(0.0, 0.08, min(e.x, e.y)) * smoothstep(0.02, 0.2, ndl));
+}`;
 export function litPatch(mat, kind = 'dyn') {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.shTex = LIGHT.shTex; sh.uniforms.shInfo = LIGHT.shInfo; sh.uniforms.macroTex = LIGHT.macro; sh.uniforms.bakeOn = LIGHT.bake; sh.uniforms.prTex = LIGHT.prTex; sh.uniforms.prInfo = LIGHT.prInfo;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\nvWP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);\n#else\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\n#endif');
-    let f = sh.fragmentShader.replace('#include <bumpmap_pars_fragment>', BUMP_SAFE).replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform sampler2D shTex;\nuniform vec4 shInfo;\nuniform sampler2D macroTex;\nuniform float bakeOn;\nuniform sampler2D prTex;\nuniform vec4 prInfo;');
-    if (kind === 'world') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= mix(1.0, 0.8 + 0.4 * texture2D(macroTex, vWP.xz * 0.037 + vec2(vWP.y * 0.029, vWP.y * 0.013)).r, bakeOn);');
-    f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    let f = sh.fragmentShader.replace('#include <bumpmap_pars_fragment>', BUMP_SAFE).replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nuniform sampler2D shTex;\nuniform vec4 shInfo;\nuniform sampler2D macroTex;\nuniform float bakeOn;\nuniform sampler2D prTex;\nuniform vec4 prInfo;' + (kind === 'world' ? '' : DYN_PARS));
+    if (kind === 'world') {
+      f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= mix(1.0, 0.8 + 0.4 * texture2D(macroTex, vWP.xz * 0.037 + vec2(vWP.y * 0.029, vWP.y * 0.013)).r, bakeOn);');
+      f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 	{
-		vec4 bk = texture2D(shTex, (vWP.xz + ${kind !== 'dyn' ? 'vWN.xz * 0.3' : 'vec2(0.0)'}) * shInfo.xy);
+		vec4 bk = texture2D(shTex, (vWP.xz + vWN.xz * 0.3) * shInfo.xy);
 		float shH = bk.r * 16.0 - 2.0;
 		float vis = smoothstep(shH - 0.05, shH + 0.16, vWP.y);
 		float ao = 1.0;
-		${kind === 'world' ? 'if (vWN.y > 0.5) ao = bk.g; else if (vWN.y > -0.5) ao = mix(0.45, 1.0, smoothstep(0.0, 1.4, vWP.y - (bk.b * 16.0 - 2.0)));' : 'ao = mix(0.7, 1.0, smoothstep(0.0, 0.9, vWP.y - (bk.b * 16.0 - 2.0)));'}
+		if (vWN.y > 0.5) ao = bk.g; else if (vWN.y > -0.5) ao = mix(0.45, 1.0, smoothstep(0.0, 1.4, vWP.y - (bk.b * 16.0 - 2.0)));
 		vis = mix(1.0, vis, bakeOn); ao = mix(1.0, ao, bakeOn);
 		reflectedLight.directDiffuse *= vis * mix(1.0, ao, 0.35);
 		reflectedLight.indirectDiffuse *= ao * mix(1.0, bk.a * 2.0, bakeOn);
-		${kind === 'world' ? '' : `if (prInfo.z > 0.5) {   // light probes: the baked sky openness + bounce colour around this point, interpolated
-			vec4 pr = texture2D(prTex, vWP.xz * prInfo.xy + 0.5 * prInfo.xy);
-			reflectedLight.indirectDiffuse *= mix(vec3(1.0), pr.rgb * 2.0, bakeOn);
-		}`}
 	}`);
+    } else {
+      sh.uniforms.dsTex0 = LIGHT.dsTex0; sh.uniforms.dsMat0 = LIGHT.dsMat0; sh.uniforms.dsInfo = LIGHT.dsInfo; sh.uniforms.dsDyn = LIGHT.dsDyn; sh.uniforms.dsSun = LIGHT.sunDir; sh.uniforms.ambK = LIGHT.ambK; sh.uniforms.litSunC = LIGHT.sunCol;
+      // before the lights: how much sun reaches this point (the baked shade, then the players' shadow map where the sun does reach)
+      f = f.replace('#include <lights_fragment_begin>', `
+	vec4 litBk = texture2D(shTex, (vWP.xz + ${kind !== 'dyn' ? 'vWN.xz * 0.3' : 'vec2(0.0)'}) * shInfo.xy);
+	float litVis = smoothstep(litBk.r * 16.0 - 2.05, litBk.r * 16.0 - 1.84, vWP.y);
+	float litAo = mix(0.7, 1.0, smoothstep(0.0, 0.9, vWP.y - (litBk.b * 16.0 - 2.0)));
+	litVis = mix(1.0, litVis, bakeOn); litAo = mix(1.0, litAo, bakeOn);
+	if (dsInfo.x > 0.5 && bakeOn > 0.5 && litVis > 0.01) litVis *= mix(dsDyn.z, 1.0, dynShadowD());
+	float litSun = litVis * mix(1.0, litAo, 0.35);
+	` + (LIGHTS_BEGIN || '#include <lights_fragment_begin>'));
+      // sky light: three's hemisphere light is 1/1.45 of what the surface shader gives the ground, and on Medium and up the
+      // reflection map added its whole irradiance on top (computed from the maps' own numbers: 1.8 to 2.9 times the
+      // ground's sky light in daylight, more on the soldiers' 1.8x reflection gain), so bodies read pale and flat beside
+      // sunlit walls. Both are scaled so the total is the ground's (ambK, world.js buildWorld); reflections keep their gain.
+      // The surface shader's warm bounce off the sunlit ground (onto faces that look sideways or down) is added the same way.
+      f = f.replace('#include <lights_fragment_end>', `
+	#if defined( RE_IndirectDiffuse )
+		#if defined( USE_ENVMAP ) && defined( STANDARD ) && defined( ENVMAP_TYPE_CUBE_UV )
+		iblIrradiance *= mix(1.0, ambK.y / max(envMapIntensity, 0.05), bakeOn); irradiance *= mix(1.0, ambK.x, bakeOn);
+		#else
+		irradiance *= mix(1.0, ambK.z, bakeOn);
+		#endif
+		irradiance += PI * litSunC * vec3(1.0, 0.92, 0.8) * (0.22 * bakeOn * (0.5 - 0.5 * normalize(vWN).y * (gl_FrontFacing ? 1.0 : -1.0)));
+	#endif
+	#include <lights_fragment_end>
+	{
+		${LIGHTS_BEGIN ? '' : 'reflectedLight.directDiffuse *= litSun; reflectedLight.directSpecular *= litVis;'}
+		reflectedLight.indirectDiffuse *= litAo * mix(1.0, litBk.a * 2.0, bakeOn);
+		float litOpen = 1.0;
+		if (prInfo.z > 0.5) {   // light probes: the baked sky openness + bounce colour around this point, interpolated
+			vec4 pr = texture2D(prTex, vWP.xz * prInfo.xy + 0.5 * prInfo.xy);
+			vec3 pk = mix(vec3(1.0), pr.rgb * 2.22, bakeOn);   // a probe under the open sky stores 0.9 (walled in: 0.45): out in the open a body gets the ground's sky light in full
+			reflectedLight.indirectDiffuse *= pk;
+			litOpen = clamp((dot(pk, vec3(0.2126, 0.7152, 0.0722)) - 0.45) * 1.9, 0.25, 1.0);
+		}
+		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
+	}`);
+    }
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'lit-' + kind;
+  mat.customProgramCacheKey = () => 'lit2-' + kind;
   return mat;
 }
 
@@ -463,6 +527,10 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     const sl2 = Math.hypot(...sd); LIGHT.sunDir.value.set(sd[0] / sl2, sd[1] / sl2, sd[2] / sl2);
     LIGHT.sunCol.value.set(B.sunColor || 0xffffff).multiplyScalar((B.sunI || 2.4) / Math.PI);
     LIGHT.skyCol.value.set((B.amb || [])[0] || 0xffffff).multiplyScalar(1.45 * (B.ambI || 1.1) / Math.PI); LIGHT.gndCol.value.set((B.amb || [])[1] || 0x555555).multiplyScalar(1.45 * (B.ambI || 1.1) / Math.PI);
+    // objects under three's lights (litPatch): their sky light made equal to this shader's. hemi = what three's hemisphere
+    // light gives an upward face, env = the reflection map's mean sky (game.js setEnvHDR scales the photo to this)
+    const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, hemi = lum(new THREE.Color((B.amb || [])[0] || 0xffffff)) * (B.ambI || 1.1) / Math.PI, env = Math.max(0.03, lum(new THREE.Color(B.sky || 0x88aadd)) * 1.4);
+    const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, 0);
   }
   let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; if (!LIGHT.macro.value && !headless) LIGHT.macro.value = macroTex(); };
   // is the sun hitting this point? (CPU side of the same bake: the first-person arms darken in the shade)

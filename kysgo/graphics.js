@@ -199,7 +199,7 @@ export class GraphicsSettingsManager {
 export const CASTER_LAYER = 2;
 export function markCaster(obj) { obj.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) o.layers.enable(CASTER_LAYER); }); return obj; }
 export class DynamicShadows {
-  constructor(cfg) {
+  constructor(cfg, opt = {}) {   // opt.lo: soldiers cast with their light mesh (the profile's shadowLo)
     this.cfg = cfg; this.cams = []; this.rts = [];
     this.depthMat = new THREE.MeshDepthMaterial(); this.depthMat.side = THREE.DoubleSide;
     this.v = new THREE.Vector3(); this.f = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0); this.rx = new THREE.Vector3(); this.ry = new THREE.Vector3();
@@ -211,6 +211,12 @@ export class DynamicShadows {
       LIGHT['dsTex' + i].value = rt.depthTexture;
     });
     LIGHT.dsInfo.value.set(cfg.cascades.length, 1 / cfg.cascades[0].size, cfg.cascades[1] ? 1 / cfg.cascades[1].size : 0, cfg.pcf);
+    // the same map read on the bodies, guns and props themselves (world.js litPatch): the lookup is pushed out along the
+    // normal by two shadow texels and compared 1.5 cm early. Where a soldier casts with his light mesh but is drawn with
+    // the full one the two surfaces differ by a centimetre or two, so both margins are wider there (fine creases don't
+    // self-shadow on those tiers; arms, guns, heads and other players still do).
+    const tx = (2 * cfg.cascades[0].r) / cfg.cascades[0].size;
+    LIGHT.dsDyn.value.set(tx * 2 + (opt.lo ? 0.012 : 0.003), (opt.lo ? 0.06 : 0.015) / (160 - 0.5), 0.25, 0);
   }
   // sunDir: unit vector toward the sun; eye: the view camera
   update(renderer, scene, eye, sunDir) {

@@ -1103,9 +1103,11 @@ export const REAL_NADE = { he: 'frag', smoke: 'g_smoke', flash: 'g_flash', molot
 const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: {}, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^ak body': { rear: 0.3 } } }, aks: {}, mp5: {}, deagle: { hideMat: '^Bullet$' }, shotgun_m4: {}, shotgun_870: {}, sniper: {} };   // per-model nudges (metres) after the automatic fit
 const realCache = new Map();
 export function releaseRealGuns() { for (const p of realCache.values()) p.then((R) => R && R.m && R.m.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); })); }
+// (the files' materials take the map's light like every other body: baked shade, players' shadows, the ground's sky light. The
+// gun in your own hands is drawn with that switched off: game.js drawVm; pictures: thumbs.js studioRender)
 export function realGunFile(mid, tier) {
   const k = mid + texTierKey(tier);
-  if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier), { lit: false }).then((m) => ({ m, auto: man[mid].auto })) : null)).catch(() => null));
+  if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier)).then((m) => ({ m, auto: man[mid].auto })) : null)).catch(() => null));
   return realCache.get(k);
 }
 // a still picture of a gun (inventory, case contents) waits for the real model, so the thumbnail is the same gun as in

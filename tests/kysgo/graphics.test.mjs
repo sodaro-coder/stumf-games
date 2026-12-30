@@ -82,3 +82,39 @@ export async function indoors() {
     check('a wall that meets a ceiling gets no capstone ledge', /!underCeiling\(dirx, dirz, a, s0, s1, top\)\) coping\(/.test(src)); }
   check('both places that put props in a map pass the room above them', (src.match(/fit: roomAbove\(/g) || []).length === 2);
 }
+
+// bodies, guns and props under the same light as the ground: the players' sun-shadow map read on them, the sun cut in
+// three's own light loop, sky light balanced against the surface shader's
+export async function lit() {
+  const { readFileSync } = await import('node:fs');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const { LIGHT, litPatch } = await import(new URL('../../kysgo/world.js', import.meta.url)); const G = await import(new URL('../../kysgo/graphics.js', import.meta.url));
+  const { MAPS } = await import(new URL('../../kysgo/maps.js', import.meta.url)); const { world } = await import('./sim.test.mjs');
+  console.log('lit: players, guns and props are lit like the ground they stand on');
+  const lum = (h) => { const c = new THREE.Color(h); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }; let worst = 0, bad = '', kMin = 9, kMax = 0;
+  for (const id of Object.keys(MAPS)) { const W = world(id), B = W.B, hemi = lum(B.amb[0]) * (B.ambI || 1.1) / Math.PI, env = Math.max(0.03, lum(B.sky || 0x88aadd) * 1.4), k = LIGHT.ambK.value;
+    const got = k.x * hemi + k.y * env, e = Math.abs(got / (1.45 * hemi) - 1); if (e > worst) { worst = e; bad = id; } kMin = Math.min(kMin, k.y); kMax = Math.max(kMax, k.y);
+    if (!(k.y > 0 && k.y <= 1 && k.x >= 0.999 && k.x <= 1.45 && k.z === 1.45)) { check('ambient gains are in range on ' + id, false, [k.x, k.y, k.z].join(' ')); return; } W.dispose(); }
+  check('on every map an upward face of a body gets the sky light the ground gets (hemisphere + the reflection map\'s share = 1.45 x hemisphere)', worst < 1e-6, bad + ' off by ' + worst.toExponential(1));
+  check('the reflection map never adds more than its own light, and in daylight under a third of it (it added all of it: 1.8 to 2.9 x the ground\'s sky light)', kMax <= 1 && kMin > 0.1 && kMin < 0.34, kMin.toFixed(2) + ' .. ' + kMax.toFixed(2));
+  const compile = (mat, kind) => { litPatch(mat, kind); const lib = THREE.ShaderLib[mat.isMeshStandardMaterial ? 'standard' : 'lambert'], sh = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader }; mat.onBeforeCompile(sh); return sh; };
+  for (const [name, mat, kind] of [['a soldier (standard)', new THREE.MeshStandardMaterial(), 'dyn'], ['a hat (lambert)', new THREE.MeshLambertMaterial(), 'dyn'], ['a placed crate', new THREE.MeshStandardMaterial(), 'prop']]) {
+    const sh = compile(mat, kind), f = sh.fragmentShader;
+    check(name + ': reads the players\' shadow map, only where the sun reaches and a map is drawn', /if \(dsInfo\.x > 0\.5 && bakeOn > 0\.5 && litVis > 0\.01\) litVis \*= mix\(dsDyn\.z, 1\.0, dynShadowD\(\)\);/.test(f) && sh.uniforms.dsTex0 === LIGHT.dsTex0 && sh.uniforms.dsMat0 === LIGHT.dsMat0 && sh.uniforms.dsDyn === LIGHT.dsDyn && sh.uniforms.dsSun === LIGHT.sunDir);
+    check(name + ': shade and shadows cut the sun inside the light loop (a flash still lights a body in the shade; no sun glint there)', f.includes('getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= litSun;') && !f.includes('#include <lights_fragment_begin>') && !/reflectedLight\.directDiffuse \*= /.test(f));
+    check(name + ': sky light is balanced before three adds it up, and the sky in steel dims indoors', f.indexOf('irradiance *= mix(1.0, ambK.') > 0 && f.indexOf('irradiance *= mix(1.0, ambK.') < f.indexOf('#include <lights_fragment_end>') && /reflectedLight\.indirectSpecular \*= litOpen/.test(f) && sh.uniforms.ambK === LIGHT.ambK);
+    check(name + ': the bake is looked up ' + (kind === 'prop' ? 'just outside the surface' : 'at its own position'), f.includes(kind === 'prop' ? '(vWP.xz + vWN.xz * 0.3) * shInfo.xy' : '(vWP.xz + vec2(0.0)) * shInfo.xy'));
+  }
+  const taps = (compile(new THREE.MeshStandardMaterial(), 'dyn').fragmentShader.match(/dsTapD\(dsTex0/g) || []).length;
+  check('the filter follows the tier: 1, 4 or 9 taps (6 tap calls in the source, the 9 in a loop)', taps === 6, String(taps));
+  const P = G.PROFILES, near = (a, b) => Math.abs(a - b) < 1e-9;
+  new G.DynamicShadows(P.ultra.shadows, { lo: P.ultra.shadowLo }); const u = LIGHT.dsDyn.value.clone();
+  new G.DynamicShadows(P.high.shadows, { lo: P.high.shadowLo }); const h = LIGHT.dsDyn.value.clone();
+  check('on a body the lookup is pushed out two shadow texels plus a margin, and the margins are wider where the light mesh casts', near(u.x, 2 * 28 / 4096 + 0.003) && near(h.x, 2 * 20 / 2048 + 0.012) && near(u.y, 0.015 / 159.5) && near(h.y, 0.06 / 159.5) && u.z === 0.25, [u.x, h.x, u.y, h.y].map((v) => v.toFixed(5)).join(' '));
+  LIGHT.dsInfo.value.x = 0; LIGHT.dsTex0.value = LIGHT.dsTex1.value = null;
+  const g = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8'), m = readFileSync(new URL('../../kysgo/models.js', import.meta.url), 'utf8');
+  check('guns other players hold take the map\'s light; the gun in your own hands is drawn with it switched off, in both draw paths', !/realCache\.set\(k, [^\n]*lit: false/.test(m) && /const drawVm = \(\) => \{ const b = LIGHT\.bake\.value; LIGHT\.bake\.value = 0; renderer\.render\(vmScene, vmCam\); LIGHT\.bake\.value = b; \};/.test(g) && (g.match(/drawVm\(\);/g) || []).length === 2 && (g.match(/renderer\.render\(vmScene, vmCam\)/g) || []).length === 1);
+  check('the shadow pass is told when soldiers cast with the light mesh', /new DynamicShadows\([^\n]*, \{ lo: P\.shadowLo \}\);/.test(g));
+  check('where the sun throws a real shadow the round patch under a player shrinks to a contact patch', /r\.blob\.scale\.setScalar\(0\.95 \* k \* \(dsh \? 1 - 0\.42 \* W\.sunAt\(p\.x, gy \+ 0\.3, p\.z\) : 1\)\)/.test(g));
+  check('the reflection map shows this map\'s ground below the horizon, not the photo\'s', /if \(y < h \/ 2\) \{ const t = Math\.min\(1, \(h \/ 2 - y\) \/ \(h \/ 30\)\); r \+= \(gc\.r \* gk - r\) \* t;/.test(g));
+}
