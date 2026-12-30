@@ -1391,7 +1391,7 @@ export default function start({ cfg, E, N, smoke }) {
         return;
       }
       if (t === 'buy' && typeof d === 'string') { const r = match.buy(p, d); if (r && peer === myId) toast(r); else if (r) send('toast', r, peer); return; }
-      if (t === 'nade' && d && typeof d === 'object' && G_BY_ID[d.type]) { const pos = d.pos || {}, vel = d.vel || {}; if ([pos.x, pos.y, pos.z, vel.x, vel.y, vel.z].every((v) => Number.isFinite(+v)) && Math.hypot(+vel.x, +vel.y, +vel.z) < 30) match.throwNade(p, d.type, { x: +pos.x, y: +pos.y, z: +pos.z }, { x: +vel.x, y: +vel.y, z: +vel.z }); return; }
+      if (t === 'nade' && d && typeof d === 'object' && G_BY_ID[d.type]) { const pos = d.pos || {}, vel = d.vel || {}; if ([pos.x, pos.y, pos.z, vel.x, vel.y, vel.z].every((v) => Number.isFinite(+v)) && Math.hypot(+vel.x, +vel.y, +vel.z) < 30 && Math.hypot(+pos.x - p.x, +pos.z - p.z) < 3 && Math.abs(+pos.y - p.y) < 4) match.throwNade(p, d.type, { x: +pos.x, y: +pos.y, z: +pos.z }, { x: +vel.x, y: +vel.y, z: +vel.z }); return; }
       if (t === 'pickup') { pickupFor(p, +d); return; }
       if (t === 'drop' && [1, 2].includes(+d) && p.inv[+d] && p.alive) { const it = p.inv[+d]; delete p.inv[+d]; if (Number.isFinite(+it.ammo)) match.dropItem(p, it, 1.2); match.sendInv(p); return; }
       if (t === 'dropc4' && p.inv[5] && p.alive) { delete p.inv[5]; match.bomb = { state: 'dropped', x: p.x - Math.sin(p.yaw) * 1.2, y: p.y, z: p.z - Math.cos(p.yaw) * 1.2 }; match.bomb.y = W.groundAt(match.bomb.x, match.bomb.z, p.y + 1); send('bomb', match.bomb); onBomb(match.bomb); match.sendInv(p); return; }

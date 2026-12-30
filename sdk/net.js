@@ -25,6 +25,15 @@ export function lobbyBrowser(gameId, onList, strategy = 'nostr') {
   };
 }
 
+// Who the host is after a peer's hello. A peer can only say that IT is the host (never name someone else), and only while
+// the seat is empty: the first host keeps it until it leaves (host migration below). Before, any hello that named a host
+// replaced it, so anyone in the room could take every client over mid-match; a hello without a body also threw.
+export function hostAfterHello(hostId, selfId, peer, claimed) {
+  if (hostId === selfId) return hostId;                       // I am the host: nobody talks me out of it
+  if (claimed && claimed === peer && (!hostId || hostId === peer)) return peer;
+  return hostId;
+}
+
 // one match. host: runs the simulation, receives inputs, broadcasts snapshots. clients: send inputs, apply snapshots.
 export function session(gameId, { code, host = false, name = 'Player', strategy = 'nostr' } = {}) {
   code = (code || code5()).toUpperCase();
@@ -60,7 +69,7 @@ export function session(gameId, { code, host = false, name = 'Player', strategy 
   act.onMessage = (m, meta) => {
     const peer = meta && meta.peerId;
     if (!m || typeof m.t !== 'string') return;
-    if (m.t === '_hello') { if (!hostId || m.d.host) hostId = m.d.host || hostId; names.set(peer, String(m.d.name || 'Player').slice(0, 20)); fire('_roster', null, peer); return; }
+    if (m.t === '_hello') { const d = m.d && typeof m.d === 'object' ? m.d : {}; hostId = hostAfterHello(hostId, selfId, peer, d.host); names.set(peer, String(d.name || 'Player').slice(0, 20)); fire('_roster', null, peer); return; }
     fire(m.t, m.d, peer);
   };
   room.onPeerJoin = (peer) => { send({ t: '_hello', d: { host: s.isHost ? selfId : null, name } }, peer); fire('_join', null, peer); if (s._mic) try { room.addStream(s._mic, peer); } catch (e) { /* no voice */ } };

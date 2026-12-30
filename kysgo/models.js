@@ -417,7 +417,9 @@ function gm(key) {
 }
 const skinTexCache = new Map();
 export function skinTexture(item, info) {
-  const k = item ? item.uid + (item.stk && item.stk.length ? JSON.stringify(item.stk) : '') : 'none';
+  // keyed by what the picture is made from, not just the item's id: preview lists (case contents, the pass, the opening
+  // reel) reuse ids like 'c0', 'p1', so every list after the first one viewed used to show the first list's finishes
+  const k = item ? [item.uid, item.def, item.float, item.seed].join('|') + (item.stk && item.stk.length ? JSON.stringify(item.stk) : '') : 'none';
   if (skinTexCache.has(k)) return skinTexCache.get(k);
   let t = null;
   if (item && info && info.paint) {

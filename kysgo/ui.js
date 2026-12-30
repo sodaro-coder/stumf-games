@@ -20,6 +20,9 @@ import { ATTACH, slotsFor, optionsFor, gunLevel, xpForLevel, GUN_MAX } from './g
 import { topUp as sdkTopUp } from '../sdk/topup.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// a whole number, whatever was sent: scores, money and rounds come from the match host and are written into the page,
+// so anything that is not a number becomes 0 (a host could otherwise send markup in their place)
+export const num = (v) => (Number.isFinite(+v) ? Math.trunc(+v) : 0);
 const $ = (sel, root = document) => root.querySelector(sel);
 const fmtT = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
@@ -1287,7 +1290,22 @@ export class Menu {
 
 const XH_KEYS = ['xSize', 'xGap', 'xThick', 'xOutline', 'xColor', 'xDyn', 'xDot', 'xStyle'];
 export const xhCode = (S) => 'KYSXH-' + btoa(JSON.stringify(XH_KEYS.map((k) => S[k] ?? null))).replace(/=+$/, '');
-const xhParse = (code) => { const a = JSON.parse(atob(String(code).trim().replace(/^KYSXH-/, ''))); const o = {}; XH_KEYS.forEach((k, i) => { if (a[i] != null) o[k] = a[i]; }); return o; };
+// a pasted code is someone else's text: every value is checked to be the kind its setting takes (sizes are numbers in a
+// sane range, the colour a hex colour, the shape one of the shapes) before it reaches the settings or the page
+const XH_STYLES = ['classic', 't', 'circle', 'dot'];
+export const xhParse = (code) => {
+  const a = JSON.parse(atob(String(code).trim().replace(/^KYSXH-/, ''))); const o = {}; if (!Array.isArray(a)) return o;
+  const rng = (v, lo, hi) => (Number.isFinite(+v) ? Math.max(lo, Math.min(hi, +v)) : null);
+  XH_KEYS.forEach((k, i) => {
+    const v = a[i]; if (v == null) return; let x = null;
+    if (k === 'xColor') x = /^#[0-9a-f]{6}$/i.test(String(v)) ? String(v) : null;
+    else if (k === 'xStyle') x = XH_STYLES.includes(v) ? v : null;
+    else if (k === 'xDyn' || k === 'xDot') x = v ? 1 : 0;
+    else x = rng(v, 0, k === 'xOutline' ? 4 : 40);
+    if (x != null) o[k] = x;
+  });
+  return o;
+};
 export function drawXh(box, S, spread) {
   if (!box) return;
   const gap = S.xGap + 4 + (S.xDyn ? spread : 0), len = S.xSize, th = S.xThick, st = S.xStyle || 'classic';
@@ -1421,11 +1439,11 @@ export class Hud {
   scoreboard(show, d) {
     if (!show) { if (this.panel && this.panel.dataset.k === 'sb') { this.panel.remove(); this.panel = null; } return; }
     if (!this.panel || this.panel.dataset.k !== 'sb') { if (this.panel) this.panel.remove(); this.panel = document.createElement('div'); this.panel.className = 'cs cs-panel cs-sb'; this.panel.dataset.k = 'sb'; document.body.appendChild(this.panel); }
-    const rows = (team) => d.players.filter((p) => p.team === team).sort((a, b) => b.score - a.score).map((p) => `<tr class="${team} ${p.alive ? '' : 'dead'} ${p.id === d.me ? 'me' : ''}"><td>${p.bot ? '🤖 ' : ''}${esc(p.name)}</td><td>${d.myTeam === team ? '$' + p.money : ''}</td><td>${p.k}</td><td>${p.a}</td><td>${p.d}</td><td>${p.mvp ? '★' + p.mvp : ''}</td><td>${p.score}</td><td>${p.bot ? 'BOT' : (p.ping | 0)}</td></tr>`).join('');
+    const rows = (team) => d.players.filter((p) => p.team === team).sort((a, b) => num(b.score) - num(a.score)).map((p) => `<tr class="${team} ${p.alive ? '' : 'dead'} ${p.id === d.me ? 'me' : ''}"><td>${p.bot ? '🤖 ' : ''}${esc(p.name)}</td><td>${d.myTeam === team ? '$' + num(p.money) : ''}</td><td>${num(p.k)}</td><td>${num(p.a)}</td><td>${num(p.d)}</td><td>${num(p.mvp) ? '★' + num(p.mvp) : ''}</td><td>${num(p.score)}</td><td>${p.bot ? 'BOT' : (p.ping | 0)}</td></tr>`).join('');
     const hist = (d.history || []).map((h) => `<i style="background:${h.w === 'T' ? 'var(--tt)' : h.w === 'CT' ? 'var(--ct)' : '#555'}" title="${esc(h.r)}">${h.r === 'bomb' ? '💥' : h.r === 'defuse' ? '✂' : h.r === 'time' ? '⏱' : ''}</i>`).join('');
-    this.panel.innerHTML = `<div class="cs-row"><b>${esc(d.title)}</b><span style="flex:1"></span><span>Round ${d.round}</span></div><div class="hist">${hist}</div>
-      <table><tr class="cs-mut"><th>Counter-Terrorists · ${d.score.CT}</th><th>Money</th><th>K</th><th>A</th><th>D</th><th>MVP</th><th>Score</th><th>Ping</th></tr>${rows('CT')}
-      <tr class="cs-mut"><th>Terrorists · ${d.score.T}</th><th></th><th></th><th></th><th></th><th></th><th></th><th></th></tr>${rows('T')}</table>`;
+    this.panel.innerHTML = `<div class="cs-row"><b>${esc(d.title)}</b><span style="flex:1"></span><span>Round ${num(d.round)}</span></div><div class="hist">${hist}</div>
+      <table><tr class="cs-mut"><th>Counter-Terrorists · ${num(d.score && d.score.CT)}</th><th>Money</th><th>K</th><th>A</th><th>D</th><th>MVP</th><th>Score</th><th>Ping</th></tr>${rows('CT')}
+      <tr class="cs-mut"><th>Terrorists · ${num(d.score && d.score.T)}</th><th></th><th></th><th></th><th></th><th></th><th></th><th></th></tr>${rows('T')}</table>`;
   }
   radio(open, team, onPick) {
     if (this.radioEl) { this.radioEl.remove(); this.radioEl = null; }
@@ -1491,8 +1509,8 @@ export class Hud {
   endScreen(d, onDone) {
     if (this.panel) this.panel.remove();
     const p = document.createElement('div'); p.className = 'cs cs-panel'; p.dataset.k = 'end'; this.panel = p;
-    p.innerHTML = `<div style="min-width:min(520px,90vw)"><b style="font-size:24px">${esc(d.title)}</b><div style="font-size:20px;margin:6px 0">T ${d.score.T} : ${d.score.CT} CT</div>
-      <div class="cs-grid" style="margin:10px 0">${[['Kills', d.me.k], ['Deaths', d.me.d], ['Assists', d.me.a], ['MVPs', d.me.mvp], ['HS', d.me.hs]].map(([n, v]) => `<div class="cs-card"><div class="cs-mut cs-small">${n}</div><b style="font-size:20px">${v}</b></div>`).join('')}</div>
+    p.innerHTML = `<div style="min-width:min(520px,90vw)"><b style="font-size:24px">${esc(d.title)}</b><div style="font-size:20px;margin:6px 0">T ${num(d.score && d.score.T)} : ${num(d.score && d.score.CT)} CT</div>
+      <div class="cs-grid" style="margin:10px 0">${[['Kills', d.me.k], ['Deaths', d.me.d], ['Assists', d.me.a], ['MVPs', d.me.mvp], ['HS', d.me.hs]].map(([n, v]) => `<div class="cs-card"><div class="cs-mut cs-small">${n}</div><b style="font-size:20px">${num(v)}</b></div>`).join('')}</div>
       <div id="eRew" class="cs-coin" style="font-size:18px">Adding up your rewards…</div><div class="cs-row" style="margin-top:12px"><button class="cs-btn" data-d>CONTINUE</button>${d.replay ? '<button class="cs-btn alt" data-rp>▶ WATCH REPLAY</button>' : ''}</div></div>`;
     document.body.appendChild(p); $('[data-d]', p).onclick = onDone;
     const rpb = $('[data-rp]', p); if (rpb) rpb.onclick = () => { p.style.display = 'none'; d.replay(() => { p.style.display = ''; }); };

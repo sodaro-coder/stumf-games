@@ -126,7 +126,7 @@ export function skyDome(scene, horizon, zenith, sunDir = [0.6, 0.7, 0.4], sunCol
 
 // ---- joke weapons: what's special about the one you hold / killed with ----
 const KNIFE_STYLE = { dildo: 'stroke', hotdog: 'squeeze', plunger: 'plunge', chicken: 'squeeze', baguette: 'twirl', fish: 'flop', banana: 'twirl' };
-const SKIN_STYLE = { 'Finger Gun': 'spin', 'BRRRT': 'shake', 'Fart Cloud': 'shake', 'Poop Emoji Party': 'shake', 'Thicc Boi': 'jiggle', 'Dong Doppler': 'jiggle', 'Golden Shower': 'spin', 'Hot Dog Water': 'squeeze' };
+const SKIN_STYLE = { 'Finger Gun': 'spin', 'BRRRRT': 'shake', 'Fart Cloud': 'shake', 'Poop Emoji Party': 'shake', 'Thicc Boi': 'jiggle', 'Dong Doppler': 'jiggle', 'Golden Shower': 'spin', 'Hot Dog Water': 'squeeze' };
 export function funnyKey(skin) {
   const d = skin && ITEM_BY_ID[skin.def]; if (!d) return null;
   return d.kind === 'knife' ? ((KNIFE_BY_ID[d.weapon] || {}).joke ? KNIFE_BY_ID[d.weapon].model : null) : (SKIN_STYLE[d.finish] ? d.finish : null);
@@ -159,7 +159,7 @@ export const KILL_FX = {
   plunger: { colors: ['#6b4423', '#4ab0ff'], n: 26, speed: 3, sound: 'fwoop', text: 'FLUSHED' },
   baguette: { colors: ['#d8a050', '#f4e0b0'], n: 26, speed: 2.5, sound: 'crunch', text: 'OUI OUI' },
   'Finger Gun': { colors: ['#ffd23a', '#ffffff'], n: 16, speed: 2, sound: 'pewpew', text: 'BANG!' },
-  'BRRRT': { colors: ['#9ac84a', '#7a9a3a'], n: 24, speed: 1.2, g: -0.05, sound: 'fart', text: 'BRRRT' },
+  'BRRRRT': { colors: ['#9ac84a', '#7a9a3a'], n: 24, speed: 1.2, g: -0.05, sound: 'fart', text: 'BRRRT' },
   'Fart Cloud': { colors: ['#9ac84a', '#b8c870'], n: 24, speed: 1.2, g: -0.05, sound: 'fart', text: 'PFFT' },
   'Poop Emoji Party': { colors: ['#6b4423', '#7ad0ff'], n: 26, speed: 3, sound: 'fart', text: 'OOPS' },
   'Golden Shower': { colors: ['#f2e04a', '#fff3a0'], n: 30, speed: 3, sound: 'squirt', text: 'PSSSH' },

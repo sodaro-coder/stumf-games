@@ -219,7 +219,7 @@ const THEMES = [
 // joke finishes that come with their own sounds (everything else sounds like the base gun)
 const FINGER_GUN = { id: 'toilet:deagle:Finger Gun', kind: 'skin', weapon: 'deagle', finish: 'Finger Gun', paint: { t: 'text', c: ['#f2c8a0', '#c8462e'], s: 'PEW' }, tier: 5 };
 export const SKIN_SOUNDS = {  // by finish name (guns) or knife model: which sound plays on fire / hit / miss
-  'Finger Gun': { fire: 'pewpew' }, 'BRRRT': { fire: 'fart' }, 'Fart Cloud': { fire: 'fart' }, 'Golden Shower': { fire: 'squirt' }, 'Hot Dog Water': { fire: 'squirt' },
+  'Finger Gun': { fire: 'pewpew' }, 'BRRRRT': { fire: 'fart' }, 'Fart Cloud': { fire: 'fart' }, 'Golden Shower': { fire: 'squirt' }, 'Hot Dog Water': { fire: 'squirt' },
   'Thicc Boi': { fire: 'boing' }, 'Poop Emoji Party': { fire: 'fart' }, 'Dong Doppler': { fire: 'boing' },
   dildo: { hit: 'wetslap', miss: 'doing' }, hotdog: { hit: 'squish', miss: 'whoosh' }, plunger: { hit: 'fwoop', miss: 'whoosh' }, chicken: { hit: 'squeak', miss: 'squeak' },
   baguette: { hit: 'crunch', miss: 'whoosh' }, fish: { hit: 'flop', miss: 'whoosh' }, banana: { hit: 'squish', miss: 'boing' },
