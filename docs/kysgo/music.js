@@ -38,6 +38,7 @@ export function makeMusic(audio) {
   function tick() {
     const c = ctx(); if (!c || !cur || !bus) return;
     const M = MOODS[cur], spb = 60 / M.bpm / 4;   // seconds per 16th
+    [next, step] = catchUp(next, step, c.currentTime, spb);
     while (next < c.currentTime + 0.25) {
       const i = step % M.steps, t = next + (M.swing && i % 2 ? spb * M.swing : 0) + (M.drunk ? (Math.random() - 0.5) * M.drunk : 0);
       if (M.kick && M.kick[i]) { const o = voice(c, bus, 'sine', 120, t, 0.32, 0.55 * M.kick[i]); o.frequency.exponentialRampToValueAtTime(cur === 'heartbeat' ? 38 : 44, t + 0.18); }
@@ -58,11 +59,19 @@ export function makeMusic(audio) {
       mood = MOODS[mood] ? mood : '';
       if (mood === cur) return;
       const c = ctx(); stopBus(bus); bus = null; cur = mood;
-      if (!mood || !c) return;
+      if (!mood || !c) { if (timer) { clearInterval(timer); timer = 0; } return; }   // silence: no timer left ticking
       bus = c.createGain(); bus.gain.value = 0.0001; bus.connect(audio.bus()); bus.gain.setTargetAtTime(0.55, c.currentTime, 0.8);
       next = c.currentTime + 0.05; step = 0; chord = 0;
       if (!timer) timer = setInterval(tick, 90);
     },
     stop() { stopBus(bus); bus = null; cur = ''; if (timer) { clearInterval(timer); timer = 0; } },
   };
+}
+
+// After the tab was in the background the browser slows timers to once a second or less, and the schedule falls behind
+// the audio clock. The missed steps are skipped (the beat keeps its place) instead of all sounding at once.
+export function catchUp(next, step, now, spb) {
+  if (next >= now - 0.1) return [next, step];
+  const missed = Math.ceil((now - next) / spb);
+  return [next + missed * spb, step + missed];
 }

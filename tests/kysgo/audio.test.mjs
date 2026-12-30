@@ -37,3 +37,20 @@ export default async function () {
   check('a scene downloads its voices as it starts', /warm\(cutAll\)/.test(cl) && /warm\(data\.lines\)/.test(cl) && /warm\(text, who\)/.test(g));
   check('recorded sounds are capped when very many play at once', /if \(live >= MAX_LIVE && v < 0\.3\) return true;/.test(g) && /s0\.onended = \(\) => \{ live--; \};/.test(g));
 }
+
+export async function music() {
+  console.log('music and grenades: no burst of notes after a background tab; the decoy and the bomb blast do something');
+  const { catchUp } = await import(new URL('music.js', K));
+  const spb = 0.125;
+  check('on time: nothing is skipped', JSON.stringify(catchUp(10.2, 40, 10.0, spb)) === '[10.2,40]' && JSON.stringify(catchUp(9.95, 40, 10.0, spb)) === '[9.95,40]');
+  const [n, s] = catchUp(10, 40, 13.3, spb);
+  check('3.3 s behind: 27 steps are skipped, not played at once, and the beat keeps its place', s === 67 && n >= 13.3 && n < 13.3 + spb && Math.abs((n - 10) / spb - Math.round((n - 10) / spb)) < 1e-9, `${n} ${s}`);
+  const g = readFileSync(new URL('game.js', K), 'utf8'), m = readFileSync(new URL('music.js', K), 'utf8');
+  check('the scheduler uses it, and silence stops the timer', /\[next, step\] = catchUp\(next, step, c\.currentTime, spb\)/.test(m) && /if \(!mood \|\| !c\) \{ if \(timer\) \{ clearInterval\(timer\)/.test(m));
+  check('sound unlocks on touch release and comes back after an interruption', /'pointerup', 'touchend', 'click'/.test(g) && /ctx\.state !== 'running' && ctx\.state !== 'closed'/.test(g));
+  check('a decoy grenade fires fake shots of its thrower\'s gun', /function tickDecoys\(dt\)/.test(g) && /audio\.at\(w\.id, e\.x, e\.y \+ 0\.2, e\.z, cam, 90\)/.test(g) && /tickDecoys\(dt\);/.test(g));
+  check('the bomb blast is drawn, and its flash and shake fall off with distance', /camShake = Math\.max\(camShake, 1\.2 \* Math\.max\(0\.12, 1 - d \/ \(R \* 5\)\)\)/.test(g) && /cfx\.he\(data\.x, data\.y, data\.z\)/.test(g));
+  // the fall-off itself, with the game's numbers: full at the bomb, 0 flash past four radii
+  const R = 12.7, flash = (d) => (d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0), shake = (d) => 1.2 * Math.max(0.12, 1 - d / (R * 5));
+  check('numbers: next to the bomb 1.2 / 1.2, at 40 m a faint flash, at 80 m none and a light rumble', flash(5) === 1.2 && shake(0) === 1.2 && flash(40) > 0 && flash(40) < 0.2 && flash(80) === 0 && shake(80) < 0.2, `${flash(40).toFixed(2)} ${shake(40).toFixed(2)} ${shake(80).toFixed(2)}`);
+}

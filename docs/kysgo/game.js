@@ -113,8 +113,10 @@ function makeAudio(getVol) {
       // a cheap echo for far shots: a feedback delay through a lowpass
       verb = ctx.createDelay(1); verb.delayTime.value = 0.13; const fb = ctx.createGain(); fb.gain.value = 0.35; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
       verb.connect(lp); lp.connect(fb); fb.connect(verb); lp.connect(master); }
-    if (ctx.state === 'suspended') ctx.resume(); master.gain.value = getVol(); voOut.gain.value = getVol(); loadSamples(); return ctx; };
-  addEventListener('pointerdown', ensure); addEventListener('keydown', ensure);
+    if (ctx.state !== 'running' && ctx.state !== 'closed') { try { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed yet */ } }   // 'suspended', and iOS's 'interrupted' after a call or an app switch
+    master.gain.value = getVol(); voOut.gain.value = getVol(); loadSamples(); return ctx; };
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, ensure, { passive: true });   // a touch only counts as 'the player allowed sound' on release, so those events unlock too
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ensure(); });   // back from another app
   let noiseBuf = null;
   const noise = () => { if (!noiseBuf) { noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = ctx.createBufferSource(); s.buffer = noiseBuf; return s; };
   let far = 0;  // 0 near .. 1 far (set by at())
@@ -1219,11 +1221,26 @@ export default function start({ cfg, E, N, smoke }) {
     const puff = (x, y, z, col) => { if (parts) parts.smoke(x, y, z, { color: col || (noBlood() ? '#bdb7ab' : '#6a0606'), size: col ? 0.3 : 0.18, grow: 2.2, life: col ? 0.9 : 0.5, rise: col ? 0.4 : 0.05, drift: 0.1, alpha: col ? 0.7 : 0.55 }); };
     const smokeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 4, 32, 32, 32); gr.addColorStop(0, 'rgba(210,210,210,1)'); gr.addColorStop(0.6, 'rgba(190,190,190,.85)'); gr.addColorStop(1, 'rgba(180,180,180,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
     const fireTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 40, 2, 32, 40, 30); gr.addColorStop(0, 'rgba(255,240,140,1)'); gr.addColorStop(0.5, 'rgba(255,120,20,.8)'); gr.addColorStop(1, 'rgba(200,40,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+    // a decoy grenade: fake gunfire from where it lies, in bursts of its thrower's gun (it used to do nothing at all)
+    const decoys = new Map();
+    function tickDecoys(dt) {
+      if (!decoys.size && !st.effects.some((e) => e.type === 'decoy')) return;
+      const seen = new Set();
+      for (const e of st.effects) { if (e.type !== 'decoy') continue; const k = e.x.toFixed(2) + ':' + e.z.toFixed(2); seen.add(k);
+        let d = decoys.get(k); if (!d) decoys.set(k, d = { wait: 0.4 + Math.random() * 0.6, left: 0 });
+        d.wait -= dt; if (d.wait > 0) continue;
+        const w = W_BY_ID[e.wid] && GUN_SND[e.wid] ? W_BY_ID[e.wid] : W_BY_ID.ak47;
+        if (d.left <= 0) d.left = w.auto ? 3 + Math.floor(Math.random() * 5) : 1 + Math.floor(Math.random() * 2);
+        audio.at(w.id, e.x, e.y + 0.2, e.z, cam, 90); if (cfx) cfx.muzzle(e.x, e.y + 0.15, e.z, 0.6);
+        d.left--; d.wait = d.left > 0 ? Math.max(0.07, 60 / Math.max(60, w.rpm || 600)) : 1.1 + Math.random() * 1.9;
+      }
+      for (const k of [...decoys.keys()]) if (!seen.has(k)) decoys.delete(k);
+    }
     const effectObjs = new Map();
     function syncEffects() {
       const keep = new Set();
       for (const e of st.effects) {
-        const k = `${e.type}:${e.x.toFixed(1)}:${e.z.toFixed(1)}`; keep.add(k);
+        const k = `${e.type}:${e.x.toFixed(2)}:${e.z.toFixed(2)}`; keep.add(k);   // to the centimetre: two smokes 10 cm apart used to share a key and one was never drawn
         if (effectObjs.has(k)) continue;
         if (cfx && (e.type === 'smoke' || e.type === 'fire')) { cfx[e.type].add(k, e.x, e.y, e.z, e.r); effectObjs.set(k, { cfx: e.type }); continue; }   // smoke fills the room, fire runs over the ground
         const g = new THREE.Group();
@@ -1726,7 +1743,12 @@ export default function start({ cfg, E, N, smoke }) {
       if (type === 'glitter' && parts) { for (let k = 0; k < 3; k++) parts.emit(data.x, data.y, data.z, { n: 40, colors: ['#ff4ad2', '#ffd23a', '#5af0ff', '#ffffff', '#b040ff'], speed: 4.5, up: 2.5, size: 0.05, life: 1.6 }); audio.at('doing', data.x, data.y, data.z, cam, 30); }   // a vest goes off: confetti
       if (type === 'sound' && data.s !== 'defused' && data.s) audio.at(data.s, data.x || me.x, me.y + 1, data.z || me.z, cam, 45);
       if (type === 'sound' && data.s === 'defused') { audio.play('defused'); announce('defused'); hud.banner('The bomb has been defused', '', 3000); const b = match ? match.bomb : null; if (b && b.defuser === myId) stats.defuse++; if (!match && st.bomb && Math.hypot(st.bomb.x - me.x, st.bomb.z - me.z) < 2) stats.defuse++; }
-      if (type === 'explode') { audio.at('explode', data.x, data.y, data.z, cam, 200); me.flash = Math.max(me.flash, Math.hypot(data.x - me.x, data.z - me.z) < data.r * 1.5 ? 1.2 : 0.4); camShake = 1.2; }
+      if (type === 'explode') {   // the bomb: a fireball you can see, and flash and shake that fall off with distance (everyone on the map used to get both)
+        audio.at('explode', data.x, data.y, data.z, cam, 200);
+        const d = Math.hypot(data.x - me.x, data.z - me.z), R = data.r || 12;
+        me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5)));
+        if (cfx) { cfx.he(data.x, data.y, data.z); for (let k = 0; k < 5; k++) setTimeout(() => { if (!ended && cfx) cfx.he(data.x + Math.cos(k * 1.26) * R * 0.3, data.y, data.z + Math.sin(k * 1.26) * R * 0.3); }, 70 + k * 60); }
+      }
       if (type === 'nadefx') {
         const f = flying.get([...flying.keys()].find((k) => flying.get(k).n.owner === data.owner && flying.get(k).n.type === data.type)); if (f) { fx.remove(f.m); flying.delete(f.n.id); }
         audio.at(data.type === 'he' ? 'he' : data.type === 'flash' ? 'flash' : data.type === 'smoke' ? 'smoke' : data.type === 'decoy' ? 'bounce' : 'fire', data.x, data.y, data.z, cam, 120);
@@ -2473,6 +2495,7 @@ export default function start({ cfg, E, N, smoke }) {
       for (const sp of W.spinners || []) sp.rotation.y += dt * 0.5;   // mirror balls
       animateGlow(now, dt);   // Mythic finishes and outfits: pulsing, crawling veins
       if (precip) precip.update(cam, dt);   // rain / snow around the camera
+      tickDecoys(dt);
       if (postOn()) {
         const rt = postTarget(); renderer.setRenderTarget(rt);
         renderer.clear(); renderer.render(scene, cam);
