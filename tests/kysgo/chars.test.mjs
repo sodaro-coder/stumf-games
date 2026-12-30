@@ -96,3 +96,37 @@ export default async function () {
   check('the fat zombie has its belly', partBox(body(zom), SHIRT, 105, 130).y > partBox(body(doc), SHIRT, 105, 130).y + 5);
   check('the winter soldiers stay soldiers', !C.civLook(ST.STORY_LOOKS.winter_a) && C.isHuman(ST.STORY_LOOKS.winter_a));
 }
+
+// Hit reactions: a hit shoves the body, the legs step to catch it, and it ends standing where the game has the player.
+export async function stagger() {
+  console.log('hit reactions: a shove rocks the body and the legs step to catch it');
+  const C = await import(new URL('chars.js', K));
+  const run = (power, zone, planted = true, dir = [1, 0]) => { const r = { soldier: true }; C.soldierShove(r, dir[0], dir[1], power, zone); const s = r.stag; let peak = 0, lag = 0, lift = 0, t = 0, calm = 0, twoUp = false;
+    for (let k = 0; k < 300 && C.staggerTick(s, 1 / 60, planted); k++) { t += 1 / 60; const o = Math.hypot(s.ox, s.oz); peak = Math.max(peak, o); const F = [s.feet.Left, s.feet.Right];
+      for (const f of F) { lag = Math.max(lag, Math.hypot(s.ox - f.x, s.oz - f.z)); lift = Math.max(lift, f.lift); } if (F[0].t > 0 && F[1].t > 0) twoUp = true;
+      if (o > 0.01 || F.some((f) => Math.hypot(f.x, f.z) > 0.01 || f.t > 0)) calm = t; }
+    return { s, peak, lag, lift, calm, twoUp, steps: s.feet.Left.steps + s.feet.Right.steps }; };
+  const rifle = run(1, 'chest'), pistol = run(0.55, 'chest'), sniper = run(1.6, 'chest'), legs = run(1, 'legs'), walk = run(1, 'chest', false);
+  check('a rifle round moves the hips about 10 cm and both legs step', rifle.peak > 0.08 && rifle.peak < 0.13 && rifle.s.feet.Left.steps > 0 && rifle.s.feet.Right.steps > 0, `${(rifle.peak * 100).toFixed(1)} cm, ${rifle.steps} steps`);
+  check('a pistol round only rocks him (no step)', pistol.peak > 0.03 && pistol.peak < 0.065 && pistol.steps === 0, `${(pistol.peak * 100).toFixed(1)} cm`);
+  check('the heaviest hit still keeps the body within 18 cm of its hit boxes', sniper.peak <= C.STAG.MAX + 1e-9 && run(5, 'chest').peak <= C.STAG.MAX + 1e-9, (sniper.peak * 100).toFixed(1) + ' cm');
+  check('one foot is always on the ground, and a step lifts it 7.5 cm at most', !rifle.twoUp && !sniper.twoUp && sniper.lift <= C.STAG.LIFT + 1e-9 && rifle.lift > 0.05);
+  check('he is back over his feet within a second and ends exactly where he stood', rifle.calm < 1.0 && sniper.calm < 1.0 && [rifle, sniper, pistol].every((q) => q.s.ox === 0 && q.s.oz === 0 && q.s.feet.Left.x === 0 && q.s.feet.Right.x === 0), `${rifle.calm.toFixed(2)} s, ${sniper.calm.toFixed(2)} s`);
+  check('a leg hit buckles the knee and pushes less', legs.peak < rifle.peak * 0.7 && (() => { const r = { soldier: true }; C.soldierShove(r, 1, 0, 1, 'legs'); return r.stag.buckle > 0.5; })());
+  check('on the move the feet go with the body (the walk carries them)', walk.steps === 0 && walk.lag < 1e-9);
+  check('the push follows the bullet, whichever way it came', (() => { const q = run(1, 'chest', true, [0, -2]); let ok = true; const r = { soldier: true }; C.soldierShove(r, 0, -2, 1, 'chest'); C.staggerTick(r.stag, 0.1, true); return r.stag.oz < -0.02 && Math.abs(r.stag.ox) < 1e-9 && q.peak > 0.08 && ok; })());
+  check('the dead and the unhit are left alone', (() => { const d = { soldier: true, dead: true }; C.soldierShove(d, 1, 0, 1); const z = { soldier: true }; C.soldierShove(z, 0, 0, 1); return !d.stag && !z.stag && C.staggerTick(undefined, 0.016) === false; })());
+  const src = readFileSync(new URL('game.js', K), 'utf8');
+  check('bullet hits and grenade blasts both shove the bodies they reach', /soldierShove\(rg, D\.x, D\.z/.test(src) && /bd < 8 && Math\.abs\(q\.y - data\.y\) < 4\) soldierShove\(rg2/.test(src));
+  // on a real body: the feet stay planted while the hips go
+  const real = globalThis.fetch; globalThis.fetch = async (u) => { try { if (!/^chars\.(json|bin)$/.test(String(u))) return { ok: false }; const b = readFileSync(new URL(String(u), K)); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
+  C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); globalThis.fetch = real;
+  if (C.charsReady()) { const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url)), S = await import(new URL('skins.js', K));
+    const sc = new THREE.Scene(), p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); const v = new THREE.Vector3(), at = (b) => p.bones[b].getWorldPosition(v).clone();
+    const pose = () => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt: 1 / 60, yaw: 0, rest: 1 }); sc.updateMatrixWorld(true); };
+    for (let k = 0; k < 40; k++) pose(); const h0 = at('Hips'), f0 = at('RightFoot'), l0 = at('LeftFoot');
+    C.soldierShove(p, 1, 0, 0.55, 'chest'); for (let k = 0; k < 10; k++) pose(); const h1 = at('Hips'), f1 = at('RightFoot'), l1 = at('LeftFoot');
+    check('on the real body a light hit moves the hips and leaves both feet where they stood', h1.x - h0.x > 0.03 && Math.abs(f1.x - f0.x) < 0.012 && Math.abs(l1.x - l0.x) < 0.012, `hips ${((h1.x - h0.x) * 100).toFixed(1)} cm, feet ${((f1.x - f0.x) * 100).toFixed(1)} / ${((l1.x - l0.x) * 100).toFixed(1)} cm`);
+    for (let k = 0; k < 120; k++) pose(); const h2 = at('Hips');
+    check('and two seconds later he stands where he stood', Math.abs(h2.x - h0.x) < 0.005 && Math.abs(h2.z - h0.z) < 0.005, ((h2.x - h0.x) * 100).toFixed(2) + ' cm'); }
+}

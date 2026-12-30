@@ -32,7 +32,7 @@ import { createCombatFx } from './fx2.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
-import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours } from './chars.js';
+import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
@@ -1762,6 +1762,7 @@ export default function start({ cfg, E, N, smoke }) {
         const f = flying.get([...flying.keys()].find((k) => flying.get(k).n.owner === data.owner && flying.get(k).n.type === data.type)); if (f) { fx.remove(f.m); flying.delete(f.n.id); }
         audio.at(data.type === 'he' ? 'he' : data.type === 'flash' ? 'flash' : data.type === 'smoke' ? 'smoke' : data.type === 'decoy' ? 'bounce' : 'fire', data.x, data.y, data.z, cam, 120);
         if (data.type === 'he') { puff(data.x, data.y + 0.3, data.z, '#ffaa33'); if (cfx) cfx.he(data.x, data.y, data.z); camShake = Math.max(camShake, 0.5);
+          for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < 8 && Math.abs(q.y - data.y) < 4) soldierShove(rg2, bx || 0.01, bz, 1.9 * (1 - bd / 8)); }   // the blast wave: everyone standing within 8 m is rocked away from it
           // the blast moves what lies loose: bodies already down (their ragdoll wakes) and spent cases on the floor
           for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, 5, 6);
           for (const c of casings) { const dx = c.m.position.x - data.x, dz = c.m.position.z - data.z, d = Math.hypot(dx, dz); if (d < 4) { const k = 7 * (1 - d / 4) / Math.max(0.3, d); c.v.set(dx * k, 2.5 + 3 * (1 - d / 4), dz * k); c.bounced = 0; c.spin = 20; } } }
@@ -1936,7 +1937,8 @@ export default function start({ cfg, E, N, smoke }) {
         const TH = tr.hits.map((h) => ({ ...h })), TW = tr.wallHits.map((h) => ({ ...h })), D = { x: d.x, y: d.y, z: d.z }, calF = calOf(w.id);
         const flyT = calF && w.cat !== 'zeus' ? ((TH[0] ? TH[0].dist : TW[0] ? Math.hypot(TW[0].x - eye.x, TW[0].y - eye.y, TW[0].z - eye.z) : 0) / calF.v) : 0;
         const landFx = () => { if (!W) return;
-          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, D, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { rg.flinch = { x: D.x, z: D.z, t: h.group === 'legs' ? 0.3 : 0.22, d: h.group === 'legs' ? 0.3 : 0.22, k: (h.group === 'head' ? 1.3 : 1) * (calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1), zone: h.group }; if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
+          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z, D, h.group === 'head'); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { rg.flinch = { x: D.x, z: D.z, t: h.group === 'legs' ? 0.3 : 0.22, d: h.group === 'legs' ? 0.3 : 0.22, k: (h.group === 'head' ? 1.3 : 1) * (calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1), zone: h.group }; soldierShove(rg, D.x, D.z, rg.flinch.k / (h.group === 'head' ? 1.3 : 1) * (w.pellets > 1 ? 0.45 : 1), h.group);   // the round's push: he rocks, and his legs step to catch him
+            if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
           if (cfx && TW.length > 1) for (let wi = 0; wi < TW.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
             const wh = TW[wi], o2 = { x: wh.x - D.x * 0.02, y: wh.y - D.y * 0.02, z: wh.z - D.z * 0.02 }, th = W.thickness(o2, D, 0, 1.2);
             if (th < 1.2) { const ex = { x: wh.x + D.x * th, y: wh.y + D.y * th, z: wh.z + D.z * th, side: true }; cfx.impact(ex, { x: -D.x, y: -D.y, z: -D.z }, W.matName(wh.m)); if (parts) parts.emit(ex.x + D.x * 0.05, ex.y, ex.z + D.z * 0.05, { ...impactFx(W.matName(wh.m)), n: 7, dir: D, spread: 0.4 }); }

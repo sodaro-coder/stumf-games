@@ -669,6 +669,47 @@ function base(r, name, scale = 1) {
   if (prev) prev.crossFadeTo(a, LOCO.has(r.base) && LOCO.has(name) ? 0.25 : 0.2, false);   // 0.2-0.25 s blends: no pops between states
   r.base = name;
 }
+// ---- stagger: a hit shoves the body and the legs step to catch it -----------------------------------------------------
+// A bullet or a blast gives the hips a push (m/s, world x/z). A damped spring brings them back over the feet; while the
+// body is pushed the feet stay planted where they were, and once the hips have gone further than a foot can cover
+// (6.5 cm past it) that leg picks up and steps under the body, then the other; as the body comes back they step home.
+// A leg hit buckles the knee as well. Looks only: the hips move 18 cm at most, the hit boxes stay where the game has them.
+export const STAG = { K: 46, C: 8.5, MAX: 0.18, STEP: 0.065, HOME: 0.03, LIFT: 0.075, VMAX: 2.6, PUSH: 1.6 };
+const newFoot = () => ({ x: 0, z: 0, fx: 0, fz: 0, tx: 0, tz: 0, t: 0, d: 0.18, lift: 0, steps: 0 });
+export function soldierShove(r, dx, dz, power = 1, zone = 'chest') {
+  if (!r || !r.soldier || r.dead) return;
+  const l = Math.hypot(dx, dz); if (!(l > 1e-6) || !(power > 0)) return;
+  const s = r.stag || (r.stag = { ox: 0, oz: 0, vx: 0, vz: 0, buckle: 0, live: 0, next: 'Left', feet: { Left: newFoot(), Right: newFoot() } });
+  const imp = Math.min(2.4, STAG.PUSH * power) * (zone === 'head' ? 0.75 : zone === 'legs' ? 0.6 : 1);
+  s.vx += dx / l * imp; s.vz += dz / l * imp; const sp = Math.hypot(s.vx, s.vz); if (sp > STAG.VMAX) { s.vx *= STAG.VMAX / sp; s.vz *= STAG.VMAX / sp; }
+  if (zone === 'legs') s.buckle = Math.min(1, s.buckle + 0.8 * power);
+  s.live = 1.8;
+}
+// one frame of it. planted: the feet are placed from the hips (standing or crouched still), so they can be left behind and stepped
+export function staggerTick(s, dt, planted = true) {
+  if (!s || s.live <= 0) return false;
+  s.live -= dt; const h = Math.min(dt, 1 / 30);
+  for (let n = Math.max(1, Math.ceil(dt / h)); n > 0; n--) { s.vx += (-STAG.K * s.ox - STAG.C * s.vx) * h; s.vz += (-STAG.K * s.oz - STAG.C * s.vz) * h; s.ox += s.vx * h; s.oz += s.vz * h; }
+  const o = Math.hypot(s.ox, s.oz); if (o > STAG.MAX) { s.ox *= STAG.MAX / o; s.oz *= STAG.MAX / o; }
+  s.buckle = Math.max(0, s.buckle - dt * 2.2);
+  const F = s.feet, sp = Math.hypot(s.vx, s.vz);
+  for (const k of ['Left', 'Right']) { const f = F[k];
+    if (!planted) { f.x = s.ox; f.z = s.oz; f.t = 0; f.lift = 0; continue; }   // on the move the clip carries the feet: they simply go with the body
+    if (f.t > 0) { f.t -= dt; const u = 1 - Math.max(0, f.t) / f.d, e = u * u * (3 - 2 * u); f.x = f.fx + (f.tx - f.fx) * e; f.z = f.fz + (f.tz - f.fz) * e; f.lift = Math.sin(u * Math.PI) * STAG.LIFT; if (f.t <= 0) { f.x = f.tx; f.z = f.tz; f.lift = 0; } } }
+  if (planted && !(F.Left.t > 0) && !(F.Right.t > 0)) {   // one foot at a time: the one the body has left furthest behind (the other next, when they tie)
+    const lag = (f) => Math.hypot(s.ox - f.x, s.oz - f.z), lL = lag(F.Left), lR = lag(F.Right), calm = Math.hypot(s.ox, s.oz) < 0.04 && sp < 0.3;
+    const away = (f) => Math.hypot(f.x, f.z), mL = calm ? away(F.Left) : lL, mR = calm ? away(F.Right) : lR;   // calm again: what counts is how far a foot still stands from home
+    const k = Math.abs(mL - mR) < 0.015 ? s.next : mL > mR ? 'Left' : 'Right', f = F[k], d = calm ? away(f) : lag(f);
+    if (calm) for (const g of [F.Left, F.Right]) if (away(g) <= STAG.HOME) { g.x *= Math.max(0, 1 - dt * 8); g.z *= Math.max(0, 1 - dt * 8); }   // the last couple of centimetres ease out
+    if (d > (calm ? STAG.HOME : STAG.STEP)) {
+      const lead = calm ? 0 : 0.1; let tx = s.ox + s.vx * lead, tz = s.oz + s.vz * lead; const tl = Math.hypot(tx, tz); if (tl > 0.24) { tx *= 0.24 / tl; tz *= 0.24 / tl; }
+      if (calm) { tx = 0; tz = 0; }
+      f.fx = f.x; f.fz = f.z; f.tx = tx; f.tz = tz; f.d = 0.15 + Math.min(0.1, d * 0.4); f.t = f.d; f.steps++; s.next = k === 'Left' ? 'Right' : 'Left';
+    }
+  }
+  if (s.live <= 0) { s.ox = s.oz = s.vx = s.vz = 0; for (const k of ['Left', 'Right']) Object.assign(F[k], { x: 0, z: 0, t: 0, lift: 0 }); }
+  return true;
+}
 export function soldierEvent(r, kind) {   // one-shot upper-body moves: 'fire' | 'reload' | 'throw' | 'hit'
   if (kind === 'reload') r.reloadT = 1.6;   // the left hand leaves the gun to swap the mag
   if (kind === 'throw' && r.human !== undefined) { r.throwT = THROW_T; return; }   // the real soldiers throw by IK (heldPose); the clip is for the simple rigs
@@ -838,6 +879,8 @@ function legs(r, rt, rest, crouched, moving) {
     if (Math.abs(roll) > 0.005) { turnWorld(B.Hips, fw, roll); if (B.Spine) turnWorld(B.Spine, fw, -roll); }
   }
   const hips = B.Hips.getWorldPosition(new THREE.Vector3());
+  const SG = r.stag && r.stag.live > 0 && !r.dead ? r.stag : null, sgK = still ? 1 : 0.6;
+  if (SG) { staggerTick(SG, r._dt || 1 / 60, still); hips.x += SG.ox * sgK; hips.z += SG.oz * sgK; const p = hips.clone(); B.Hips.parent.worldToLocal(p); B.Hips.position.copy(p); B.Hips.updateMatrixWorld(true); }   // shoved: the hips go, the feet stay (below)
   const gy0 = r.g.getWorldPosition(_pa).y;   // the floor the body stands on (the rig's origin)
   const L = {};
   for (const [side, sx] of [['Left', -1], ['Right', 1]]) {
@@ -848,6 +891,7 @@ function legs(r, rt, rest, crouched, moving) {
       const kn2 = r.kneel > 0.5, ahead = kn2 ? (sx < 0 ? 0.3 : -0.32) : crouched ? (sx < 0 ? 0.24 : 0.02) : (sx < 0 ? 0.06 : -0.05), wide = crouched ? 0.15 : 0.12;   // kneeling: the left foot flat ahead, the right knee down behind it
       tgt = hips.clone().addScaledVector(rt, sx * wide).addScaledVector(fw, ahead); tgt.y = crouched ? foot.y : Math.min(B.LeftFoot.getWorldPosition(_pa).y, B.RightFoot.getWorldPosition(_pb).y);   // both heels down
       if (kn2) tgt.y = gy0 + (sx > 0 ? 0.1 : 0.08);   // kneeling: the front foot flat, the back one on its toes behind
+      if (SG) { const f = SG.feet[side]; tgt.x += f.x - SG.ox; tgt.z += f.z - SG.oz; tgt.y += f.lift; }   // planted where it was until it steps under the body
     }
     // the ground under each foot (steps, stairs, ramps): the foot goes where the floor really is, not where the clip
     // put it on flat ground. Two height-grid reads a soldier, only near the camera (r.feetIK)
@@ -905,7 +949,8 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   const air = Math.abs(vy) > 2.2; if (r.wasAir && !air && (r.fallV || 0) < -2.5) r.landT = 0.32; r.wasAir = air; r.fallV = air ? vy : 0;
   r.landT = Math.max(0, (r.landT || 0) - dt);
   const lk = r.landT > 0 ? Math.sin((1 - r.landT / 0.32) * Math.PI) : 0, legHit = r.flinch && r.flinch.t > 0 && r.flinch.zone === 'legs' ? Math.sin(Math.min(1, ((r.flinch.d || 0.22) - r.flinch.t) / (r.flinch.d || 0.22)) * Math.PI) : 0;
-  r.dipY = lk * 0.09 + legHit * 0.07;   // scratch vectors from the pool below: no allocations per soldier per frame
+  r._dt = dt; const sg = r.stag && r.stag.live > 0 ? r.stag : null;
+  r.dipY = lk * 0.09 + legHit * 0.07 + (sg ? Math.hypot(sg.ox, sg.oz) * 0.3 + sg.buckle * 0.1 : 0);   // scratch vectors from the pool below: no allocations per soldier per frame
   if (dead) {
     if (!r.dead) { r.dead = true; r.rag = r.rag || { t: 0, force: 1, head: false };
       // the body goes limp (ragdoll.js) from the pose it was in, pushed by the round's real momentum; past the tier's
@@ -993,6 +1038,10 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
       _fw.set(0, 0, -1).applyQuaternion(r.g.getWorldQuaternion(_q2.identity()));
       for (const n of ['Spine', 'Spine1', 'Spine2']) if (B[n]) turnWorld(B[n], _fw, lean * 0.2);
       if (B.Head) turnWorld(B.Head, _fw, -lean * 0.12);
+    }
+    if (r.stag && r.stag.live > 0 && !emote) {   // shoved: the trunk tips the way the hips went, the head held level over it
+      const sg2 = r.stag, o = Math.hypot(sg2.ox, sg2.oz);
+      if (o > 0.004) { const ax = _t4.set(sg2.oz, 0, -sg2.ox).normalize(), a = Math.min(0.26, o * 1.3); if (B.Spine) turnWorld(B.Spine, ax, a * 0.6); if (B.Spine1) turnWorld(B.Spine1, ax, a * 0.4); if (B.Head) turnWorld(B.Head, ax, -a * 0.6); }
     }
     if (r.flinch && r.flinch.t > 0 && !emote) {   // shot: the body jerks away from the hit where it landed, then recovers
       // head: the head snaps back on the neck; chest: the shoulders driven back; stomach: he folds forward over it;
