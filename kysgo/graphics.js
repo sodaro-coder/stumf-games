@@ -52,6 +52,7 @@ const XBOX_LADDER = ['potato', 'low', 'medium', 'xbox'];   // what Auto walks on
 //  fpsCap       frames drawn per second at most (0 = every frame the screen shows)
 //  budget       megabytes of textures / geometry this profile is meant to stay under (estimated from sizes, see memEstimate)
 const BASE = {
+  fx: 1, decalLife: 30,   // (the player's effects density and decal time: GFX_RANGES)
   texSize: 512, mipBias: 0, nearestMip: false, normalMaps: false, detail: false, macro: true, aniso: 1, bakeK: 4, probes: true,
   shadows: null, post: false, bloom: 0, grade: false, ssao: false, ssr: 0, msaa: 0, fxaa: false,
   hqModels: false, nmSize: 512, props: { hq: false, near: 0, max: 40 }, charLod: 6, shadowLo: true, ragdolls: 2, dress: true, clouds: true, env: false, chars: true, lite: false, precip: 2600, casings: 10, drops: 3, fpsCap: 0, budget: null, pixel: { start: 1, max: 1, min: 0.4 }, targetMs: 25,   // frame-time targets: Performance 30-60 fps (25 ms keeps 40 with room), Medium/High a steady 60, Ultra 60-120
@@ -94,6 +95,57 @@ export const PROFILES = {
 // what Auto may add to Xbox Optimized, one step at a time, while measured frames hold (see autoTick): first more pixels
 // (up to 1440p worth), then ambient occlusion. Each is dropped the moment frames are missed.
 export const XBOX_BOOSTS = [{ maxPx: 2560 * 1440 }, { ssao: true }];
+// ---- single settings a player can change on top of whichever profile is in use (Settings > Graphics details) ---------
+// Each is saved with the game's other settings under its key. The first value of a list means "as the profile says".
+// What comes out of storage is someone's text: every value is put back on its list or inside its range before use.
+//  gShadows  player shadow map: off, or its size         gTex    world texture size
+//  gPost     the composite pass (bloom, colour grade)    gAO     ambient occlusion        gRefl  reflection ray steps
+//  gAA       0 off, 1 FXAA, 2 / 4 MSAA samples           gScale  render scale as a share of the screen's own pixels (0 = adaptive)
+//  gDraw     metres placed props are drawn to            gCap    frames drawn a second at most (0 = no cap)
+//  fxDensity how much of the particles, cases and debris is made (0.25-1.5)     decalLife  seconds holes and stains stay
+export const GFX_LISTS = { gShadows: [-1, 0, 1024, 2048, 4096], gTex: [-1, 512, 1024], gPost: [-1, 0, 1], gAO: [-1, 0, 1], gRefl: [-1, 0, 16, 32], gAA: [-1, 0, 1, 2, 4], gScale: [0, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.25, 1.5], gDraw: [-1, 25, 40, 60, 90, 150], gCap: [-1, 0, 30, 60, 120] };
+export const GFX_RANGES = { fxDensity: [0.25, 1.5, 1], decalLife: [5, 120, 30] };
+export const GFX_DEFAULTS = Object.fromEntries([...Object.entries(GFX_LISTS).map(([k, l]) => [k, l[0]]), ...Object.entries(GFX_RANGES).map(([k, r]) => [k, r[2]])]);
+// the rows Settings shows for them: [key, label, [[value, name], ...]] for a list, [key, label, step] for a range
+const AS = 'As the profile';
+export const GFX_UI = [
+  ['gShadows', 'Player shadows', [[-1, AS], [0, 'Off'], [1024, '1024 (hard edge)'], [2048, '2048 (soft)'], [4096, '4096 (softest, heavy)']]],
+  ['gTex', 'Texture size', [[-1, AS], [512, '512 (less memory)'], [1024, '1024']]],
+  ['gPost', 'Post effects (bloom, colour grade)', [[-1, AS], [0, 'Off (also ambient occlusion, reflections and FXAA)'], [1, 'On']]],
+  ['gAO', 'Ambient occlusion', [[-1, AS], [0, 'Off'], [1, 'On']]],
+  ['gRefl', 'Reflections (wet and polished floors)', [[-1, AS], [0, 'Off'], [16, 'On'], [32, 'On, finer']]],
+  ['gAA', 'Anti-aliasing', [[-1, AS], [0, 'Off'], [1, 'FXAA'], [2, 'MSAA 2x'], [4, 'MSAA 4x']]],
+  ['gScale', 'Render scale', [[0, 'Adaptive (drops before the frame rate does)'], [0.5, '50% of the screen'], [0.6, '60%'], [0.7, '70%'], [0.8, '80%'], [0.9, '90%'], [1, '100%'], [1.25, '125%'], [1.5, '150%']]],
+  ['fxDensity', 'Effects density (particles, cases, debris)', 0.05],
+  ['decalLife', 'Decals stay (seconds)', 5],
+  ['gDraw', 'Prop draw distance', [[-1, AS], [25, '25 m'], [40, '40 m'], [60, '60 m'], [90, '90 m'], [150, '150 m']]],
+  ['gCap', 'Frame cap', [[-1, AS], [0, 'None'], [30, '30 fps'], [60, '60 fps'], [120, '120 fps']]],
+];
+const numOf = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? +v : NaN);
+export function cleanGfx(S) {
+  const o = {}, src = S || {};
+  for (const k in GFX_LISTS) { const v = numOf(src[k]); o[k] = GFX_LISTS[k].includes(v) ? v : GFX_LISTS[k][0]; }
+  for (const k in GFX_RANGES) { const [a, b, d] = GFX_RANGES[k], v = numOf(src[k]); o[k] = Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d; }
+  return o;
+}
+export const isCustomGfx = (S) => { const o = cleanGfx(S); return Object.keys(GFX_DEFAULTS).some((k) => o[k] !== GFX_DEFAULTS[k]); };
+// the profile with the player's own choices laid over it (o: cleanGfx's result)
+export function withOverrides(base, o) {
+  const p = { ...base, props: { ...base.props } };
+  if (o.gTex > 0) { p.texSize = o.gTex; p.nmSize = Math.min(base.nmSize, o.gTex); }
+  if (o.gShadows === 0) p.shadows = null; else if (o.gShadows > 0) p.shadows = { cascades: [{ r: base.shadows ? base.shadows.cascades[0].r : 10, size: o.gShadows }], pcf: o.gShadows >= 4096 ? 9 : o.gShadows >= 2048 ? 4 : 1 };
+  if (o.gAO >= 0) p.ssao = !!o.gAO;
+  if (o.gRefl >= 0) p.ssr = o.gRefl;
+  if (o.gAA >= 0) { p.fxaa = o.gAA === 1; p.msaa = o.gAA > 1 ? o.gAA : 0; }
+  if (o.gPost === 0) { p.post = false; p.bloom = 0; p.grade = false; p.ssao = false; p.ssr = 0; p.fxaa = false; }   // no composite pass: nothing that lives in it
+  else if (!p.post && (o.gPost === 1 || p.ssao || p.ssr || p.fxaa)) { p.post = true; p.bloom = 1; p.grade = true; }   // AO, reflections or FXAA asked for on a profile without the pass: it comes with them
+  if (o.gScale > 0) p.pixel = { fixed: o.gScale };
+  if (o.gDraw > 0) p.props.max = o.gDraw;
+  if (o.gCap >= 0) p.fpsCap = o.gCap;
+  p.fx = o.fxDensity; p.decalLife = o.decalLife;
+  if (o.fxDensity !== 1) { p.casings = Math.max(2, Math.round(base.casings * o.fxDensity)); p.drops = Math.max(1, Math.round(base.drops * o.fxDensity)); p.precip = Math.round(base.precip * o.fxDensity); }
+  return p;
+}
 // after the graphics driver crashed: Auto restarts on a light tier; a quality the player fixed themselves stays fixed, one step lower
 export const afterCrash = (quality, tier) => { const q = +quality || 0; if (!q) return { quality: 0, autoq: tier === 'high' || tier === 'ultra' || tier === 'xbox' ? 0.75 : 0.5 };
   if (Math.abs(q - EXTRA.xbox) < 0.01) return { quality: 1, autoq: null }; if (Math.abs(q - EXTRA.battery) < 0.01) return { quality: 0.5, autoq: null };   // the two side profiles: Medium under Xbox Optimized, the lightest under Battery Saver
@@ -117,6 +169,7 @@ export class GraphicsSettingsManager {
     const nav = env.navigator || (typeof navigator !== 'undefined' ? navigator : {});
     this.xbox = /Xbox/i.test(nav.userAgent || '');   // Edge on Xbox (Series X or S: the UA does not say which reliably): its own profile and Auto ladder
     this.iosVer = iosVersion(nav); this.ios = this.iosVer > 0; this.iphone = /iPhone|iPod/.test(nav.userAgent || ''); this.phone = /Mobi|Android/i.test(nav.userAgent || ''); this.mobile = this.ios || this.phone; this.hq = true;
+    this.ov = cleanGfx(env.overrides); this.custom = isCustomGfx(this.ov);   // the player's single settings (game.js passes its saved settings)
     this.boost = 0; this.scaleCeil = Infinity; this.wantScale = null; this.climb = { bad: 0, good: 0, lock: 0, back: 60, since: -1e9, ceilUntil: 0 };
     let q = setting;
     if (this.auto) {
@@ -157,13 +210,14 @@ export class GraphicsSettingsManager {
     if (!silent) this.listeners.forEach((f) => f(this));
     return this;
   }
-  // the profile in use: the tier's own, plus what Auto earned on the console
+  // the profile in use: the tier's own, plus what Auto earned on the console, with the player's single settings on top
   resolve() {
     let p = PROFILES[this.tier];
     if (this.tier === 'xbox' && this.boost > 0) { p = { ...p, pixel: { ...p.pixel } }; for (let i = 0; i < this.boost; i++) { const s = XBOX_BOOSTS[i]; if (s.maxPx) p.pixel.maxPx = s.maxPx; if (s.ssao) p.ssao = true; } }
+    p = withOverrides(p, this.ov);
     this.p = p; this.q = p.q; LIGHT.mipBias.value = p.mipBias; return p;
   }
-  get name() { return PROFILE_NAMES[this.tier] + (this.tier === 'ultra' && this.mobile ? ' (mobile)' : '') + (this.tier === 'xbox' && this.boost ? ' +' + this.boost : '') + (this.auto ? (this.igpu ? ' (Auto, integrated graphics)' : ' (Auto)') : ''); }
+  get name() { return (this.custom ? 'Custom on ' : '') + PROFILE_NAMES[this.tier] + (this.tier === 'ultra' && this.mobile ? ' (mobile)' : '') + (this.tier === 'xbox' && this.boost ? ' +' + this.boost : '') + (this.auto ? (this.igpu ? ' (Auto, integrated graphics)' : ' (Auto)') : ''); }
   onChange(f) { this.listeners.push(f); }
   // read once the renderer exists: what this GPU can actually do
   probe(renderer) {

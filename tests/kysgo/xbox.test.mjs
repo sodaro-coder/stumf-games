@@ -71,3 +71,28 @@ export default async function () {
   check('none of this runs on other devices or with a fixed profile', mk(0, PC).autoTick(W({ t: 99, late: 1 })) === null && mk(EXTRA.xbox).autoTick(W({ t: 99, late: 1 })) === null);
   localStorage._d.clear();
 }
+
+export async function overrides() {
+  const { readFileSync } = await import('node:fs');
+  const { GFX_LISTS, GFX_RANGES, GFX_DEFAULTS, GFX_UI, cleanGfx, isCustomGfx, withOverrides } = G;
+  console.log('graphics details: single settings on top of a profile, clamped, shown as Custom');
+  localStorage._d.clear();
+  check('untouched settings change nothing and are not Custom', !isCustomGfx({}) && !isCustomGfx(GFX_DEFAULTS) && JSON.stringify(withOverrides(PROFILES.high, cleanGfx({})).shadows) === JSON.stringify(PROFILES.high.shadows) && mk(1.5, PC).name === 'High');
+  const junk = cleanGfx({ gShadows: 3000, gTex: '<img>', gPost: null, gAO: true, gRefl: '', gAA: 3, gScale: 9, gDraw: -5, gCap: 45, fxDensity: 99, decalLife: -4 });
+  check('values that are not on a list fall back to the profile; ranges are clamped', JSON.stringify(junk) === JSON.stringify({ ...GFX_DEFAULTS, fxDensity: 1.5, decalLife: 5 }), JSON.stringify(junk));
+  check('text, NaN and missing values give the defaults (density 1, decals 30 s)', (() => { const o = cleanGfx({ fxDensity: 'lots', decalLife: NaN }); return o.fxDensity === 1 && o.decalLife === 30 && cleanGfx(null).fxDensity === 1 && cleanGfx({ fxDensity: '0.5', gCap: '30' }).fxDensity === 0.5 && cleanGfx({ gCap: '30' }).gCap === 30; })());
+  const on = (b, o) => withOverrides(PROFILES[b], cleanGfx(o));
+  check('shadows: off, or a size with its own filter', on('high', { gShadows: 0 }).shadows === null && on('low', { gShadows: 1024 }).shadows.cascades[0].size === 1024 && on('low', { gShadows: 1024 }).shadows.pcf === 1 && on('high', { gShadows: 4096 }).shadows.pcf === 9 && on('high', { gShadows: 4096 }).shadows.cascades[0].r === 10);
+  check('texture size, draw distance, frame cap', on('ultra', { gTex: 512 }).texSize === 512 && on('ultra', { gTex: 512 }).nmSize === 512 && on('low', { gTex: 1024 }).nmSize === 512 && on('high', { gDraw: 150 }).props.max === 150 && PROFILES.high.props.max === 55 && on('high', { gCap: 30 }).fpsCap === 30 && on('battery', { gCap: 0 }).fpsCap === 0 && on('battery', {}).fpsCap === 30);
+  check('post off takes ambient occlusion, reflections and FXAA with it', (() => { const p = on('ultra', { gPost: 0, gAO: 1, gRefl: 32, gAA: 1 }); return !p.post && !p.ssao && !p.ssr && !p.fxaa && !p.bloom; })());
+  check('ambient occlusion asked for on a profile without the composite pass brings the pass', (() => { const p = on('low', { gAO: 1 }); return p.post && p.ssao && p.grade && p.bloom === 1; })() && !on('low', {}).post);
+  check('anti-aliasing: off, FXAA or MSAA, one at a time', !on('high', { gAA: 0 }).fxaa && on('high', { gAA: 4 }).msaa === 4 && !on('high', { gAA: 4 }).fxaa && on('ultra', { gAA: 1 }).msaa === 0 && on('ultra', { gAA: 1 }).fxaa);
+  check('effects density scales what the match makes; decal time is passed through', on('high', { fxDensity: 0.5 }).casings === 12 && on('high', { fxDensity: 0.5 }).precip === 1300 && on('high', { fxDensity: 1.5 }).drops === 12 && on('high', { decalLife: 60 }).decalLife === 60 && on('high', {}).fx === 1 && on('potato', { fxDensity: 0.25 }).casings >= 2);
+  const c = new GraphicsSettingsManager(0, { navigator: XBOX, overrides: { gScale: 0.8, gAO: 1 } }), band = c.pixelBand(1, 1920, 1080);
+  check('a fixed render scale is left alone by the governor; the name says Custom', near(band.start, 0.8) && near(band.max, 0.8) && near(band.min, 0.8) && c.custom && c.name === 'Custom on Xbox Optimized (Auto)' && c.p.ssao && c.tier === 'xbox', c.name);
+  check('a fixed scale never asks for more than a 4K picture', near(mk(2, PC).pixelBand(1, 1920, 1080).max, 1.5) && new GraphicsSettingsManager(1, { navigator: PC, overrides: { gScale: 1.5 } }).pixelBand(2, 3840, 2160).max <= 1.04);
+  check('the profiles themselves are never written to', PROFILES.high.fpsCap === 0 && PROFILES.low.post === false && PROFILES.ultra.texSize === 1024 && PROFILES.high.props.max === 55 && PROFILES.xbox.ssao === false);
+  const ui = readFileSync(new URL('../../kysgo/ui.js', import.meta.url), 'utf8'), game = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8');
+  check('Settings has a row for every one, with every choice on its list', GFX_UI.length === Object.keys(GFX_DEFAULTS).length && GFX_UI.every(([k, n, o]) => (Array.isArray(o) ? JSON.stringify(o.map((x) => x[0])) === JSON.stringify(GFX_LISTS[k]) : k in GFX_RANGES) && n) && /GFX_UI\.map\(/.test(ui) && /id="gfxReset"/.test(ui));
+  check('the saved settings carry every key with its default (density 1, decals 30 s)', Object.entries(GFX_DEFAULTS).every(([k, v]) => new RegExp('\\b' + k + ': ' + String(v).replace('-', '\\-') + '[,} ]').test(game)) && /new GraphicsSettingsManager\(S\.quality, \{ overrides: S \}\)/.test(game));
+}
