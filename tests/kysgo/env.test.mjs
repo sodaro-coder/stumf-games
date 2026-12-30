@@ -93,3 +93,38 @@ export async function rooms() {
   const keys = ORIGINALS.filter((id) => { const B = MAPS[id].build(), W = build(id, 'low'), ok = !!BAKE[id] && existsSync(new URL(BAKE[id].file, K)); W.dispose(); return !ok; });
   check('every original map has its bake file', keys.length === 0, keys.join(','));
 }
+
+export async function streaming() {
+  console.log('environments: textures stream in, small first');
+  const reqs = [], mk = (file) => ({ file, disposed: false, dispose() { this.disposed = true; } }), px = (f) => +(/_(\d+)n?\./.exec(f) || [0, 0])[1];
+  Wm.txReset(); Wm.TX.loader = { load: (file, ok) => reqs.push({ file, ok: () => ok(mk(file)) }) };
+  const tick = () => new Promise((r) => setTimeout(r, 0)), W = build('hospital', 'high'), plan = W.txPlan;
+  const first = reqs.map((r) => r.file), want = Object.entries(plan).filter(([k]) => k[0] !== '_');
+  check('a new map asks first for 256 px pictures only', first.length > 20 && first.every((f) => px(f) === 256), first.filter((f) => px(f) !== 256).join(' '));
+  check('small enough to arrive at once', first.reduce((a, f) => a + bytes(f), 0) < 450 * 1024, (first.reduce((a, f) => a + bytes(f), 0) / 1024).toFixed(0) + ' kB');
+  reqs.splice(0).forEach((r) => r.ok()); await tick();
+  const mapOf = (set) => { for (const m of W.chunks) { const t = m.material.uniforms && m.material.uniforms.map.value; if (t && t.file && t.file.includes('/' + set + '_')) return t; } return null; };
+  check('and the map is textured with them', mapOf('plaster2') && px(mapOf('plaster2').file) === 256 && mapOf('vinyl') && px(mapOf('vinyl').file) === 256);
+  check('nothing bigger is asked for until the map is up', reqs.length === 0);
+  W.streamFull(); await tick();
+  const big = Object.entries(plan).filter(([k, v]) => k[0] !== '_').sort((a, b) => 0);
+  check('then the planned sizes, two at a time', reqs.length === 2, reqs.map((r) => r.file).join(' '));
+  check('the biggest surface first (the hospital\'s walls)', /plaster2_1024\.webp/.test(reqs[0].file) && /plaster2_/.test(reqs[1].file), reqs.map((r) => r.file).join(' '));
+  let maxOpen = 0, n = 0; const order = [];
+  while (reqs.length && n++ < 200) { maxOpen = Math.max(maxOpen, reqs.length); const r = reqs.shift(); order.push(r.file); r.ok(); await tick(); }
+  check('never more than two downloads at once, until every planned size is in', maxOpen <= 2 && want.every(([k, v]) => v[0] === 256 || order.includes(Wm.txFile(k, v[0]))), `${order.length} files`);
+  check('the walls now show the planned size', px(mapOf('plaster2').file) === plan.plaster2[0] && px(mapOf('vinyl').file) === plan.vinyl[0], [mapOf('plaster2').file, mapOf('vinyl').file].join(' '));
+  const cached = Wm.txCached().map(fileOf), used = [...W.txUsed].map(fileOf), should = want.flatMap(([k, v]) => [Wm.txFile(k, v[0]), ...(v[1] ? [Wm.txFile(k, v[1], true)] : [])]);
+  check('each stand-in left the cache as its full-size map landed; what stays is exactly the plan', should.every((f) => cached.includes(f)) && cached.filter((f) => !/detail/.test(f)).every((f) => should.includes(f)) && used.filter((f) => !/detail/.test(f)).sort().join() === [...should].sort().join(), cached.filter((f) => !should.includes(f)).join(' '));
+  // the same map again (a new round, a rebuild after a settings change): everything is already there
+  const W2 = build('hospital', 'high'); await tick();
+  check('a rebuild on the same tier downloads nothing', reqs.length === 0, reqs.map((r) => r.file).join(' '));
+  W2.streamFull(); await tick(); check('and has nothing left to stream', reqs.length === 0);
+  // a step down frees the big ones
+  const W3 = build('hospital', 'low'); Wm.pruneTx(W3.txUsed); await tick();
+  check('stepping down to Performance: the 1024 px maps leave the cache', !Wm.txCached().some((k) => /_1024n?\./.test(k)), Wm.txCached().filter((k) => /_1024/.test(k)).join(' '));
+  // leaving a map mid-stream stops the queue
+  Wm.txReset(); reqs.length = 0; const W4 = build('barracks', 'high'); reqs.splice(0).forEach((r) => r.ok()); await tick(); W4.streamFull(); await tick(); const open = reqs.length; W4.dispose(); reqs.splice(0).forEach((r) => r.ok()); await tick();
+  check('leaving the map stops the queue', open === 2 && reqs.length === 0, `${open} ${reqs.length}`);
+  W.dispose(); W2.dispose(); W3.dispose(); Wm.TX.loader = null; Wm.txReset();
+}

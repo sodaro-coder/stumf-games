@@ -313,6 +313,8 @@ export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null
 }
 // the shipped surface photos, loaded once per file (and per filter quality) for every map that uses them
 const txCache = new Map(), worldTx = new Set();
+export const TX = { loader: null };   // tests put a stand-in loader here; the game leaves it empty (three's own loader)
+export const txCached = () => [...txCache.keys()], txReset = () => { txCache.clear(); worldTx.clear(); };   // (for tests)
 export const txKey = (file, aniso = 4, quality = 1) => file + '|' + aniso + '|' + (quality < 0.75 ? 0 : 1);
 // one picture leaves the GPU and the cache now (a 256 px stand-in once its full-size map is in)
 export function dropTx(key, used = null) { if (used) used.delete(key); worldTx.delete(key); const p = txCache.get(key); if (p) { txCache.delete(key); p.then((t) => t && t.dispose()); } }
@@ -321,7 +323,7 @@ export function loadTx(file, srgb, aniso = 4, quality = 1, used = null) {
   if (used) { used.add(key); worldTx.add(key); }
   if (!txCache.has(key)) {
     txCache.set(key, new Promise((res) => {
-      new THREE.TextureLoader().load(file, (t) => {
+      (TX.loader || new THREE.TextureLoader()).load(file, (t) => {
         t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
         if (quality < 0.75) t.minFilter = THREE.LinearMipmapNearestFilter;
         res(t);
@@ -645,7 +647,6 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     if (ph) { sl.hero = true; if (ph[2] != null && mat.uniforms) mat.uniforms.tint.value.set(ph[2]); }
   };
   const detailT = (opt.detail ?? quality >= 1.5) ? flatNormal() : null;
-  if (detailT && !headless) loadTx('tx_detail_512n.jpg', false, aniso, txQ, txUsed).then((t) => { if (t) for (const m of matCache.values()) if (m.uniforms && m.uniforms.dMap) m.uniforms.dMap.value = t; });
   const worldMat = (k, alt) => {
     if (headless) return new THREE.MeshBasicMaterial();   // simulations without a browser: geometry only
     const M = MATS[k], t = matTex(k);
@@ -890,10 +891,17 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
       loadTx(low, !n, aniso, txQ, txUsed).then((t) => { if (t && !gone && !full) put(sl, t, n); });
       jobs.push(() => loadTx(file, !n, aniso, txQ, txUsed).then((t) => { if (t && !gone) { full = true; put(sl, t, n); dropTx(lowKey, txUsed); } }));
     }
+    if (detailT) {   // the close-up grit layer (147 kB): last in the queue, nobody is nose to a wall in the first second
+      const dKey = txKey('tx_detail_512n.jpg', aniso, txQ), grit = () => loadTx('tx_detail_512n.jpg', false, aniso, txQ, txUsed).then((t) => { if (t && !gone) for (const m of [...matCache.values(), roofM, ceilM, boardM, ...own]) if (m && m.uniforms && m.uniforms.dMap) m.uniforms.dMap.value = t; });
+      txUsed.add(dKey); worldTx.add(dKey); if (txCache.has(dKey)) grit(); else jobs.push(grit);
+    }
     let running = 0, started = false;
     const pump = () => { while (running < 2 && jobs.length && !gone) { running++; jobs.shift()().then(() => { running--; pump(); }); } };
     streamFull = () => { if (!started) { started = true; pump(); } };
-    if (typeof setTimeout !== 'undefined') setTimeout(streamFull, opt.streamDelay ?? 900);
+    // "once the map is up" = a quarter of a second after the first frame that draws any of it (a map built for a menu
+    // picture and never shown full-screen streams nothing more); a caller can also give a plain delay or call streamFull()
+    if (opt.streamDelay != null) { if (opt.streamDelay < 1e8) setTimeout(streamFull, opt.streamDelay); }
+    else { const idle = THREE.Object3D.prototype.onBeforeRender, drawn = () => { for (const c of chunks) c.onBeforeRender = idle; setTimeout(streamFull, 250); }; for (const c of chunks) c.onBeforeRender = drawn; }
   }
   return { B, w, d, h, mat, flag, H, idx, group, placements, txUsed, txPlan: txPlanned, streamFull, groundAt, move, lavaAt, ray, thickness, los, path, walkLine, randomIn, zoneAt, siteAt, inRect,
     // leaving this map: the light bake, the probe grid, the placeholder pictures, sign pictures and this build's own materials leave the GPU
