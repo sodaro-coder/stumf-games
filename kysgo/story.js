@@ -34,7 +34,7 @@ export const CHARACTERS = {
   },
   igor: {
     name: 'Igor The Sniper', short: 'Igor', role: 'Marksman',
-    look: { face: { hair: 'short', hairColor: '#5a4a3a', beard: 'full', beardColor: '#6a5844' }, body: '#4c5a3a', legs: '#3a4430', head: '#e0b896', hat: 'toque', hatColor: '#6a4a2a', ushanka: true },
+    look: { face: { hair: 'short', hairColor: '#5a4a3a', beard: 'full', beardColor: '#6a5844' }, body: '#4c5a3a', legs: '#3a4430', head: '#e0b896', hat: 'toque', hatColor: '#6a4a2a', ushanka: true, gloves: '#2a2622' },
     bio: 'Extremely, aggressively Soviet. Calls everyone comrade, distrusts anything that is not a bolt action, brags about winters nobody can verify.',
     guns: { cats: ['sniper'], ids: ['sg553', 'aug'] },   // snipers and big-scope rifles only
     ability: { id: 'russian_focus', name: 'Russian Focus', desc: 'For 15 seconds: zero recoil, rock-steady scope. "Is not cheat. Is discipline."', cd: 60, dur: 15 },

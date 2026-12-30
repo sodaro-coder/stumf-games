@@ -6,7 +6,8 @@ export const raf = { cbs: [], now: 0 };
 const g = globalThis;
 g.window = g; g.self = g;
 g.addEventListener = g.addEventListener || noop; g.removeEventListener = g.removeEventListener || noop; g.dispatchEvent = g.dispatchEvent || noop;
-g.document = { addEventListener: noop, removeEventListener: noop, createElement: () => el(), body: el(), head: el(), documentElement: el(), querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, hidden: false, visibilityState: 'visible' };
+g.document = { addEventListener: noop, removeEventListener: noop, createElement: () => el(), createElementNS: () => el(),   // (three's image loader asks for an <img> this way: without it every photo texture was a rejected promise that only surfaced once a test waited on a timer)
+  body: el(), head: el(), documentElement: el(), querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, hidden: false, visibilityState: 'visible' };
 if (!g.navigator) Object.defineProperty(g, 'navigator', { value: {}, configurable: true });
 try { g.navigator.getGamepads = () => []; } catch (e) { /* read-only navigator */ }
 g.devicePixelRatio = 1; g.innerWidth = 1280; g.innerHeight = 720;

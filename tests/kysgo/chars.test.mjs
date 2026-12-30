@@ -1,0 +1,64 @@
+import { check } from './env.mjs';
+import { readFileSync } from 'node:fs';
+// Costumes that are people (a cardigan and curlers, a pair of trunks, a hospital gown) are drawn on the human body, not on
+// the armoured soldier painted in their colours. The real character data is loaded here and the soldiers are built.
+const K = new URL('../../kysgo/', import.meta.url);
+
+export default async function () {
+  console.log('characters: costumes that are people get a person\'s body');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), ST = await import(new URL('story.js', K));
+  const civ = S.AGENTS.filter((a) => C.civLook(a.look)).map((a) => a.id).sort().join(' ');
+  check('the seven clothed or bare-skinned joke agents are people', civ === 'a_ct_chef a_ct_karen a_ct_tighty a_t_florida a_t_gamer a_t_grandma a_t_speedo', civ);
+  check('mascot suits, glowing outfits and the standard agents are not', ['a_t_hotdog', 'a_ct_poo', 'a_ct_pigeon', 'a_t_banana', 'a_ct_mime', 'a_ct_cone', 'a_t_reactor', 'a_ct_void', 'a_t_log', 'a_beta', 'a_t_default', 'a_ct_default', 'a_t_ops', 'a_ct_swat'].every((id) => !C.civLook(S.AGENT_BY_ID[id].look)));
+  check('a civilian is always on the human body', S.AGENTS.every((a) => !C.civLook(a.look) || C.isHuman(a.look)));
+  check('the standard agents keep the human body they had', ['a_t_default', 'a_ct_default', 'a_t_ops', 'a_ct_swat'].every((id) => C.isHuman(S.AGENT_BY_ID[id].look)));
+  check('only the two trunks agents are bare-skinned', S.AGENTS.filter((a) => C.bareSkin(a.look)).map((a) => a.id).sort().join(' ') === 'a_ct_tighty a_t_speedo');
+  check('every civilian agent has hair, a beard or brows of their own', S.AGENTS.filter((a) => C.civLook(a.look)).every((a) => a.look.face));
+  const squad = ['ricky', 'igor', 'cancer'].map((k) => ST.CHARACTERS[k].look);
+  check('Ricky, Igor and Cancer are people on every tier (with and without the detailed-model switch)', squad.every((L) => C.civLook(L) && C.civLook({ ...L, real: true })));
+  check('the looks this pass leaves alone are unchanged', Object.entries(ST.STORY_LOOKS).filter(([, L]) => L.bikini).every(([, L]) => !C.civLook(L) && !C.isHuman(L)));
+
+  // build them from the real character file
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => { try { if (!/^chars\.(json|bin)$/.test(String(u))) return { ok: false };   // only the character file: other code still running from earlier tests must not start finding files
+    const b = readFileSync(new URL(String(u), K)); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
+  let built = true;
+  try { C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); } catch (e) { built = false; }
+  globalThis.fetch = real;
+  if (!built || !C.charsReady()) { check('the character file loads without a screen', false, 'not ready'); return; }
+  const make = (L, team = 'T') => C.makeSoldier(L, team, false);
+  const body = (r) => { let m = null; r.g.traverse((o) => { if (o.isSkinnedMesh && o.geometry.attributes.part && !m) m = o; }); return m; };
+  const partBox = (m, part, z0 = -1e9, z1 = 1e9) => { const P = m.geometry.attributes.position, pt = m.geometry.attributes.part, b = { x: 0, y: -1e9, n: 0 }; for (let i = 0; i < P.count; i++) if (Math.round(pt.getX(i)) === part && P.getZ(i) >= z0 && P.getZ(i) <= z1) { b.x = Math.max(b.x, Math.abs(P.getX(i))); b.y = Math.max(b.y, P.getY(i)); b.n++; } return b; };
+
+  const steve = make(S.AGENT_BY_ID.a_t_speedo.look), sb = body(steve), su = sb && sb.material.userData.human;
+  check('Speedo Steve is one skinned human body', !!sb && !!su);
+  if (su) {
+    check('his shirt, trousers and gloves are his skin colour', ['human_shirt', 'human_pants', 'human_glove'].every((p) => su.cols[p] === S.AGENT_BY_ID.a_t_speedo.look.head), JSON.stringify(su.cols).slice(0, 120));
+    check('the trunks are drawn in their colour from a high-cut hem to the waistband', '#' + su.garment.getHexString() === '#2246d8' && su.cut.x > 60 && su.cut.x < 85 && su.cut.z > 100 && su.cut.z < 112 && su.drawn.includes('human_pants'));
+    check('bare skin carries no cloth weave', su.bare.includes('human_shirt') && su.bare.includes('human_pants'));
+  }
+  const tim = make(S.AGENT_BY_ID.a_ct_tighty.look, 'CT'), gran = make(S.AGENT_BY_ID.a_t_grandma.look), tb = body(tim), gb = body(gran);
+  const PANTS = 1, SHIRT = 0, VEST = 6;
+  check('bare legs have no cargo pockets sticking out', partBox(tb, PANTS, 62, 78).x < partBox(gb, PANTS, 62, 78).x - 0.5, partBox(tb, PANTS, 62, 78).x.toFixed(1) + ' vs ' + partBox(gb, PANTS, 62, 78).x.toFixed(1));
+  check('Steve has a belly and Tim does not', partBox(sb, SHIRT, 105, 130).y > partBox(tb, SHIRT, 105, 130).y + 5, partBox(sb, SHIRT, 105, 130).y.toFixed(1) + ' vs ' + partBox(tb, SHIRT, 105, 130).y.toFixed(1));
+  check('a civilian wears no plate carrier', partBox(gb, VEST).n === 0 && partBox(body(make(S.AGENT_BY_ID.a_t_ops.look)), VEST).n > 0);
+  check('Ur Grandma has her own hands, not tactical gloves', gb.material.userData.human.cols.human_glove === S.AGENT_BY_ID.a_t_grandma.look.head);
+  check('a civilian\'s shirt is plain, a rebel\'s keeps its flannel check', gb.material.userData.human.pMat[0].w % 2 === 0 && body(make(S.AGENT_BY_ID.a_t_ops.look)).material.userData.human.pMat[0].w % 2 === 1);
+  // hats: on the skull, not over the eyes
+  const hatOf = (r) => { let h = null; r.head.traverse((o) => { if (o.isMesh && o !== r.helm && !h && o.parent !== r.head) h = o; }); return h; };
+  const gh = hatOf(gran);
+  check('her curlers sit on a group lifted onto the skull', !!gh && gh.parent.position.y > 0.08 && gh.parent.position.y < 0.14, gh ? gh.parent.position.y.toFixed(3) : 'no hat');
+  check('faces grow hair: a grandmother is not bald', (() => { let n = 0; gran.g.traverse((o) => { if (o.isSkinnedMesh && !o.geometry.attributes.part) n++; }); return n >= 2; })());   // hair and brows (the hidden helmet is one more)
+  // the story squad wear what their lines say
+  const ricky = make(ST.CHARACTERS.ricky.look, 'CT'), igor = make(ST.CHARACTERS.igor.look, 'CT'), cancer = make(ST.CHARACTERS.cancer.look, 'CT');
+  check('Ricky wears his gold chains ("My chains got hot, man")', !!ricky.chain && ricky.chest.visible && !ricky.vest.visible);
+  C.setGear(ricky, 0, false); check('and keeps them with no armour bought', ricky.chest.visible && !!ricky.chain.visible);
+  const ih = hatOf(igor); let furBox = null; if (ih) { ih.geometry.computeBoundingBox(); furBox = ih.geometry.boundingBox; }
+  check('Igor\'s hat is a low fur hat, not a tall chef\'s hat ("I am wearing a ushanka")', !!furBox && furBox.max.y < 0.34 && furBox.max.x > 0.12, furBox ? furBox.max.y.toFixed(3) + ' ' + furBox.max.x.toFixed(3) : 'none');
+  check('Igor wears gloves', body(igor).material.userData.human.cols.human_glove === '#2a2622');
+  const cu = body(cancer).material.userData.human;
+  check('Cancer wears a hospital gown: bare shins, the gown drawn to above the knee', cu.cols.human_pants === ST.CHARACTERS.cancer.look.head && cu.drawn.join() === 'human_pants' && cu.cut.x > 50 && cu.cut.x < 64 && '#' + cu.garment.getHexString() === ST.CHARACTERS.cancer.look.legs, JSON.stringify(cu.cut));
+  check('the gown has its print and no trouser pockets', cu.pMat[0].w >= 16 && partBox(body(cancer), PANTS, 62, 78).x < partBox(gb, PANTS, 62, 78).x - 0.5);
+  check('a bald man\'s severed-head colour is his skin, not a balaclava', cancer.headCol === ST.CHARACTERS.cancer.look.head, cancer.headCol);
+}

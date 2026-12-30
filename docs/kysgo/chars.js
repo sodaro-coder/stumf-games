@@ -151,8 +151,18 @@ function dye(m, cs) {
 // Joke and Mythic costumes keep the armoured soldier; agents in a uniform, a balaclava, a helmet or a shemagh are the
 // human: shirt, plate carrier, cargo trousers, balaclava, gloves and boots, each in a scanned fabric (Poly Haven),
 // coloured from the agent's look.
+const HAT_UP = 0.11, HAT_BACK = 0.03, HAT_FIT = 0.94;
 const HUMAN_HATS = new Set(['balaclava', 'helmet', 'shemagh', 'none', undefined]);
-export const isHuman = (L) => !!L && (!!L.real || !L.glow && !L.model && !L.speedo && !L.bikini && !L.stripes && !L.mustard && !L.belly && !L.eyes && L.body !== L.head && HUMAN_HATS.has(L.hat));   // real: a story character on the realistic body (bare head, its own clothes)
+// A costume that is a person in ordinary clothes with their own hat or hair (a cardigan and curlers, chef's whites), or
+// in nothing but a pair of trunks. They used to be the armoured soldier painted in the costume's colours, which read as
+// pink or skin-coloured armour. They are people, so they get the human body: a bare head under their own hat, no plate
+// carrier, plain cloth without the flannel check; a trunks look is skin all over with the trunks drawn on (bareSkin).
+export const bareSkin = (L) => !!L && !!L.speedo && !L.bikini && !L.real && !L.glow && !L.model;
+// A story character drawn as a person (they have a face: hair, a beard) is one too, on every tier: the hospital gown, the
+// gold chains and the fur hat their lines talk about are theirs whether or not the device runs the detailed models.
+export const civLook = (L) => !!L && !L.plain && !L.glow && !L.model && !L.bikini && !L.stripes && !L.mustard && !L.eyes
+  && (bareSkin(L) || !L.speedo && !L.belly && L.body !== L.head && (!HUMAN_HATS.has(L.hat) || !!L.face || !!L.gown));
+export const isHuman = (L) => !!L && (!!L.real || civLook(L) || !L.glow && !L.model && !L.speedo && !L.bikini && !L.stripes && !L.mustard && !L.belly && !L.eyes && L.body !== L.head && HUMAN_HATS.has(L.hat));   // real: a story character on the realistic body (bare head, its own clothes)
 const CLOTH = { human_shirt: 'linen', human_pants: 'twill', human_vest: 'cordura', human_belt: 'cordura', human_bala: 'knit', human_glove: 'leather', human_boot: 'leather', human_shemagh: 'linen', human_helmet: 'cordura' };
 const HEADGEAR = { human_helmet: (L) => L.hat === 'helmet', human_shemagh: (L) => L.hat === 'shemagh', human_visor: (L) => !!L.visor };
 function clothTex(name) {
@@ -162,10 +172,17 @@ function clothTex(name) {
 }
 function humanColors(L, team) {
   const ct = team === 'CT';
+  if (bareSkin(L)) { const sk = L.head || '#c89a74';   // skin where the shirt, trousers and gloves were; the belt is the trunks' waistband; plain white trainers
+    return { human_shirt: sk, human_pants: sk, human_glove: sk, human_skin: sk, human_bala: sk, human_belt: sk, human_boot: '#e6e2d8', human_vest: sk,
+      human_eye: '#e6e0d6', human_iris: '#3a2416', human_helmet: ct ? '#2a3646' : '#5e5944', human_shemagh: '#d8c6a0', human_visor: '#0c0e12' }; }
+  const civ = civLook(L);
+  if (L.gown && civ) { const sk = L.head || '#c89a74';   // a hospital gown: one garment to above the knee, bare shins, grip socks
+    return { human_shirt: L.body, human_pants: sk, human_glove: sk, human_skin: sk, human_bala: sk, human_belt: L.body, human_boot: L.shoes || '#d6d8d2', human_vest: L.body,
+      human_eye: '#e6e0d6', human_iris: '#3a2416', human_helmet: ct ? '#2a3646' : '#5e5944', human_shemagh: '#d8c6a0', human_visor: '#0c0e12' }; }
   return {
     human_shirt: L.body || (ct ? '#3c4e66' : '#7a6a4a'), human_pants: L.legs || (ct ? '#2c3442' : '#4e4636'),
     human_vest: ct ? '#2a3038' : '#5e5944', human_belt: '#23211d', human_bala: L.hat === 'balaclava' ? (L.hatColor || '#22231f') : (ct ? '#1c2028' : '#2a2822'),
-    human_glove: '#1d1c1a', human_boot: ct ? '#1e1e20' : '#3a2e24', human_skin: L.head || '#c89a74', human_eye: '#e6e0d6', human_iris: '#3a2416',
+    human_glove: civ ? (L.gloves || L.head || '#c89a74') : '#1d1c1a', human_boot: civ ? (L.shoes || '#2a2622') : ct ? '#1e1e20' : '#3a2e24', human_skin: L.head || '#c89a74', human_eye: '#e6e0d6', human_iris: '#3a2416',
     human_helmet: L.hat === 'helmet' ? (L.hatColor || '#2a3646') : (ct ? '#2a3646' : '#5e5944'), human_shemagh: L.hatColor || '#d8c6a0', human_visor: '#0c0e12',
   };
 }
@@ -321,8 +338,8 @@ function faceParts(F) {
   build('brow', F.brow === 'thick' ? 0.004 : 0.002, F.browColor || F.beardColor || F.hairColor || '#2a1d14', 0.95, 12);
   D.tex.set(key, out); return out;
 }
-function humanGeo(shemagh, visor, bare) {
-  const key = 'hgeo|' + (shemagh ? 1 : 0) + (visor ? 1 : 0) + (bare ? 1 : 0); if (D.tex.has(key)) return D.tex.get(key);
+function humanGeo(shemagh, visor, bare, belly, nude) {
+  const key = 'hgeo|' + (shemagh ? 1 : 0) + (visor ? 1 : 0) + (bare ? 1 : 0) + (belly ? 1 : 0) + (nude ? 1 : 0); if (D.tex.has(key)) return D.tex.get(key);
   const list = D.meshes.filter((m) => HPARTS.includes(m.name) && (m.name !== 'human_shemagh' || shemagh) && (m.name !== 'human_visor' || visor) && !(bare && m.name === 'human_vest'));
   let nv = 0, ni = 0; for (const m of list) { nv += m.g.attributes.position.count; ni += m.g.index.count * (m.name === 'human_boot' ? 2 : 1); }
   const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), ao = new Uint8Array(nv).fill(255), part = new Float32Array(nv);
@@ -340,8 +357,20 @@ function humanGeo(shemagh, visor, bare) {
     const ix = g.index.array, c = g.index.count;
     for (let k = 0; k < c; k++) idx[i0 + k] = ix[k] + v0;
     i0 += c;
+    if (nude && m.name === 'human_pants') {   // bare legs have no cargo pockets: the pockets are small loose pieces of the trouser mesh, tucked inside the thigh
+      const P = g.attributes.position, first = new Map(), par = new Int32Array(n), find = (a) => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; };
+      for (let k = 0; k < n; k++) { const kk = P.getX(k).toFixed(2) + ',' + P.getY(k).toFixed(2) + ',' + P.getZ(k).toFixed(2); if (!first.has(kk)) first.set(kk, k); par[k] = first.get(kk); }
+      for (let k = 0; k < c; k += 3) { const a = find(ix[k]); par[find(ix[k + 1])] = a; par[find(ix[k + 2])] = a; }
+      const size = new Map(); for (let k = 0; k < n; k++) { const r = find(k); size.set(r, (size.get(r) || 0) + 1); }
+      for (let k = 0; k < n; k++) if (size.get(find(k)) < 40) pos[(v0 + k) * 3] *= 0.72;
+    }
     if (m.name === 'human_boot') { for (let k = 0; k < c; k += 3) { idx[i0 + k] = ix[k] + v0; idx[i0 + k + 1] = ix[k + 2] + v0; idx[i0 + k + 2] = ix[k + 1] + v0; } i0 += c; }   // the lofted boot's end caps: both sides
     v0 += n;
+  }
+  if (belly) for (let k = 0; k < nv; k++) {   // a beer belly: the front of the trunk pushed out, most at the navel (rest pose, cm: +y is forward, z is up)
+    const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2]; if (z < 88 || z > 146 || Math.abs(x) > 24) continue;
+    const front = Math.min(1, Math.max(0, (y + 2) / 9)), w = Math.exp(-(x * x) / 190 - (z - 116) * (z - 116) / 170) * front;
+    pos[k * 3 + 1] = y + w * 8.5; pos[k * 3] = x * (1 + w * 0.12); pos[k * 3 + 2] = z - w * 1.5;   // it also sags a little
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -373,14 +402,19 @@ function clothArray() {
   D.tex.set('clothArr', t); return t;
 }
 function humanBodyMat(L, team, hq) {
-  const cols = humanColors(L, team), plaidShirt = team !== 'CT';
-  const key = 'hb|' + HPARTS.map((p) => cols[p]).join(',') + '|' + hq + '|' + plaidShirt;
+  const nude = bareSkin(L), civ = civLook(L), gown = civ && !!L.gown, cols = humanColors(L, team), plaidShirt = team !== 'CT' && !civ;
+  const key = 'hb|' + HPARTS.map((p) => cols[p]).join(',') + '|' + hq + '|' + plaidShirt + '|' + (nude ? L.speedo : gown ? 'gown' + (L.legs || L.body) : civ ? 'civ' + (L.gloves || '') : '');
+  // bare skin: a civilian's hands (unless they wear gloves); everything but the trunks on a trunks look; the legs under a gown
+  const SKINNED = nude ? ['human_shirt', 'human_pants', 'human_glove', 'human_belt'] : gown ? ['human_glove', 'human_pants'] : civ && !L.gloves ? ['human_glove'] : [];
+  const DRAWN = nude ? ['human_pants', 'human_shirt', 'human_belt'] : gown ? ['human_pants'] : [];   // 8: a garment drawn on bare skin between two heights (the trunks overlap three parts at the waist)
+  const garment = new THREE.Color(nude ? L.speedo : gown ? (L.legs || L.body) : '#000'), cut = nude ? new THREE.Vector3(73, 1.05, 107.5) : new THREE.Vector3(57, 0, 400);   // hem height, how much it rises toward the hip, top (rest pose, cm)
   if (D.mats.has(key)) return D.mats.get(key);
   const pCol = HPARTS.map((p) => new THREE.Color(cols[p] || '#888'));
   const pMat = HPARTS.map((p) => {
-    const rough = p === 'human_eye' || p === 'human_iris' ? 0.12 : p === 'human_visor' ? 0.15 : p === 'human_skin' ? 0.5 : p === 'human_boot' ? 0.6 : 0.95;
-    const cloth = CLOTH[p] && hq ? CLOTH_IDX[CLOTH[p]] : -1;
-    const flags = ((p === 'human_shirt' && plaidShirt) || p === 'human_shemagh' ? 1 : 0) + (p === 'human_boot' ? 2 : 0) + (p === 'human_skin' ? 4 : 0);
+    const bare = SKINNED.includes(p);
+    const rough = p === 'human_eye' || p === 'human_iris' ? 0.12 : p === 'human_visor' ? 0.15 : p === 'human_skin' || bare ? 0.5 : p === 'human_boot' ? 0.6 : 0.95;
+    const cloth = CLOTH[p] && hq && !bare ? CLOTH_IDX[CLOTH[p]] : -1;
+    const flags = ((p === 'human_shirt' && plaidShirt) || p === 'human_shemagh' ? 1 : 0) + (p === 'human_boot' ? 2 : 0) + (p === 'human_skin' || bare ? 4 : 0) + (DRAWN.includes(p) ? 8 : 0) + (gown && (p === 'human_shirt' || p === 'human_pants' || p === 'human_belt') ? 16 : 0);   // 16: the gown's small print
     return new THREE.Vector4(rough, p === 'human_visor' ? 0.4 : 0, cloth, flags);
   });
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
@@ -388,19 +422,30 @@ function humanBodyMat(L, team, hq) {
   const lit = m.onBeforeCompile, arr = hq ? clothArray() : null;
   m.onBeforeCompile = (sh, r) => {
     lit(sh, r);
-    Object.assign(sh.uniforms, { pCol: { value: pCol }, pMat: { value: pMat }, clothArr: { value: arr }, clothTile: { value: CLOTH_TILE } });
+    Object.assign(sh.uniforms, { pCol: { value: pCol }, pMat: { value: pMat }, trunkCol: { value: garment }, trunkCut: { value: cut }, clothArr: { value: arr }, clothTile: { value: CLOTH_TILE } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float ao;\nattribute float part;\nvarying float vAO;\nvarying float vPart;\nvarying vec3 vRestP;\nvarying vec3 vRestN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAO = ao; vPart = part; vRestP = position; vRestN = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying float vAO; varying float vPart; varying vec3 vRestP; varying vec3 vRestN;
-uniform vec3 pCol[${HPARTS.length}]; uniform vec4 pMat[${HPARTS.length}]; uniform float clothTile[5];
+uniform vec3 pCol[${HPARTS.length}]; uniform vec4 pMat[${HPARTS.length}]; uniform float clothTile[5]; uniform vec3 trunkCol; uniform vec3 trunkCut;
 ${hq ? `uniform sampler2D clothArr;
 vec4 clothAt(vec2 p, float layer) { vec2 q = vec2(p.x, (${CL_PAD.toFixed(1)} + fract(p.y) * ${CL_S.toFixed(1)} + layer * ${CL_SLOT.toFixed(1)}) / ${(CL_SLOT * 5).toFixed(1)});
   vec2 k = vec2(1.0, ${(CL_S / (CL_SLOT * 5)).toFixed(6)}); return textureGrad(clothArr, q, dFdx(p) * k, dFdy(p) * k); }` : ''}
 vec3 hbBump(vec3 sp, vec3 sn, vec2 dH) { vec3 sx = normalize(dFdx(sp)), sy = normalize(dFdy(sp)), r1 = cross(sy, sn), r2 = cross(sn, sx); float det = dot(sx, r1); return normalize(abs(det) * sn - sign(det) * (dH.x * r1 + dH.y * r2)); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-	int hp = int(vPart + 0.5); vec4 hm = pMat[hp]; float hFlags = hm.w, hCloth = hm.z, hDet = 0.5, hRough = 0.5;
-	diffuseColor.rgb *= pCol[hp];
+	int hp = int(vPart + 0.5); vec4 hm = pMat[hp]; float hFlags = hm.w, hCloth = hm.z, hDet = 0.5, hRough = 0.5, hSkin = step(0.5, mod(floor(hFlags / 4.0), 2.0)), hBase = hm.x;
+	vec3 hCol = pCol[hp];
+	float hGar = 1.0;
+	if (mod(floor(hFlags / 8.0), 2.0) > 0.5) {   // a garment drawn on bare skin (trunks cut high at the hip, a gown to above the knee), in the body's rest pose (cm, z up)
+		float cut = trunkCut.x + abs(vRestP.x) * trunkCut.y, tr = smoothstep(cut - 0.4, cut + 0.4, vRestP.z) * smoothstep(trunkCut.z + 0.4, trunkCut.z - 0.4, vRestP.z);   // from the hem up to the waistband
+		float seam = max(smoothstep(1.2, 0.0, abs(vRestP.z - cut - 1.0)), smoothstep(1.0, 0.0, abs(vRestP.z - trunkCut.z + 2.1)) * 0.8);   // the stitched hem and the elastic waistband
+		hCol = mix(hCol, trunkCol * (1.0 - seam * 0.22), tr); hSkin *= 1.0 - tr; hBase = mix(hBase, 0.78, tr); hGar = tr;
+	}
+	if (hFlags > 15.5) {   // a hospital gown's print: small faded diamonds
+		vec2 q = abs(fract(vec2(vRestP.x + vRestP.y * 0.6, vRestP.z) / 3.4) - 0.5);
+		hCol = mix(hCol, hCol * vec3(0.66, 0.8, 0.9), smoothstep(0.2, 0.14, q.x + q.y) * hGar);
+	}
+	diffuseColor.rgb *= hCol;
 	${hq ? `{
 		float layer = max(hCloth, 0.0), tk = clothTile[int(layer)];
 		vec3 tw = pow(abs(normalize(vRestN)), vec3(4.0)); tw /= (tw.x + tw.y + tw.z);
@@ -415,18 +460,19 @@ vec3 hbBump(vec3 sp, vec3 sn, vec2 dH) { vec3 sx = normalize(dFdx(sp)), sy = nor
 		diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, clamp(band, 0.0, 1.0) * 0.8) + vec3(0.06, 0.05, 0.035) * thin;
 	}
 	if (mod(floor(hFlags / 2.0), 2.0) > 0.5 && vRestP.z < 2.8) diffuseColor.rgb *= 0.3;   // rubber sole`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = clamp(hm.x * mix(0.75, 1.15, hRough), 0.05, 1.0);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = clamp(hBase * mix(0.75, 1.15, hRough), 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor = hm.y;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 	${hq ? 'normal = hbBump(-vViewPosition, normal, vec2(dFdx(hDet), dFdy(hDet)) * step(-0.5, hCloth) * 1.5);   // the weave catches the light' : ''}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 	reflectedLight.indirectDiffuse *= vAO; reflectedLight.directDiffuse *= mix(1.0, vAO, 0.55); reflectedLight.indirectSpecular *= vAO;
-	if (hFlags > 3.5) {   // skin: light scattered under it. Shadowed sides keep a warm red, edges facing away glow a little
+	if (hSkin > 0.5) {   // skin: light scattered under it. Shadowed sides keep a warm red, edges facing away glow a little
 		float rim = 1.0 - max(dot(normal, normalize(vViewPosition)), 0.0);
 		reflectedLight.indirectDiffuse *= vec3(1.1, 0.96, 0.93); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(0.85, 0.22, 0.12) * 0.22 * rim * rim * vAO;
 	}`);
   };
   m.customProgramCacheKey = () => 'human-body-' + (hq ? 'hq' : 'lq');
+  m.userData.human = { cols, pMat, garment, cut, bare: SKINNED, drawn: DRAWN };   // what the shader was given (tests read it)
   D.mats.set(key, m); return m;
 }
 
@@ -444,15 +490,15 @@ export function makeSoldier(look, team, hq = true) {
   c.bones.forEach((b, i) => { if (b.p >= 0) bones[b.p].add(bones[i]); else root.add(bones[i]); });
   const tk = team === 'CT' ? 'CT' : 'T', MD = isHuman(L) && L.plain && hq ? (MODELS.hi[tk] || MODELS.lo[tk]) : null;   // the team's standard agent on Medium and up; bought agents and story looks keep their own costume until remodelled; phones keep the built soldier
   if (MD) return modelSoldier(MD, L, team, g, holder);
-  const human = isHuman(L) && D.meshes.some((m) => m.name.startsWith('human_'));
+  const human = isHuman(L) && D.meshes.some((m) => m.name.startsWith('human_')), civ = human && civLook(L), bareHead = !!L.real || civ;
   const mat = human ? null : material(team, tint, hq, L.glow ? { glow: L.glow, t: L.glowT || 'circuit' } : null, costumeOf(L));
   let humanHelm = null;
   if (human) {   // one skinned mesh for the whole body (+ the helmet on its own, hidden until worn or bought)
-    const sm = new THREE.SkinnedMesh(humanGeo(L.hat === 'shemagh', !!L.visor, !!L.real), humanBodyMat(L, team, hq)); sm.frustumCulled = false; root.add(sm);
+    const sm = new THREE.SkinnedMesh(humanGeo(L.hat === 'shemagh', !!L.visor, bareHead, !!L.belly && civ, bareSkin(L) || (civ && !!L.gown)), humanBodyMat(L, team, hq)); sm.frustumCulled = false; root.add(sm);
     const inv = c.bones.map(() => new THREE.Matrix4()), m0 = D.meshes.find((m) => m.name === 'human_shirt');
     m0.joints.forEach((j, k) => inv[j].copy(m0.inverses[k]));
     sm.bind(new THREE.Skeleton(bones, inv), m0.bind);
-    if (L.real && L.face) for (const f of faceParts(L.face) || []) { const fm = new THREE.SkinnedMesh(f.g, f.mat); fm.frustumCulled = false; root.add(fm); fm.bind(sm.skeleton, m0.bind); }   // hair, beard and brows on the story characters
+    if (bareHead && L.face) for (const f of faceParts(L.face) || []) { const fm = new THREE.SkinnedMesh(f.g, f.mat); fm.frustumCulled = false; root.add(fm); fm.bind(sm.skeleton, m0.bind); }   // hair, beard and brows on the story characters
     const hm = D.meshes.find((m) => m.name === 'human_helmet');
     if (hm) { const wear = L.hat === 'helmet', hs = new THREE.SkinnedMesh(hm.g, humanMat('human_helmet', L, team, hq)); hs.frustumCulled = false; root.add(hs); hs.bind(sm.skeleton, m0.bind); humanHelm = hs; hs.visible = wear; hs.userData.worn = wear; }
   }
@@ -471,14 +517,18 @@ export function makeSoldier(look, team, hq = true) {
   act.idle.play();
   const tpGun = new THREE.Group(); g.add(tpGun);
   const head = new THREE.Group(); g.add(head);
-  if (!human || (L.real && !HUMAN_HATS.has(L.hat))) hat(head, L);   // the human's headgear is fitted to its head (charbuild.py); a story character's own hat sits on the bare head
+  if (!human) hat(head, L);
+  else if (bareHead && !HUMAN_HATS.has(L.hat)) {   // the hats were modelled for the small built head, whose middle is 5 cm above the head bone; the human skull's middle is 17 cm above it and 3 cm further back (measured on the rest pose), so their own hat is lifted to sit on the skull, not over the eyes
+    const hg = new THREE.Group(); hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); head.add(hg); hat(hg, L, true);
+  }   // the human's headgear is fitted to its head (charbuild.py); a story character's own hat sits on the bare head
   // the gear you bought, worn on top of the uniform: a plate carrier with its pouches, a ballistic helmet
   const chest = new THREE.Group(); chest.visible = false; g.add(chest);
   const vest = gearMesh(vestParts(team)); chest.add(vest);
   const bomb = L.bombvest ? gearMesh(bombVestParts()) : null; if (bomb) { chest.add(bomb); chest.visible = true; }
+  const chain = L.chains && human ? gearMesh(chainParts()) : null; if (chain) { chest.add(chain); chest.visible = true; vest.visible = false; }   // (the human never shows the strap-on vest: it has its own)
   const helm = gearMesh(helmetParts(team)); helm.visible = false; head.add(helm);
-  const headCol = L.hat === 'balaclava' || (human && !L.hat) ? (L.hatColor || '#22231f') : L.hat === 'helmet' ? (L.hatColor || '#2a3646') : L.head || '#c89a74', armCol = L.arms || L.body || (team === 'CT' ? '#3c4e66' : '#7a6a4a');   // what a severed piece looks like (gore)
-  const r = { soldier: true, headCol, armCol, human, humanHelm, ownHat: !!L.real && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, tpKey: '', over: null, t: 0, dieDone: false };
+  const headCol = L.hat === 'balaclava' || (human && !bareHead && !L.hat) ? (L.hatColor || '#22231f') : L.hat === 'helmet' ? (L.hatColor || '#2a3646') : L.head || '#c89a74', armCol = L.arms || L.body || (team === 'CT' ? '#3c4e66' : '#7a6a4a');   // what a severed piece looks like (gore)
+  const r = { soldier: true, headCol, armCol, human, humanHelm, ownHat: bareHead && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, chain, tpKey: '', over: null, t: 0, dieDone: false };
   // where the head and hand sit relative to their bones at rest: lets props follow the animated bones
   g.updateMatrixWorld(true);
   r.headCorr = byName.Head.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(g.getWorldQuaternion(new THREE.Quaternion()));
@@ -1246,7 +1296,7 @@ function logBody(B, hq) {
 
 // joke agents keep their signature headgear, worn over the soldier's helmet (local origin = the head bone)
 let hatMat = null;
-function hat(head, L) {
+function hat(head, L, onHead = false) {   // onHead: on a bare human head (the face must stay open), not over the soldier's helmet
   if (!hatMat) hatMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'dyn');
   const c = L.hatColor || '#333', parts = [];
   const add = (geo, col, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
@@ -1260,10 +1310,22 @@ function hat(head, L) {
     case 'curlers': for (let k = 0; k < 5; k++) add(new THREE.CylinderGeometry(0.026, 0.026, 0.1, 8), c, -0.09 + k * 0.045, 0.3, 0.01 - (k % 2) * 0.04, Math.PI / 2); break;
     case 'beak': add(new THREE.ConeGeometry(0.045, 0.16, 8), c, 0, 0.13, -0.17, -Math.PI / 2); break;
     case 'stem': add(new THREE.CylinderGeometry(0.016, 0.022, 0.12, 6), c, 0.01, 0.33, 0, 0, 0, -0.2); break;
-    case 'mullet': add(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.2, 0.01); add(new THREE.BoxGeometry(0.2, 0.2, 0.06), c, 0, 0.05, 0.12); break;   // business up front, party in the back
+    case 'mullet': add(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, onHead ? 0.25 : 0.2, 0.01, 0, 0, 0, onHead ? 0.9 : 1, onHead ? 0.8 : 1, 1); add(new THREE.BoxGeometry(0.2, 0.2, 0.06), c, 0, 0.05, 0.12); break;   // business up front, party in the back
     case 'headset': add(new THREE.TorusGeometry(0.135, 0.014, 6, 16, Math.PI), c, 0, 0.18, 0); for (const sd of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 12), c, sd * 0.135, 0.13, 0, 0, 0, Math.PI / 2); add(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), c, -0.11, 0.08, -0.08, 0.9, 0, 0); break;
-    case 'toque': add(new THREE.CylinderGeometry(0.115, 0.1, 0.12, 14), c, 0, 0.3, 0); add(new THREE.SphereGeometry(0.14, 14, 9), c, 0, 0.4, 0, 0, 0, 0, 1, 0.6, 1); break;   // tall chef's hat
-    case 'bob': add(new THREE.SphereGeometry(0.15, 14, 10), c, 0, 0.16, 0.025, 0, 0, 0, 1.05, 1, 1.05); add(new THREE.BoxGeometry(0.2, 0.05, 0.06), c, 0.03, 0.24, -0.11, 0, 0, -0.25); break;   // can I speak to your manager
+    case 'toque': if (L.ushanka && onHead) {   // a fur hat: a low crown, the flaps folded up all round and tied on top, a brass badge
+        const fur = '#' + new THREE.Color(c).multiplyScalar(1.28).getHexString();
+        add(new THREE.SphereGeometry(0.125, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.222, 0, 0, 0, 0, 0.97, 0.74, 1.1);
+        add(new THREE.CylinderGeometry(0.131, 0.127, 0.062, 16, 1, true), fur, 0, 0.243, 0, 0, 0, 0, 0.97, 1, 1.1);
+        for (const sd of [-1, 1]) add(new THREE.BoxGeometry(0.03, 0.075, 0.1), fur, sd * 0.118, 0.262, 0.012, 0, 0, sd * -0.1);   // the ear flaps, turned up
+        add(new THREE.BoxGeometry(0.1, 0.07, 0.022), fur, 0, 0.262, -0.137, -0.08);                                             // the front flap
+        add(new THREE.CylinderGeometry(0.014, 0.014, 0.008, 10), '#b08a3a', 0, 0.262, -0.151, Math.PI / 2);                     // the badge
+        break; }
+      add(new THREE.CylinderGeometry(0.115, 0.1, 0.12, 14), c, 0, 0.3, 0); add(new THREE.SphereGeometry(0.14, 14, 9), c, 0, 0.4, 0, 0, 0, 0, 1, 0.6, 1); break;   // tall chef's hat
+    case 'bob': if (onHead) {   // a shell of hair open at the face (the opening is 46 degrees either side of straight ahead), with its inside closed so no gap shows at the cheeks
+        const shell = () => new THREE.SphereGeometry(0.15, 16, 10, Math.PI * 1.5 + 0.8, Math.PI * 2 - 1.6, 0, Math.PI * 0.74);
+        add(shell(), c, 0, 0.16, 0.03, 0, 0, 0, 0.84, 1, 0.98); add(shell(), '#' + new THREE.Color(c).multiplyScalar(0.45).getHexString(), 0, 0.16, 0.03, 0, 0, 0, -0.82, 0.985, 0.96);
+        add(new THREE.SphereGeometry(0.128, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.36), c, 0, 0.17, 0.02, 0, 0, 0, 0.98, 1, 1.12);   // the crown, closed over the forehead
+      } else add(new THREE.SphereGeometry(0.15, 14, 10), c, 0, 0.16, 0.025, 0, 0, 0, 1.05, 1, 1.05); if (!onHead) add(new THREE.BoxGeometry(0.2, 0.05, 0.06), c, 0.03, 0.24, -0.11, 0, 0, -0.25); break;   // can I speak to your manager
     case 'dunce': add(new THREE.ConeGeometry(0.125, 0.52, 16), c, 0, 0.47, 0.01); add(new THREE.TorusGeometry(0.122, 0.018, 6, 18), '#e8b820', 0, 0.22, 0.01, Math.PI / 2);   // hazmat hood visor + a dunce cap; purely cosmetic (hitboxes are fixed boxes in weapons.js)
       add(new THREE.BoxGeometry(0.2, 0.09, 0.03), '#1c2a30', 0, 0.14, -0.155); break;
     case 'cone': add(new THREE.ConeGeometry(0.11, 0.32, 14), c, 0, 0.38, 0); add(new THREE.CylinderGeometry(0.08, 0.09, 0.03, 14), '#ffffff', 0, 0.36, 0); add(new THREE.BoxGeometry(0.26, 0.02, 0.26), c, 0, 0.22, 0); break;
@@ -1299,7 +1361,7 @@ function betaTag() {
 // ---- bought gear: kevlar (a plate carrier) and a helmet, shown only while the player has them ----
 export function setGear(r, armor, helmet) { if (!r || !r.chest) return; if (r.model) return; r.vest.visible = armor > 0 && !r.human;   // a real operator already wears his plate carrier and helmet
     // the human has its own plate carrier
-   r.chest.visible = armor > 0 || !!r.bomb; r.helm.visible = !!helmet && armor > 0 && !r.human;
+   r.chest.visible = armor > 0 || !!r.bomb || !!r.chain; r.helm.visible = !!helmet && armor > 0 && !r.human;
   if (r.humanHelm) r.humanHelm.visible = r.humanHelm.userData.worn || (!!helmet && armor > 0 && !r.ownHat); }   // a story character keeps their own hat
 let gearMat = null;
 function rbox(w, h, d, rad = 0.012) {   // a box with rounded edges (pads and plates aren't sharp)
@@ -1357,6 +1419,18 @@ function helmetParts(team) {
   return P;
 }
 // a suicide vest, the cartoon kind: sticks of dynamite on a harness, wires everywhere, a timer with a red light
+// two gold chains for the human body: round the back of the neck, over the collarbones and down onto the chest (measured on
+// the body's rest pose; local frame: the upper spine bone at 1.393 m up and 0.037 m back, rig facing -z)
+function chainParts() {
+  const P = [], at = (x, y, z) => new THREE.Vector3(x, y - 1.393, z - 0.037);
+  const loop = (drop, zf, rad, col) => {
+    const pts = [at(0, 1.532, 0.158), at(0.074, 1.518, 0.078), at(0.07, 1.476, -0.086), at(0.04, drop + 0.045, zf + 0.007), at(0, drop, zf), at(-0.04, drop + 0.045, zf + 0.007), at(-0.07, 1.476, -0.086), at(-0.074, 1.518, 0.078)];
+    P.push(painted(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.5), 56, rad, 5, true), col, 0, 0, 0));
+  };
+  loop(1.355, -0.131, 0.0062, '#e2b33a'); loop(1.415, -0.124, 0.0046, '#f0c95a');
+  P.push(painted(new THREE.CylinderGeometry(0.021, 0.021, 0.006, 14), '#e8bd48', 0, 1.33 - 1.393, -0.134 - 0.037, Math.PI / 2 - 0.12));   // the medallion
+  return P;
+}
 function bombVestParts() {
   const P = [];
   for (const sd of [-1, 1]) P.push(painted(rbox(0.045, 0.02, 0.29, 0.006), '#1a1a1a', sd * 0.09, 0.15, 0));   // harness straps
