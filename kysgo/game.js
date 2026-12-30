@@ -662,7 +662,6 @@ export default function start({ cfg, E, N, smoke }) {
     let govMin = gfx.pixelBand(devicePixelRatio || 1).min;
     let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0, secT = 0, secN = 0, secLate = 0, playT = 0, capAcc = 0;
     on(window, 'pagehide', () => gfx.bootMark(false)); on(document, 'visibilitychange', () => { if (document.hidden) gfx.bootMark(false); });   // left normally: not a crash
-    // Auto: still under ~40 fps at the lowest resolution step -> one preset down (the map is rebuilt lighter)
     // the console's Auto (graphics.js autoTick), once a second: an extra it added goes, pixels drop, or a profile down,
     // within seconds of missed frames; an extra comes on only after 20 clean seconds at the top of the band
     const autoAct = (act) => {
@@ -670,9 +669,10 @@ export default function start({ cfg, E, N, smoke }) {
       else if (act === 'boost' || act === 'unboost') { P = gfx.p; post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0; }
       govMin = gfx.pixelBand(devicePixelRatio || 1).min; gov = mkGov(act === 'step' ? null : gfx.wantScale ?? scale);
     };
+    // Auto: still under ~40 fps at the lowest resolution step -> one preset down (the map is rebuilt lighter)
     const autoCheck = (dt) => {
       if (!AUTO || !W || uiOpen || dt > 0.5) return;
-      if (gfx.xbox) { secT += dt; secN++; playT += dt; if (dt > 0.0234) secLate++;   // late: the frame missed its 60 Hz slot (1.4 x 16.7 ms)
+      if (gfx.xbox) { secT += dt; secN++; playT += dt; if (dt * 1000 > (P.targetMs || 16.7) * 1.4) secLate++;   // late: the frame missed its slot (1.4 x the profile's frame time: 23 ms at 60 fps)
         if (secT >= 1) { const act = gfx.autoTick({ avg: secT / secN, late: secLate / secN, scale, band: gfx.pixelBand(devicePixelRatio || 1), dpr: devicePixelRatio || 1, t: playT }); secT = 0; secN = 0; secLate = 0; if (act) { autoAct(act); perfSum = 0; perfN = 0; return; } } }
       perfSum += dt; perfN++; if (perfSum < 4) return;
       const avg = perfSum / perfN; perfSum = 0; perfN = 0;

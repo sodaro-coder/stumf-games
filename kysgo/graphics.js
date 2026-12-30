@@ -319,7 +319,7 @@ export class GraphicsSettingsManager {
   // failures on this console it is not tried again by itself). With vsync a frame time cannot show how much room is
   // left, only that every frame arrived: so "headroom" here means exactly that, measured, and nothing more.
   autoTick(win) {
-    if (!this.auto || !this.xbox || win.t < 6) return null;   // (loading stalls and first-use uploads are not the GPU's steady state)
+    if (!this.auto || !this.xbox || win.t < 10) return null;   // (loading stalls and first-use uploads are not the GPU's steady state)
     const c = this.climb, band = win.band, target = (band.targetMs || 16.7) / 1000, top = this.tier === 'xbox';
     if (c.ceilUntil && win.t >= c.ceilUntil) { c.ceilUntil = 0; this.scaleCeil = Infinity; this.wantScale = win.scale; return 'band'; }
     if (win.late >= 0.1 || win.avg > target * 1.2) {
