@@ -135,3 +135,13 @@ export async function models() {
   check('34 guns have a real model on disk at both tiers (the 553 is built in code)', gone.length === 0 && Object.keys(M.REAL_GUN).length === 34 && !M.REAL_GUN.sg553, gone.join(' ') + ' ' + Object.keys(M.REAL_GUN).length);
   check('every part the game looks for by name is in its model file', unmatched.length === 0, unmatched.join(' | '));
 }
+
+export async function wiring() {
+  console.log('weapons: how the game uses them (read from game.js)');
+  const { readFileSync } = await import('node:fs'); const g = readFileSync(new URL('game.js', K), 'utf8'), c = readFileSync(new URL('chars.js', K), 'utf8');
+  check('the first-person reload runs on the weapon\'s own reload time (0..1 of w.reload), whatever the gun', /reloadPose\(vm, w, me\.reload > 0 && w \? 1 - me\.reload \/ w\.reload : -1\)/.test(g));
+  check('a shot kicks the view model\'s springs and the shooter\'s rig; neither touches the timers', /vmRec\.kick\(handlingOf\(w\), me\.ads\)/.test(g) && /tpKick\(r, W_BY_ID\[m\.wid\]\)/.test(g) && !/me\.(cd|deploy|reload)\s*[*+\-]?=[^=][^;]*handlingOf/.test(g));
+  check('effects are stepped once a frame from fixed pools and sized by the settings key fxDensity', /gunFx\.tick\(dt\)/.test(g) && /S\.fxDensity \?\? 1/.test(g) && !/new THREE\.Line\(/.test(g.slice(g.indexOf('const gunFx'), g.indexOf('const gunFx') + 4000)));
+  check('brass leaves from the gun\'s own port in first and third person', /function ejectFP/.test(g) && /function ejectTP/.test(g) && /portOf\(w\)/.test(g));
+  check('the soldier\'s reload reads its length from the weapon class', /r\.reloadS && r\.reloadS\.t/.test(c) && /tpRecoilStep\(r, dt\)/.test(c));
+}

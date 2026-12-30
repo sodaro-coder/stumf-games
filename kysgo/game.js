@@ -1183,7 +1183,7 @@ export default function start({ cfg, E, N, smoke }) {
     // The hit itself is decided at the trigger pull (see KYSGO.md, Stage 10: travel time)
     const fxD = () => S.fxDensity ?? 1;
     const gunFx = createGunFx({ scene: fx, hq: !!P.hqModels, density: fxD, ground: (x, z, y) => (W ? W.groundAt(x, z, y) : 0), top: (x, z) => (W && W.topAt ? W.topAt(x, z) : -1e9),
-      onBounce: (x, y, z, hull, wall) => audio.at('case', x, y, z, cam, wall ? 12 : 14, wall ? 'metal' : hull ? 'shell' : W.matName(W.mat[W.idx(Math.floor(x), Math.floor(z))])) });
+      onBounce: (x, y, z, hull, wall) => audio.at('case', x, y, z, cam, wall ? 12 : 14, wall ? 'metal' : hull ? 'shell' : W ? W.matName(W.mat[W.idx(Math.floor(x), Math.floor(z))]) : 'concrete') });
     const tracer = (a, b, wid) => { const cal = calOf(wid); gunFx.tracer(a[0], a[1], a[2], b[0], b[1], b[2], cal ? cal.v : 700); };
     // a point on the first-person gun (gun space) as a place in the world. The gun is drawn by its own camera with its own
     // field of view, so the point is carried across to the same place on the screen

@@ -1277,7 +1277,8 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
       const P = gunParts(src), cyl = src.getObjectByName('cyl');
       if (cyl) {   // a revolver's cylinder: on a crane hinged under its left side, so it swings out to the left (rotation.z) for the reload
         const bb = new THREE.Box3().setFromObject(cyl), piv = new THREE.Group(); g.worldToLocal(bb.min); g.worldToLocal(bb.max);
-        piv.position.set(Math.min(bb.min.x, bb.max.x) + Math.abs(bb.max.x - bb.min.x) * 0.3, Math.min(bb.min.y, bb.max.y) - 0.002, (bb.min.z + bb.max.z) / 2); g.add(piv); g.updateMatrixWorld(true); piv.attach(cyl); ud.cyl = piv; }
+        piv.position.set(Math.min(bb.min.x, bb.max.x) + Math.abs(bb.max.x - bb.min.x) * 0.3, Math.min(bb.min.y, bb.max.y) - 0.002, (bb.min.z + bb.max.z) / 2); g.add(piv); g.updateMatrixWorld(true); piv.attach(cyl); ud.cyl = piv;
+        if (!ud.magGroup && ud.leftArm) { ud.magGroup = new THREE.Group(); g.add(ud.magGroup); ud.magPos = piv.position.clone().add(new THREE.Vector3(-0.02, 0.015, 0)); } }   // (an empty stand-in for the magazine, at the open cylinder: the reload's hand path and timing run off it, so the speed-loader hand goes to the cylinder)
       // no magazine to be had from the model (it is one shell, the magazine inside the grip): the built magazine stands in,
       // drawn only while it is out of the gun (game.js reloadPose)
       if (!P.mag && ud.magGroup && !ud.cyl && !(W_BY_ID[id] || {}).shellReload && (W_BY_ID[id] || {}).reload) { ud.magGroup.traverse((c) => { if (c.isMesh) c.visible = true; }); ud.magGroup.visible = false; ud.magGhost = true; }
