@@ -48,3 +48,24 @@ export default async function () {
   { const B = MAPS.mansion.build(); const W = build('mansion', 'high'); W.useLight(); const g = Wm.LIGHT.wxG.value; check('a map sets its own weathering and damp (mansion: kept up, wet street)', Math.abs(g.x - B.weathering) < 1e-6 && Math.abs(g.y - 0.55) < 1e-6, [g.x, g.y, g.z].join(',')); W.dispose(); }
   { const { applyWeather } = await import(new URL('weather.js', K)); const W = buildWorld({ tex: { canvas: () => null } }, { ...MAPS.barracks, build: () => applyWeather(MAPS.barracks.build(), 'rain') }, new THREE.Scene(), 1, { bakeK: 2, probes: false, streamDelay: 1e9 }); W.useLight(); check('rain wets every map fully', Wm.LIGHT.wxG.value.y === 1); W.dispose(); }
 }
+
+export async function air() {
+  console.log('environments: wind, dust and haze');
+  const Wx = await import(new URL('weather.js', K)), M = await import(new URL('models.js', K));
+  check('no dust on the Performance tiers; more with each tier above', Wx.moteCount('potato') === 0 && Wx.moteCount('low') === 0 && Wx.moteCount('medium') > 0 && Wx.moteCount('high') > Wx.moteCount('medium') && Wx.moteCount('ultra') > Wx.moteCount('high') && Wx.moteCount('ultra', 2.4) <= 2200, [Wx.moteCount('medium'), Wx.moteCount('high'), Wx.moteCount('ultra')].join('/'));
+  check('rain and snow weather keep their own particles: no motes on top', Wx.motesFor(Wx.applyWeather(MAPS.barracks.build(), 'rain')) === null && Wx.motesFor(MAPS.outpost.build()).kind === 'snow' && Wx.motesFor(MAPS.dust.build()).kind === 'dust');
+  const put = (id) => { const W = build(id, 'high'); for (const p of W.B.props) { const y = W.H(Math.floor(p.x), Math.floor(p.z)), rf = W.roofAt(p.x, p.z); W.group.add(M.makeProp({ ...p, y, fit: rf > y + 1 ? rf - y : 0 })); } return W; };
+  const propAt = (W, type, potted) => { const ps = W.B.props.filter((p) => p.type === type); return W.group.children.find((g) => g.isGroup && !!g.userData.potted === potted && ps.some((p) => p.x === g.position.x && p.z === g.position.z)); };
+  const Wb = put('barracks'), fx = new Wx.EnvFx(), sc = new THREE.Scene(); fx.update(Wb, new THREE.PerspectiveCamera(), 0.016, 'high', sc, Wm.LIGHT);
+  const tree = propAt(Wb, 'tree', false), barrel = propAt(Wb, 'barrel', false), tm = tree.children[0].material, bm = barrel.children[0].material;
+  check('an outdoor tree sways (its own copy of the material), the barrel beside it does not', tm !== bm && tm.customProgramCacheKey().endsWith('-sway') && !bm.customProgramCacheKey().endsWith('-sway'), tm.customProgramCacheKey());
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <bumpmap_pars_fragment>\n#include <map_fragment>\n#include <lights_fragment_end>' }; tm.onBeforeCompile(sh);
+  check('the sway is added to the lit prop shader, not instead of it', sh.uniforms.windT === Wx.WIND.t && sh.uniforms.shTex === Wm.LIGHT.shTex && /windV\.x \* bend/.test(sh.vertexShader) && /vWP = /.test(sh.vertexShader));
+  check('dust for the map: one draw call in the scene, sized by the tier', fx.motes && sc.children.length === 1 && fx.motes.n === Wx.moteCount('high', MAPS.barracks.build().motes.density), String(fx.motes && fx.motes.n));
+  const t0 = Wx.WIND.t.value; fx.update(Wb, new THREE.PerspectiveCamera(), 0.5, 'high', sc, Wm.LIGHT); check('the wind clock runs with the frame time', Math.abs(Wx.WIND.t.value - t0 - 0.5) < 1e-9);
+  const Wh = put('hospital'); fx.update(Wh, new THREE.PerspectiveCamera(), 0.016, 'low', sc, Wm.LIGHT);
+  const potted = propAt(Wh, 'palm', true);
+  check('a new map frees the old dust; Performance gets none; a potted palm indoors stays still', fx.motes === null && sc.children.length === 0 && potted && potted.children.every((c) => !c.material.customProgramCacheKey || !c.material.customProgramCacheKey().endsWith('-sway')));
+  Wb.useLight(); const fg = Wm.LIGHT.fogX.value; check('a map sets its haze (barracks at dawn: ground mist the sun shines through); copied maps have none', fg.x > 0 && fg.y > 0 && (() => { const Wd = build('dust', 'low'); Wd.useLight(); const ok = Wm.LIGHT.fogX.value.x === 0 && Wm.LIGHT.fogX.value.y === 0; Wd.dispose(); return ok; })(), [fg.x, fg.y].join(','));
+  Wb.dispose(); Wh.dispose();
+}

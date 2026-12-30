@@ -140,6 +140,14 @@ export const macroTex = (size = 64) => {
 };
 // weathering and wetness for the map on screen: [how weathered 0..1.5, how wet 0..1, puddle level (lower = more water), 0]
 LIGHT.wxG = { value: new THREE.Vector4(0.6, 0, 0.6, 0) };
+// the air over the map on screen: [how much the haze brightens towards the sun, how much it thins with height, the height it thins from, 0]
+LIGHT.fogX = { value: new THREE.Vector4(0, 0, 0, 0) };
+THREE.ShaderChunk.kys_fog = `#ifdef USE_FOG
+  {
+    float ff = smoothstep(fogNear, fogFar, vFogDepth) * (1.0 - fogX.y * smoothstep(1.5, 12.0, vWP.y - fogX.z));   // haze lies on the ground: rooftops stand clear of it
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * (1.0 + fogX.x * pow(max(dot(-Vd, sunDir), 0.0), 5.0)), ff);   // and glows where you look towards the sun
+  }
+#endif`;
 // ---- the world's surface shader: a lean custom one (texture, sky + sun light, baked shadow/AO, fog, tone mapping).
 // Map surfaces cover most of the screen, so this is what decides the frame rate on weak machines: ~3 texture reads
 // and a few multiplies per pixel, versus three's general lighting shader. Bump detail is added on High only.
@@ -155,6 +163,7 @@ void main() {
 const FAST_FS = `varying vec2 vUv; varying vec3 vWP; varying vec3 vWN;
 uniform sampler2D map; uniform sampler2D shTex; uniform sampler2D macroTex; uniform vec4 shInfo; uniform float bakeOn;
 uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyCol; uniform vec3 gndCol; uniform vec3 tint; uniform float mipBias;
+uniform vec4 fogX;
 #ifdef WEATHER
 uniform vec4 wx; uniform vec4 wxG;   // this material's [stains, rain streaks, cracks, takes water]; the map's (LIGHT.wxG)
 #endif
@@ -286,7 +295,7 @@ void main() {
   gl_FragColor = vec4(col, 1.0 - smoothK * 0.98);   // alpha carries it (1 = matte, as every other material writes)
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
+  #include <kys_fog>
 }`;
 let whiteT = null, flatN = null;
 export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null } = {}) {
@@ -294,7 +303,7 @@ export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null
   const m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsLib.fog, map: { value: map }, bumpMap: { value: bump }, tint: { value: new THREE.Color(color) }, shTex: LIGHT.shTex, shInfo: LIGHT.shInfo, macroTex: LIGHT.macro, bakeOn: LIGHT.bake,
       sunDir: LIGHT.sunDir, sunCol: LIGHT.sunCol, skyCol: LIGHT.skyCol, gndCol: LIGHT.gndCol, nMap: { value: nmap }, nOn: { value: nmap ? 1 : 0 }, dMap: { value: detail }, mipBias: LIGHT.mipBias,
-      dsTex0: LIGHT.dsTex0, dsTex1: LIGHT.dsTex1, dsMat0: LIGHT.dsMat0, dsMat1: LIGHT.dsMat1, dsInfo: LIGHT.dsInfo, wx: { value: new THREE.Vector4(...(weather || [0, 0, 0, 0])) }, wxG: LIGHT.wxG },
+      dsTex0: LIGHT.dsTex0, dsTex1: LIGHT.dsTex1, dsMat0: LIGHT.dsMat0, dsMat1: LIGHT.dsMat1, dsInfo: LIGHT.dsInfo, wx: { value: new THREE.Vector4(...(weather || [0, 0, 0, 0])) }, wxG: LIGHT.wxG, fogX: LIGHT.fogX },
     vertexShader: FAST_VS, fragmentShader: FAST_FS, fog: true, side, defines: {},
   });
   if (bump) m.defines.BUMP = ''; if (macro) m.defines.MACRO = ''; if (shadows) m.defines.DSHADOW = ''; if (weather && macro && nmap) m.defines.WEATHER = '';   // (needs the variation layer and the roughness path)
@@ -539,7 +548,8 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   }
   const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);   // the tiers that draw weathering (Medium and up)
   let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
-    LIGHT.wxG.value.set(B.weathering ?? 0.6, B.precip === 'rain' ? 1 : B.damp || 0, B.puddles ?? 0.6, 0); };
+    LIGHT.wxG.value.set(B.weathering ?? 0.6, B.precip === 'rain' ? 1 : B.damp || 0, B.puddles ?? 0.6, 0);
+    const hz = B.haze || [0, 0, 0]; LIGHT.fogX.value.set(hz[0], hz[1], hz[2] || 0, 0); };
   // is the sun hitting this point? (CPU side of the same bake: the first-person arms darken in the shade)
   const sunAt = (x, y, z) => {
     const tx = Math.min(TW - 1, Math.max(0, Math.floor(x * K))), tz = Math.min(TD - 1, Math.max(0, Math.floor(z * K)));
