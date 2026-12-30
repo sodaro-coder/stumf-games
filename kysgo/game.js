@@ -8,7 +8,7 @@ import { buildWorld, LIGHT, pruneTx } from './world.js';
 import { WEATHER, applyWeather, Precip } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
 import { KIT_BY_ID, playKit } from './musickits.js';
-import { GraphicsSettingsManager, DynamicShadows, markCaster } from './graphics.js';
+import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash } from './graphics.js';
 import { PVSCuller, decodePVS, mapHash } from './pvs.js';
 import { PVS_DATA } from './pvs_data.js';
 import { BAKE } from './bake_data.js';
@@ -403,7 +403,9 @@ export default function start({ cfg, E, N, smoke }) {
     try { if (shotR) { shotR.dispose(); shotR.forceContextLoss(); shotR = null; } } catch (e) { shotR = null; }
     try { releaseThumbs(); } catch (e) { /* none */ }
     const renderer = makeRenderer(P);
-    if (!renderer) { webglHelp(); return; }
+    if (!renderer) { ended = true; try { if (session) session.leave(); if (lobby) lobby.close(); } catch (e) { /* never joined */ } webglHelp(); return; }   // no 3D here: don't leave an online seat and lobby entry behind
+    // everything this match hangs on the page or a timer is listed here, so quit() can take all of it down again
+    const offs = [], on = (t, type, fn, o) => { t.addEventListener(type, fn, o); offs.push(() => t.removeEventListener(type, fn, o)); };
     gfx.probe(renderer);
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
     renderer.domElement.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
@@ -599,7 +601,9 @@ export default function start({ cfg, E, N, smoke }) {
     // the HDR pass needs float render targets; many Android GPUs can't render to them, so check rather than assume
     const postOn = () => gfx.postOn;
     // if the phone's GPU gives up (context lost), drop to Potato and restart instead of leaving a black screen
-    renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (smoke) return; try { S.quality = 0; saveSet(S); localStorage.setItem('cs:autoq', gfx.tier === 'high' || gfx.tier === 'ultra' ? '0.75' : '0.5'); } catch (er) { /* private mode */ } toast('Graphics crashed on this device: restarting on the lightest settings (Auto steps back up when it can)'); setTimeout(() => location.reload(), 1500); });
+    on(renderer.domElement, 'webglcontextlost', (e) => { e.preventDefault(); if (smoke || ended) return; const fixed = !!(+S.quality), c = afterCrash(S.quality, gfx.tier);
+      try { S.quality = c.quality; saveSet(S); if (c.autoq != null) localStorage.setItem('cs:autoq', String(c.autoq)); } catch (er) { /* private mode */ }
+      toast(fixed ? 'Graphics crashed on this device: restarting one quality step lower (you can change it back in Settings)' : 'Graphics crashed on this device: restarting on the lightest settings (Auto steps back up when it can)'); setTimeout(() => location.reload(), 1500); });
     const _dbs = new THREE.Vector2(), _cc = new THREE.Color();
     const postTarget = () => {
       const v = renderer.getDrawingBufferSize(_dbs), w = Math.max(1, v.x | 0), h = Math.max(1, v.y | 0);
@@ -633,7 +637,7 @@ export default function start({ cfg, E, N, smoke }) {
     const mkGov = () => { const b = gfx.pixelBand(devicePixelRatio || 1); return E.qualityGovernor((s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); }, { start: b.start, max: b.max, min: b.min, targetMs: b.targetMs }); };
     let govMin = gfx.pixelBand(devicePixelRatio || 1).min;
     let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0;
-    addEventListener('pagehide', () => gfx.bootMark(false)); document.addEventListener('visibilitychange', () => { if (document.hidden) gfx.bootMark(false); });   // left normally: not a crash
+    on(window, 'pagehide', () => gfx.bootMark(false)); on(document, 'visibilitychange', () => { if (document.hidden) gfx.bootMark(false); });   // left normally: not a crash
     // Auto: still under ~40 fps at the lowest resolution step -> one preset down (the map is rebuilt lighter)
     const autoCheck = (dt) => {
       if (!AUTO || !W || uiOpen || dt > 0.5) return;
@@ -650,7 +654,7 @@ export default function start({ cfg, E, N, smoke }) {
     // triangles per frame, and the tier, for tuning on a real machine. Counted over every pass of the frame.
     const fpsM = S.fps ? (() => {
       const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:6px;top:6px;font:12px/1.35 monospace;color:#bff;background:rgba(0,0,0,.45);padding:3px 6px;border-radius:4px;z-index:60;pointer-events:none;white-space:pre';
-      document.body.appendChild(box); renderer.info.autoReset = false;
+      document.body.appendChild(box); offs.push(() => box.remove()); renderer.info.autoReset = false;
       let n = 0, t = 0, worst = 0, calls = 0, tris = 0;
       return (dt) => { n++; t += dt; worst = Math.max(worst, dt); calls += renderer.info.render.calls; tris += renderer.info.render.triangles; renderer.info.reset();
         if (t >= 1) { box.textContent = `${n} fps  ${(t / n * 1000).toFixed(1)} ms (worst ${(worst * 1000).toFixed(0)})\n${gfx.name}  scale ${scale.toFixed(2)}\n${Math.round(calls / n)} draws  ${Math.round(tris / n / 1000)}k tris`; n = 0; t = 0; worst = 0; calls = 0; tris = 0; } };
@@ -1273,7 +1277,9 @@ export default function start({ cfg, E, N, smoke }) {
       if (e.code === 'Tab' || e.code === 'Space' || (e.ctrlKey && /Key[WSDAEQRTFGB]/.test(e.code))) e.preventDefault();
       if (e.repeat) return; keys.add(e.code); pressed.add(e.code);
     };
-    const onKeyUp = (e) => { keys.delete(e.code); if (e.code === 'KeyV') talk(false); };
+    // V online: hold it to talk, tap it for the first radio menu (it used to do both at once)
+    let vDownAt = 0, vTapAt = -1e9, vTimer = 0; const V_HOLD = 220;
+    const onKeyUp = (e) => { keys.delete(e.code); if (e.code === 'KeyV') { clearTimeout(vTimer); if (session && vDownAt && performance.now() - vDownAt < V_HOLD) vTapAt = performance.now(); vDownAt = 0; talk(false); } };
     addEventListener('keydown', onKey); addEventListener('keyup', onKeyUp);
     // ---- voice chat: hold V to talk; you hear your own team only (peer-to-peer, no server) ----
     let mic = null, micAsk = false; const voiceEls = new Map();
@@ -1286,18 +1292,19 @@ export default function start({ cfg, E, N, smoke }) {
       if (mic) mic(!!on && keys.has('KeyV'));
       talkTag.style.display = mic && on && keys.has('KeyV') ? 'block' : 'none';
     }
-    addEventListener('keydown', (e) => { if (e.code === 'KeyV' && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) talk(true); });
+    on(window, 'keydown', (e) => { if (e.code === 'KeyV' && !e.repeat && !(e.target && e.target.tagName === 'INPUT')) { vDownAt = performance.now(); clearTimeout(vTimer); vTimer = setTimeout(() => { if (!ended && keys.has('KeyV')) talk(true); }, V_HOLD); } });
+    offs.push(() => clearTimeout(vTimer));
     const voiceMute = () => { for (const [peer, a] of voiceEls) { const r = st.roster.get(peer); a.muted = !!S.noVoice || !r || r.team !== me.team; a.volume = Math.min(1, (S.voiceVol == null ? 1 : S.voiceVol)); } };
     // ---- ping: the host times every player, players time the host ----
     const pingTag = document.createElement('div'); pingTag.className = 'cs'; pingTag.style.cssText = 'position:fixed;right:8px;top:4px;z-index:60;font:600 11px system-ui;color:#9aa6b4;pointer-events:none';
     document.body.appendChild(pingTag);
-    addEventListener('blur', () => { keys.clear(); mouseBtn = [false, false, false]; });
+    on(window, 'blur', () => { keys.clear(); mouseBtn = [false, false, false]; });
     const onMove = (e) => { if (locked) { mdx += e.movementX; mdy += e.movementY; } };
     const onDown = (e) => { if (!locked && !uiOpen && !E.input.touch.active) { lock(); return; } mouseBtn[e.button] = true; pressed.add('M' + e.button); };
     const onUp = (e) => { mouseBtn[e.button] = false; };
     addEventListener('mousemove', onMove); renderer.domElement.addEventListener('mousedown', onDown); addEventListener('mouseup', onUp);
-    addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('wheel', (e) => { if (locked) pressed.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp'); }, { passive: true });
+    on(window, 'contextmenu', (e) => e.preventDefault());
+    on(window, 'wheel', (e) => { if (locked) pressed.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp'); }, { passive: true });
     const onLock = () => { locked = document.pointerLockElement === renderer.domElement; if (!locked && !uiOpen && !ended && !smoke && !campHold && !loadMenu) openPause(); };   // the story hub / cards free the mouse on purpose
     document.addEventListener('pointerlockchange', onLock);
     // raw mouse where the browser supports it (no OS acceleration, lower latency), else the plain lock
@@ -1580,7 +1587,7 @@ export default function start({ cfg, E, N, smoke }) {
     }
     function stopReplay() { if (!rp) return; const b = rp.back; uiOpen = rp.ui0; rp = null; hud.replayBar(false); kcRestore(); b && b(); }
     let rpDrag = null;
-    addEventListener('mousemove', (e) => { if (!rp || rp.follow || !(e.buttons & 1) || e.target.closest('.cs-rpbar')) return; rp.cam.yaw -= e.movementX * 0.004; rp.cam.pitch = Math.max(-1.5, Math.min(1.5, rp.cam.pitch - e.movementY * 0.004)); });
+    on(window, 'mousemove', (e) => { if (!rp || rp.follow || !(e.buttons & 1) || e.target.closest('.cs-rpbar')) return; rp.cam.yaw -= e.movementX * 0.004; rp.cam.pitch = Math.max(-1.5, Math.min(1.5, rp.cam.pitch - e.movementY * 0.004)); });
     void rpDrag;
     function kcStart(kid, name) {
       if (!st.players.has(kid) || kcBuf.length < 20) return false;
@@ -1621,7 +1628,7 @@ export default function start({ cfg, E, N, smoke }) {
       clearTimeout(r.to); try { r.m.stop(); } catch (e) { /* gone */ }
       toast(`🎬 Clip saved: the last ${secs} seconds`);
     }
-    if (S.replay) setTimeout(() => replayOn(true), 3000);
+    if (S.replay) { const rpTo = setTimeout(() => { if (!ended) replayOn(true); }, 3000); offs.push(() => clearTimeout(rpTo)); }
     // spectating: you see through their eyes like a player would, their gun in their hands (attachments too), their
     // aim smoothed the way a person's view moves, flashes and kick when they fire
     let svm = null, svmKey = '', specYaw = 0, specPitch = 0, specKick = 0, specFlashT = 0, specBob = 0, specId = null, svmArms = null, svmKind = 'rifle'; const specArmsBy = new Map();
@@ -2112,7 +2119,8 @@ export default function start({ cfg, E, N, smoke }) {
           else toast('Get closer to a wall to spray');
         }
         if (kp('KeyT') && me.alive) { radioOpen = 'emote'; hud.emoteWheel(profile.wheel().map((id) => EMOTE_BY_ID[id]).filter(Boolean), (e) => toHost('emote', e.id)); }
-        for (const k of S.crouchKey === 'c' ? ['v', 'x'] : ['v', 'x', 'c']) if (kp('Key' + k.toUpperCase()) && !kd('ControlLeft')) { radioOpen = k; hud.radio(k, me.team, (t) => toHost('chat', { text: '📻 ' + t, team: true })); }
+        const vTap = session && performance.now() - vTapAt < 300; if (vTap) vTapAt = -1e9;   // online, V opens its menu on a tap (holding it talks)
+        for (const k of S.crouchKey === 'c' ? ['v', 'x'] : ['v', 'x', 'c']) if ((k === 'v' && session ? vTap : kp('Key' + k.toUpperCase())) && !(k === 'x' && me.alive && (curWeapon() || {}).burst) && !kd('ControlLeft')) { radioOpen = k; hud.radio(k, me.team, (t) => toHost('chat', { text: '📻 ' + t, team: true })); }
       } else if (uiOpen === 'pause' && pad.active && kp('Escape')) {   // a controller's B leaves the pause menu (a mouse player clicks Resume to lock the pointer again)
         hud.pauseMenu(false); uiOpen = null; lock();
       } else if (uiOpen === 'buy') {
@@ -2559,9 +2567,12 @@ export default function start({ cfg, E, N, smoke }) {
       if (mob) mob.destroy(); removeEventListener('keydown', onKey); removeEventListener('keyup', onKeyUp); removeEventListener('mousemove', onMove); removeEventListener('mouseup', onUp); removeEventListener('resize', resize);
       document.removeEventListener('pointerlockchange', onLock);
       if (session) session.leave(); if (lobby) lobby.close();
-      if (lobbyPanel) { clearInterval(lobbyPanel.iv); lobbyPanel.remove(); }
+      if (lobbyPanel) { clearInterval(lobbyPanel.iv); lobbyPanel.remove(); lobbyPanel = null; }
       if (SC) { SC.dispose(); SC = null; }
-      replayOn(false); hud.replayBar(false); removeEventListener('devicemotion', onMotion); hud.destroy(); renderer.dispose(); renderer.domElement.remove();
+      for (const off of offs.splice(0)) { try { off(); } catch (e) { /* already gone */ } }   // page listeners, timers, the FPS box (the context-lost listener goes first, so freeing the context below is not read as a crash)
+      replayOn(false); hud.replayBar(false); removeEventListener('devicemotion', onMotion); hud.destroy(); renderer.dispose();
+      try { renderer.forceContextLoss(); } catch (e) { /* no such extension */ }   // hand the GPU memory back now, not when the browser gets round to it
+      renderer.domElement.remove(); if (!smoke && window.__cs && window.__cs.renderer === renderer) window.__cs = null;
       document.querySelectorAll('.bd-stick,.bd-btns,.bd-look').forEach((e) => e.remove());
       history.replaceState(null, '', location.pathname);
       if (next && (next.story || next.code)) runMatch(next); else if (!smoke) showMenu();

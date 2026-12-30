@@ -63,6 +63,9 @@ export const PROFILES = {
   ultra: { ...BASE, q: 2, texSize: 1024, normalMaps: true, detail: true, aniso: 16, bakeK: 8, shadows: { cascades: [{ r: 14, size: 4096 }], pcf: 9 },
     post: true, bloom: 1, grade: true, ssao: true, ssr: 32, msaa: 2, hqModels: true, nmSize: 1024, props: { hq: true, near: 12, max: 1e9 }, charLod: 10, shadowLo: false, ragdolls: 10, env: true, gore: 2, pixel: { start: 1, max: 1.5, min: 0.75 }, targetMs: 16.7 },
 };
+// after the graphics driver crashed: Auto restarts on a light tier; a quality the player fixed themselves stays fixed, one step lower
+export const afterCrash = (quality, tier) => { const q = +quality || 0; if (!q) return { quality: 0, autoq: tier === 'high' || tier === 'ultra' ? 0.75 : 0.5 };
+  const i = QSTEPS.reduce((b, s, k) => (Math.abs(s - q) < Math.abs(QSTEPS[b] - q) ? k : b), 0); return { quality: QSTEPS[Math.max(0, i - 1)], autoq: null }; };
 export const tierOf = (q) => { let best = 0; QSTEPS.forEach((s, i) => { if (Math.abs(s - q) < Math.abs(QSTEPS[best] - q)) best = i; }); return TIERS[best]; };
 
 // desktop / mini-PC integrated graphics (shared memory): AMD APUs (Vega 3/6/8, "AMD Radeon(TM) Graphics"), Intel UHD/Iris/HD

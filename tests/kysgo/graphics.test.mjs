@@ -19,3 +19,21 @@ export default async function () {
   check('all five tiers can be picked as a fixed setting, Compatibility included', TIERS.length === 5);
   localStorage._d.clear();
 }
+
+export async function cleanup() {
+  const { readFileSync } = await import('node:fs');
+  const G = await import(new URL('../../kysgo/graphics.js', import.meta.url));
+  console.log('cleanup: a finished match leaves nothing behind, and a crash keeps a quality the player chose');
+  const a = G.afterCrash(0, 'ultra'), b = G.afterCrash(0, 'medium'), c = G.afterCrash(2, 'ultra'), d = G.afterCrash(1, 'medium'), e = G.afterCrash(0.5, 'potato');
+  check('Auto restarts light after a crash, as before', a.quality === 0 && a.autoq === 0.75 && b.quality === 0 && b.autoq === 0.5);
+  check('a fixed quality stays fixed and drops one step', c.quality === 1.5 && c.autoq === null && d.quality === 0.75 && e.quality === 0.5, JSON.stringify([c, d, e]));
+  const g = readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8');
+  const body = g.slice(g.indexOf('const offs = [], on = '), g.indexOf('window.__cs = {')), quit = body.slice(body.indexOf('function quit(next)'));
+  const bare = [...body.matchAll(/(?<![.\w])(document\.|renderer\.domElement\.)?addEventListener\('(\w+)', (\w+)/g)].map((m) => ({ on: m[1] || '', type: m[2], fn: m[3] }));
+  const left = bare.filter((l) => !(l.on === 'renderer.domElement.' || quit.includes(`${l.on}removeEventListener('${l.type}', ${l.fn}`) || (l.type === 'devicemotion' && quit.includes("removeEventListener('devicemotion'"))));
+  check('every page listener a match adds is taken off again at quit', left.length === 0, left.map((l) => l.on + l.type).join(', '));
+  check('quit runs the clean-up list before it frees the 3D context', quit.indexOf('offs.splice(0)') > 0 && quit.indexOf('offs.splice(0)') < quit.indexOf('renderer.forceContextLoss()') && /lobbyPanel\.remove\(\); lobbyPanel = null;/.test(quit));
+  check('the crash handler ignores a context freed on purpose', /'webglcontextlost', \(e\) => \{ e\.preventDefault\(\); if \(smoke \|\| ended\) return;/.test(g));
+  check('no online seat is left behind when 3D cannot start', /if \(!renderer\) \{ ended = true; try \{ if \(session\) session\.leave\(\);/.test(g));
+  check('V online: hold to talk, tap for the radio menu; X with a burst gun only switches fire mode', /setTimeout\(\(\) => \{ if \(!ended && keys\.has\('KeyV'\)\) talk\(true\); \}, V_HOLD\)/.test(g) && /k === 'v' && session \? vTap : kp\(/.test(g) && /!\(k === 'x' && me\.alive && \(curWeapon\(\) \|\| \{\}\)\.burst\)/.test(g));
+}
