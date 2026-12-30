@@ -1683,7 +1683,7 @@ export default function start({ cfg, E, N, smoke }) {
           firstDone = st.round; if (ev) announceEv(ev); if (ev === 'ace' && MODES[mode].bomb !== undefined && !MODES[mode].kind) stats.ace = (stats.ace || 0) + 1;
           stats.roundK = (stats.roundK || 0) + 1;
         }
-        if (data.kid === myId && data.vteam !== me.team) { if (hud.hitmark) hud.hitmark('kill'); if (mob) mob.buzz([18, 40, 18]); addXp(data.weapon, XP_RULES.kill + (data.head ? XP_RULES.head : 0)); stats.k++; if (data.head) stats.hs++; const w = W_BY_ID[data.weapon]; if (w && w.cat === 'pistol') stats.pistol++; if (w && w.cat === 'smg') stats.smg++; if (data.weapon === 'knife') stats.knife++; if (G_BY_ID[data.weapon]) stats.nade++; bumpStatTrak(data.weapon); }
+        if (data.kid === myId && data.vteam !== me.team) { if (hud.hitmark) hud.hitmark('kill'); if (mob) mob.buzz([18, 40, 18]); addXp(data.weapon, XP_RULES.kill + (data.head ? XP_RULES.head : 0)); stats.k++; if (data.head) stats.hs++; const w = W_BY_ID[data.weapon]; if (w && w.cat === 'pistol') stats.pistol++; if (w && w.cat === 'smg') stats.smg++; if (data.weapon === 'knife') stats.knife++; if (G_BY_ID[data.weapon]) stats.nade++; bumpTally(data.weapon); }
         if (data.vid === myId) {
           stats.d++; me.alive = false; firstDone = st.round; setTimeout(() => announceEv('died'), 300);
           if (S.killcam && data.kid && data.kid !== myId && mode !== 'story') kcStart(data.kid, data.killer);
@@ -1743,7 +1743,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (match && bots) for (const q of match.players.values()) if (q.bot && q.alive) { const e = { x: q.x, y: q.y + 1.6, z: q.z }, p = { x: d.x, y: d.y + 0.2, z: d.z }, dist = Math.hypot(p.x - e.x, p.z - e.z); if (dist < 30 && W.los(e, p)) { const facing = Math.abs(angDiff(q.yaw, Math.atan2(-(p.x - e.x), -(p.z - e.z)))); bots.flashed(q.id, (facing < 1 ? 3.5 : 1.2) * (1 - dist / 30)); } }
     }
     const smokeBetween = (a, t) => st.effects.some((e) => { if (e.type !== 'smoke') return false; const dx = t.x - a.x, dz = t.z - a.z, L2 = dx * dx + dz * dz, u = Math.max(0, Math.min(1, ((e.x - a.x) * dx + (e.z - a.z) * dz) / (L2 || 1))); return Math.hypot(a.x + dx * u - e.x, a.z + dz * u - e.z) < e.r * 0.85; });
-    function bumpStatTrak(wid) {
+    function bumpTally(wid) {
       const it = wid === 'knife' ? (loadout[me.team] || {}).knife : (me.inv[1] && me.inv[1].wid === wid ? me.inv[1].skin : me.inv[2] && me.inv[2].wid === wid ? me.inv[2].skin : null);
       if (!it || !it.st || !it.uid) return;
       const inv = profile.d.inventory.find((x) => x.uid === it.uid); if (inv) { inv.kills = (inv.kills | 0) + 1; if (!profile.signedIn) profile.changed(); }

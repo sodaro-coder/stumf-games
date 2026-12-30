@@ -66,7 +66,7 @@ export function cardInto(el, item) {
   const info = itemInfo(item); if (!info) return el;
   const g = gradeOf(item, info), L = look(info, g), wear = info.wear ? `${info.wear.name} · ${(+item.float || 0).toFixed(4)}` : info.kind === 'agent' ? 'Outfit' : info.kind === 'emote' ? 'Emote' : '';
   el.innerHTML = `<div class="cs-tc${L.pulse ? ' pulse' : ''}" style="--c1:${L.c1};--c2:${L.c2};--c3:${L.c3};--sp:${L.sp};--glow:${L.glow}"><div class="in">
-    <div class="slab"><b>KYS:GO ${new Date().getFullYear()}</b><span>${esc(info.wpn)} · ${esc(info.rarity.name)}${item.st ? ' · StatTrak™' : ''}</span><span>Cert #${certOf(item)}</span>
+    <div class="slab"><b>KYS:GO ${new Date().getFullYear()}</b><span>${esc(info.wpn)} · ${esc(info.rarity.name)}${item.st ? ' · Tally' : ''}</span><span>Cert #${certOf(item)}</span>
       <div class="g">${g ? `<s>KSA</s><i>${g}</i><s>${GRADE_NAME[g]}</s>` : '<s>KSA</s><i style="font-size:13px">—</i><s>UNGRADED</s>'}</div></div>
     <div class="art"><img alt=""><div class="holo"></div></div>
     <div class="nm"><span>${esc(info.rarity.name)}</span>${esc(info.finish)}</div>
@@ -86,7 +86,7 @@ export function cardImage(item) {
     const bg = x.createLinearGradient(0, 0, W * 0.4, H); bg.addColorStop(0, '#20252e'); bg.addColorStop(0.6, '#0f1217'); bg.addColorStop(1, '#191d24'); x.fillStyle = bg; rr(10, 10, W - 20, H - 20, 24); x.fill();
     x.fillStyle = '#eceeef'; rr(26, 26, W - 52, 110, 12); x.fill();
     x.fillStyle = '#111'; x.font = '800 22px system-ui,sans-serif'; x.fillText(`KYS:GO ${new Date().getFullYear()}`, 44, 62);
-    x.font = '600 19px system-ui,sans-serif'; x.fillText(`${info.wpn} · ${info.rarity.name}${item.st ? ' · StatTrak' : ''}`.slice(0, 40), 44, 90); x.fillText(`Cert #${certOf(item)}`, 44, 116);
+    x.font = '600 19px system-ui,sans-serif'; x.fillText(`${info.wpn} · ${info.rarity.name}${item.st ? ' · Tally' : ''}`.slice(0, 40), 44, 90); x.fillText(`Cert #${certOf(item)}`, 44, 116);
     x.fillStyle = L.c1; x.fillRect(W - 150, 40, 4, 82);
     x.textAlign = 'center'; x.fillStyle = '#111'; x.font = '800 14px system-ui'; x.fillText('KSA', W - 84, 52);
     x.fillStyle = L.c1; x.font = '900 52px system-ui'; x.fillText(g ? String(g) : '—', W - 84, 102); x.fillStyle = '#111'; x.font = '800 12px system-ui'; x.fillText(g ? GRADE_NAME[g] : 'UNGRADED', W - 84, 124); x.textAlign = 'left';

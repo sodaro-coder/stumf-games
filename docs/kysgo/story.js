@@ -50,7 +50,7 @@ export const SQUAD = ['wiener', 'cancer', 'ricky', 'igor'];
 // checkpoints, and the ammo and health lying around.
 export const STORY_DIFF = {
   easy: { name: 'Beginner', bot: 'easy', hpMult: 1.5, hsTaken: 2.0, enemyCount: 0.7, enemyHp: 0.8, enemyDmg: 0.6, bossHp: 0.65, beamWarn: 2.6, minions: 0.6, pickups: 1.5, revive: 6, checkpoints: 'every objective' },
-  normal: { name: 'Played CS:GO', bot: 'normal', hpMult: 1.5, hsTaken: 2.4, enemyCount: 1, enemyHp: 1, enemyDmg: 0.85, bossHp: 1, beamWarn: 2.0, minions: 1, pickups: 1, revive: 9, checkpoints: 'every objective' },
+  normal: { name: 'Weekend Warrior', bot: 'normal', hpMult: 1.5, hsTaken: 2.4, enemyCount: 1, enemyHp: 1, enemyDmg: 0.85, bossHp: 1, beamWarn: 2.0, minions: 1, pickups: 1, revive: 9, checkpoints: 'every objective' },
   hard: { name: 'Real Shoota', bot: 'hard', hpMult: 1.5, hsTaken: 3.0, enemyCount: 1.35, enemyHp: 1.2, enemyDmg: 1.1, bossHp: 1.5, beamWarn: 2.0, minions: 1.5, pickups: 0.7, revive: 14, checkpoints: 'every second objective' },
 };
 export const HS_NORMAL = 4;   // the PvP headshot multiplier (for comparison: story players take hsTaken instead)

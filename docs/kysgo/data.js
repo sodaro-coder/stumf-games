@@ -107,18 +107,18 @@ export const ECON = {
 // short matches: first to 4 round wins, 7 rounds at most (sides switch after round 3)
 export const MODES = {
   '1v1': { name: '1v1 Duel', size: 1, bomb: false, winTo: 4, half: 3, max: 7, freeze: 5, round: 75, buyTime: 15, start: 800 },
-  '2v2': { name: '2v2 Wingmen', size: 2, bomb: true, winTo: 4, half: 3, max: 7, freeze: 10, round: 90, buyTime: 20, bombSite: 'A' },
+  '2v2': { name: '2v2 Duos', size: 2, bomb: true, winTo: 4, half: 3, max: 7, freeze: 10, round: 90, buyTime: 20, bombSite: 'A' },
   '3v3': { name: '3v3 Trios', size: 3, bomb: true, winTo: 4, half: 3, max: 7, freeze: 12, round: 105, buyTime: 20 },
   '5v5': { name: '5v5 Competitive', size: 5, bomb: true, winTo: 4, half: 3, max: 7, freeze: 15, round: 115, buyTime: 20 },
   dm: { name: 'Deathmatch', kind: 'dm', size: 5, bomb: false, winTo: 1, half: 99, max: 1, freeze: 3, round: 600, buyTime: 600, start: 16000, killsTo: 50, respawn: 2,
     about: 'Team deathmatch: instant respawns, buy anywhere, first team to 50 kills' },
-  arms: { name: 'Arms Race', kind: 'arms', size: 4, bomb: false, winTo: 1, half: 99, max: 1, freeze: 3, round: 900, buyTime: 0, start: 0, respawn: 1.5,
+  arms: { name: 'Gun Ladder', kind: 'arms', size: 4, bomb: false, winTo: 1, half: 99, max: 1, freeze: 3, round: 900, buyTime: 0, start: 0, respawn: 1.5,
     about: 'A new gun every kill: first to a knife kill with the last one wins' },
   retake: { name: 'Retakes', kind: 'retake', size: 4, bomb: true, winTo: 8, half: 99, max: 15, freeze: 4, round: 60, buyTime: 0, start: 0,
     about: 'The bomb is already planted: CTs retake the site and defuse, Ts hold it. Loadouts are handed out' },
   zombies: { name: 'Zombies', kind: 'zombies', size: 4, bomb: false, winTo: 1, half: 99, max: 1, freeze: 12, round: 99999, buyTime: 99999, start: 1200,
     about: 'Co-op: survive endless waves of the shambling dead. Buy between waves' },
-  kz: { name: 'Climb (KZ)', kind: 'kz', size: 1, bomb: false, winTo: 1, half: 99, max: 1, freeze: 2, round: 99999, buyTime: 0, start: 0, solo: true,
+  kz: { name: 'Climb', kind: 'kz', size: 1, bomb: false, winTo: 1, half: 99, max: 1, freeze: 2, round: 99999, buyTime: 0, start: 0, solo: true,
     about: 'Jump course with a timer: checkpoints, bhop strips and your best time' },
   story: { name: 'Story', size: 4, bomb: false, winTo: 1, half: 99, max: 1, freeze: 3, round: 99999, buyTime: 0, start: 0, hidden: true },   // co-op missions (story_sim.js)
 };
@@ -126,7 +126,7 @@ export const MODES = {
 export const myRegion = () => { let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { tz = ''; }
   const k = tz.split('/')[0]; return { America: /Argentina|Sao_Paulo|Santiago|Bogota|Lima|Caracas|Montevideo/.test(tz) ? 'SA' : 'NA', Europe: 'EU', Africa: 'AF', Asia: 'AS', Australia: 'OC', Pacific: 'OC', Atlantic: 'EU' }[k] || 'NA'; };
 
-// Arms Race ladder: one kill moves you up; the last step is the knife
+// Gun Ladder: one kill moves you up; the last step is the knife
 export const ARMS = ['ak47', 'm4a1s', 'aug', 'awp', 'p90', 'mp7', 'xm1014', 'nova', 'negev', 'ssg08', 'deagle', 'p250', 'tec9', 'glock', 'knife'];
 export const BOMB = { timer: 40, plant: 3.2, defuse: 10, defuseKit: 5, radius: 500 * U, dmg: 500 };
 
@@ -140,7 +140,7 @@ export const PHYS = {
 // bot difficulty, picked by the host
 export const BOT_LEVELS = {
   easy: { name: 'Beginner', react: 1.35, aimErr: 0.2, turn: 2, head: 0, spray: 0.2, burst: 3, push: 0.1 },   // slow to react, sloppy aim, never aims for the head
-  normal: { name: 'Played CS:GO', react: 0.55, aimErr: 0.065, turn: 5, head: 0.05, spray: 0.55, burst: 5, push: 0.35 },
+  normal: { name: 'Weekend Warrior', react: 0.55, aimErr: 0.065, turn: 5, head: 0.05, spray: 0.55, burst: 5, push: 0.35 },
   hard: { name: 'Real Shoota', react: 0.28, aimErr: 0.028, turn: 9, head: 0.16, spray: 0.85, burst: 8, push: 0.5 },
   expert: { name: 'Global Menace', react: 0.17, aimErr: 0.016, turn: 13, head: 0.3, spray: 0.95, burst: 10, push: 0.65 },   // the fourth step: near pro reactions, pre-fires and pushes (old saves named expert land here)
   auto: { name: 'Adaptive', adaptive: true, react: 0.55, aimErr: 0.065, turn: 5, head: 0.05, spray: 0.55, burst: 5, push: 0.35 },   // follows your results vs bots
@@ -155,7 +155,7 @@ export const RANKS = [
   { rr: 0, name: 'Bronze Bum', c: '#a0703c' }, { rr: 100, name: 'Silver Sweat I', c: '#b8c2cc' }, { rr: 200, name: 'Silver Sweat II', c: '#cfd8e2' },
   { rr: 300, name: 'Gold Goblin I', c: '#e2b23c' }, { rr: 400, name: 'Gold Goblin II', c: '#f2c84a' }, { rr: 550, name: 'Platinum Pisser', c: '#5fd0c8' },
   { rr: 700, name: 'Diamond Degenerate', c: '#7ab0ff' }, { rr: 850, name: 'Master Tryhard', c: '#b07aff' }, { rr: 1000, name: 'Legendary Sweatlord', c: '#ff7a5a' },
-  { rr: 1200, name: 'Global Elite Ego', c: '#ff4a8a' }, { rr: 1400, name: 'The Supreme No-Lifer', c: '#ffe14a' },
+  { rr: 1200, name: 'Worldwide Ego', c: '#ff4a8a' }, { rr: 1400, name: 'The Supreme No-Lifer', c: '#ffe14a' },
 ];
 export const PLACEMENTS = 5;
 export const rankOf = (rr) => { let i = 0; for (let k = 0; k < RANKS.length; k++) if ((rr || 0) >= RANKS[k].rr) i = k; return i; };
@@ -163,9 +163,9 @@ export const rankOf = (rr) => { let i = 0; for (let k = 0; k < RANKS.length; k++
 export const RANKED_BOTS = ['normal', 'hard'];
 
 export const RADIO = {
-  v: ['Go go go!', 'Fall back!', 'Stick together!', 'Hold this position.', 'Follow me.', 'Taking fire, need help!'],
-  x: ['Roger that.', 'Negative.', 'Enemy spotted.', 'Need backup.', 'Sector clear.', "I'm in position."],
-  c: ['Affirmative.', 'Enemy down.', 'Report in.', 'Bomb spotted!', 'Thanks!', 'Nice shot!'],
+  v: ['Move, move, move!', 'Back up, back up!', 'Stay close to me.', 'Camp right here.', 'On me.', "I'm getting shot, help!"],
+  x: ['Got it.', 'Nope.', 'I see one!', 'Send help.', 'All clear here.', "I'm set."],
+  c: ['Yep.', 'Got one!', 'Everybody sound off.', 'I see the bomb!', 'Thanks!', 'Nice shot!'],
 };
 
 // damage a hit does, after distance falloff, hit group and armor (the classic formula)

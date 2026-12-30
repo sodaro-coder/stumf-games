@@ -12,7 +12,7 @@ export const ACHIEVEMENTS = [
   { id: 'win_100', name: 'Touch Grass Never', desc: 'Win 100 matches', pay: 1200, test: (s) => s.wins >= 100 },
   { id: 'mvp_25', name: 'Main Character', desc: '25 round MVPs', pay: 400, test: (s) => s.mvp >= 25 },
   { id: 'zed_10', name: 'Zombie Janitor', desc: 'Reach wave 10 in Zombies', pay: 500, test: (s) => (s.zedWave || 0) >= 10 },
-  { id: 'arms_win', name: 'Gun Collector', desc: 'Win an Arms Race', pay: 300, test: (s) => (s.armsWin || 0) >= 1 },
+  { id: 'arms_win', name: 'Gun Collector', desc: 'Win a Gun Ladder match', pay: 300, test: (s) => (s.armsWin || 0) >= 1 },
   { id: 'dm_win', name: 'Spawn Camper', desc: 'Win a Deathmatch', pay: 200, test: (s) => (s.dmWin || 0) >= 1 },
   { id: 'kz_done', name: 'Parkour!', desc: 'Finish the Climb course', pay: 300, test: (s) => (s.kz || 0) >= 1 },
   { id: 'retake_5', name: 'Retake Merchant', desc: 'Win 5 Retakes matches', pay: 250, test: (s) => (s.retakeWins || 0) >= 5 },

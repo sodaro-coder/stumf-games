@@ -825,7 +825,7 @@ export const MAPS = {
   spaghettown: { id: 'spaghettown', name: 'Spaghettown', short: 'Spaghettown', parody: 'the Italian village bomb map', build: spaghettown, modes: ['1v1', '2v2', '3v3', '5v5', 'dm', 'arms', 'retake', 'zombies'] },
   bazaar: { id: 'bazaar', name: 'Bazaar Bizarre', short: 'Bazaar', parody: 'the desert market bomb map', build: bazaar, modes: ['1v1', '2v2', '3v3', '5v5', 'dm', 'arms', 'retake', 'zombies'] },
   overpants: { id: 'overpants', name: 'Overpants', short: 'Overpants', parody: 'the park and canal bomb map', build: overpants, modes: ['1v1', '2v2', '3v3', '5v5', 'dm', 'arms', 'retake', 'zombies'] },
-  climb: { id: 'climb', name: 'Climb (KZ)', short: 'Climb', parody: 'kreedz climb maps', build: climb, modes: ['kz'] },
+  climb: { id: 'climb', name: 'Climb', short: 'Climb', parody: 'kreedz climb maps', build: climb, modes: ['kz'] },
   // story mode only (never in the map list, lobbies or bots matches)
   barracks: { id: 'barracks', name: 'Fort Brisket', short: 'Fort Brisket', parody: 'story mode', build: () => barracks(false), modes: [], story: true },
   barracks_night: { id: 'barracks_night', name: 'Fort Brisket (night)', short: 'Fort Brisket', parody: 'story mode', build: () => barracks(true), modes: [], story: true },

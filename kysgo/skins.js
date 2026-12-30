@@ -6,20 +6,20 @@ import { WEAPONS } from './data.js';
 import { SPRAYS } from './sprays.js';
 
 export const RARITY = [  // index = tier; Funny and Mythic are the rarest
-  { key: 'common', name: 'Common', color: '#b0c3d9', odds: 69.8, value: 20 },
+  { key: 'common', name: 'Common', color: '#b9c4cf', odds: 69.8, value: 20 },
   { key: 'uncommon', name: 'Uncommon', color: '#5ec65e', odds: 20, value: 60 },
-  { key: 'rare', name: 'Rare', color: '#4b69ff', odds: 6.5, value: 200 },
+  { key: 'rare', name: 'Rare', color: '#3d7dff', odds: 6.5, value: 200 },
   { key: 'epic', name: 'Epic', color: '#9b47ff', odds: 2.5, value: 700 },
-  { key: 'legendary', name: 'Legendary', color: '#e4ae39', odds: 0.8, value: 2500 },
+  { key: 'legendary', name: 'Legendary', color: '#f0b63a', odds: 0.8, value: 2500 },
   { key: 'funny', name: 'Funny', color: '#ff4fd8', odds: 0.2, value: 6000 },
   { key: 'mythic', name: 'Mythic', color: '#ff2e4c', odds: 0.2, value: 6000 },
 ];
 export const MYTHIC = 6;
 export const isMythic = (it) => { const d = it && ITEM_BY_ID[it.def]; return !!d && d.tier === MYTHIC; };
-export const WEARS = [  // float ranges
-  { key: 'FN', name: 'Factory New', max: 0.07, mult: 1.5 }, { key: 'MW', name: 'Minimal Wear', max: 0.15, mult: 1.15 },
-  { key: 'FT', name: 'Field-Tested', max: 0.38, mult: 1 }, { key: 'WW', name: 'Well-Worn', max: 0.45, mult: 0.85 },
-  { key: 'BS', name: 'Battle-Scarred', max: 1, mult: 0.7 },
+export const WEARS = [  // float ranges (the server prices items by the same ranges: cs value function in supabase.sql)
+  { key: 'MT', name: 'Mint', max: 0.07, mult: 1.5 }, { key: 'CL', name: 'Clean', max: 0.15, mult: 1.15 },
+  { key: 'BI', name: 'Broken In', max: 0.38, mult: 1 }, { key: 'CR', name: 'Crusty', max: 0.45, mult: 0.85 },
+  { key: 'TR', name: 'Trashed', max: 1, mult: 0.7 },
 ];
 export const wearOf = (f) => WEARS.find((w) => f < w.max) || WEARS[4];
 
@@ -58,7 +58,7 @@ export const AGENTS = [
   // more fashion disasters
   { id: 'a_t_log', name: 'Tung Tung Tung Sahur', team: 'T', tier: 6, look: { model: 'log', body: '#8a5a34', legs: '#6a4426', head: '#8a5a34', hat: 'none' } },   // an original wooden-log brainrot guy with a bat
   { id: 'a_t_florida', name: 'Florida Man', team: 'T', tier: 3, look: { body: '#e8e2d0', legs: '#3a5a8a', head: '#e0a080', hat: 'mullet', hatColor: '#8a5a2a' } },
-  { id: 'a_t_gamer', name: 'Mountain Dew Gamer', team: 'T', tier: 2, look: { body: '#3a8a2a', legs: '#1a1a1a', head: '#f0d0b0', hat: 'headset', hatColor: '#111' } },
+  { id: 'a_t_gamer', name: 'Neon Soda Gamer', team: 'T', tier: 2, look: { body: '#3a8a2a', legs: '#1a1a1a', head: '#f0d0b0', hat: 'headset', hatColor: '#111' } },
   { id: 'a_ct_chef', name: 'Angry Chef', team: 'CT', tier: 3, look: { body: '#f4f4f0', legs: '#222', head: '#e8b898', hat: 'toque', hatColor: '#ffffff' } },
   { id: 'a_ct_karen', name: 'Manager Karen', team: 'CT', tier: 4, look: { body: '#c8a0c8', legs: '#4a4a5a', head: '#f0c8a8', hat: 'bob', hatColor: '#e8d080' } },
   { id: 'a_ct_cone', name: 'Traffic Cone Carl', team: 'CT', tier: 2, look: { body: '#ff7a1a', legs: '#2a2a2a', head: '#e0b896', hat: 'cone', hatColor: '#ff6a10', stripes: true } },
@@ -164,7 +164,7 @@ function themedCrate(n, id, name, desc, pal, names, knives, joke, price = 250) {
       items.push({ id: `${id}:${guns[j]}:${names[k]}`, kind: 'skin', weapon: guns[j], finish: names[k], paint: { t, c: tier >= 3 ? [c0, c1, c2] : [c0, c1, c2] }, tier });
     }
   });
-  const kf = [F('Vanilla', { t: 'solid', c: ['#a8adb6', '#6a6e76'] }), F(names[15] || 'Case Hardened', { t: 'fade', c: [pal[0], pal[1], pal[2]] }), F(names[16] || 'Night Shift', { t: 'web', c: [pal[3] || pal[0], '#111111'] })];
+  const kf = [F('Vanilla', { t: 'solid', c: ['#a8adb6', '#6a6e76'] }), F(names[15] || 'Heat Stained', { t: 'fade', c: [pal[0], pal[1], pal[2]] }), F(names[16] || 'Night Shift', { t: 'web', c: [pal[3] || pal[0], '#111111'] })];
   for (const kn of knives) for (const f of kf) items.push({ id: `${id}:${kn}:${f.name}`, kind: 'knife', weapon: kn, finish: f.name, paint: f.paint, tier: 4 });
   for (const f of kf.slice(1)) items.push({ id: `${id}:${joke}:${f.name}`, kind: 'knife', weapon: joke, finish: f.name, paint: f.paint, tier: 5 });
   return { id, name, desc, price, items };
@@ -208,7 +208,7 @@ const THEMES = [
     ['Sandcastle', 'Sunburn', 'Flip Flop', 'Beach Towel', 'Seagull Theft', 'Tiki Bar', 'Coconut', 'Surf\'s Up', 'Jet Ski', 'Lifeguard', 'Tan Lines', 'Boardwalk', 'Shark Week', 'Paradise', 'Spring Breaker', 'Sunset Fade', 'Riptide'], ['k_butterfly', 'k_hunts'], 'k_fish'],
   ['metal', 'Heavy Metal Case', 'Turn it up to eleven.', ['#1a1a1a', '#c8c8c8', '#c8321e', '#5a5a5a'],
     ['Mosh Pit', 'Leather Jacket', 'Spiked Collar', 'Power Chord', 'Roadie', 'Headbanger', 'Guitar Solo', 'Amp Feedback', 'Pyro', 'Black Sabbath-ish', 'Iron Maiden-ish', 'Encore', 'Face Melter', 'Wall Of Death', 'Rock God', 'Chrome', 'Blackened'], ['k_karambit', 'k_hunts'], 'k_dildo'],
-  ['dino', 'Jurassic Junk Case', 'Life, uh, finds a way.', ['#4a6a2a', '#c8a050', '#8a2a1a', '#2a2a1a'],
+  ['dino', 'Prehistoric Junk Case', 'Life, uh, finds a way.', ['#4a6a2a', '#c8a050', '#8a2a1a', '#2a2a1a'],
     ['Fossil', 'Amber', 'Tar Pit', 'Egg Shell', 'Ferns', 'Raptor Claw', 'Meteor Strike', 'Volcano', 'Pterodactyl', 'T-Rex Arms', 'Extinction Event', 'Bone Dry', 'Apex Fossil', 'Jurassic Spark', 'Dino Nuggets', 'Amber Fade', 'Tar'], ['k_gut', 'k_bayonet'], 'k_chicken'],
   ['clown', 'Clown Car Case', 'Honk honk, ur a clown.', ['#ff4a4a', '#f2d33c', '#2a8aff', '#ffffff'],
     ['Big Shoes', 'Balloon Animal', 'Seltzer', 'Juggler', 'Rubber Nose', 'Face Paint', 'Pie In The Face', 'Unicycle', 'Circus Peanut', 'Clown Car', 'Creepy Smile', 'Big Top', 'Honk Honk', 'Ringmaster', 'Certified Clown', 'Confetti Fade', 'Greasepaint'], ['k_butterfly', 'k_karambit'], 'k_dildo'],
@@ -308,7 +308,7 @@ export function crateOdds(crate) {
   const tot = tiers.reduce((s, t) => s + RARITY[t].odds, 0);
   return tiers.map((t) => ({ tier: t, name: RARITY[t].name, color: RARITY[t].color, pct: RARITY[t].odds / tot * 100 }));
 }
-// roll one item: tier by odds, item uniformly within the tier, float 0..1 (agents have no wear), 10% StatTrak on guns/knives
+// roll one item: tier by odds, item uniformly within the tier, float 0..1 (agents have no wear), 10% Tally (a kill counter) on guns/knives
 export function rollCrate(crate, rnd = Math.random) {
   const odds = crateOdds(crate); let r = rnd() * 100, tier = odds[odds.length - 1].tier;
   for (const o of odds) { if (r < o.pct) { tier = o.tier; break; } r -= o.pct; }
@@ -324,6 +324,15 @@ const SHOWN = { 'Thicc Boi': 'Gyatt', 'Touch Grass': 'Never Showered', 'Main Cha
   'Grass Toucher': 'Booger Picker', 'Touch Grass Pro': 'Mouth Breather', 'Sweaty Palms': 'Swamp Ass', 'Crumpet': 'Crumpet Crumbs', 'Corgi': 'Corgi Butt',
   'Tea Stain': 'Brown Stain', 'Fancy Napkin': 'Used Napkin', 'Peasant Tax': 'Toilet Tax', 'Mixtape': 'Fart Mixtape', 'Tamagotchi': 'Dead Tamagotchi',
   'Y2K Panic': 'Pooped Pants', 'Totally Radical': 'Totally Crusty', 'Gamer Fuel': 'Gamer Pee Bottle' };
+// names that were another game's or another company's: players now see the game's own (ids and saves keep the old text)
+Object.assign(SHOWN, { 'Sand Dune': 'Sandbox Scuff', 'Night Ops': 'Lights Out', 'Blue Steel': 'Monday Blue', 'Tiger Tooth': 'Tabby Stripes', 'Red Laminate': 'Cherry Plywood',
+  'Damascus': 'Folded Steel', 'Hellfire': 'Kitchen Fire', 'Neon Revolt': 'Neon Tantrum', 'Asii-Not-Mov': 'Hazard Cone', 'Wyvern Lore': 'Gilded Gecko', 'Fire Serpent-ish': 'Spicy Noodle',
+  'Dong Doppler': 'Disco Wobble', 'Vanilla': 'Plain Jane', 'Fade': 'Sherbet Melt', 'Doppler': 'Plasma Swirl', 'Crimson Web': 'Spider Season', 'Marble Fade': 'Bowling Ball',
+  'Long A': 'Long Walk', 'Mid Doors': 'Squeaky Doors', 'Half-Life Hex': 'Decay Hex', 'Temple Run': 'Booby Trap', 'Rainbow Road Rage': 'Rainbow Rage', 'Medal of Honor': 'Tin Medal',
+  'Mountain Dew': 'Neon Soda', 'Cheeto Dust': 'Cheesy Dust', 'Tamagotchi': 'Dead Pocket Pet', 'Blockbuster': 'Late Fee', 'Sour Patch': 'Sour Gummies', 'Shark Week': 'Shark Bait',
+  'Neon Genesis': 'Neon Sunrise', 'Skibidi Flush': 'Brainrot Flush', 'Black Sabbath-ish': 'Dark Sunday', 'Iron Maiden-ish': 'Rusty Maiden', 'Golden Arches-ish': 'Golden Fries',
+  'Toxic Avenger': 'Toxic Mop', 'Swamp Thing': 'Swamp Creature', 'Jurassic Spark': 'Fossil Spark', "Willy's Factory": 'Candy Factory', 'Fanum Tax': 'Snack Tax', 'Mountain Dew Gamer': 'Neon Soda Gamer' });
+export const TALLY = 'Tally';   // the kill counter some guns and knives carry (the item's st flag)
 export const shownFinish = (f) => SHOWN[f] || f;
 export function itemInfo(it) {
   const d = ITEM_BY_ID[it.def]; if (!d) return null;
@@ -331,7 +340,7 @@ export function itemInfo(it) {
   const wear = d.kind === 'agent' || d.kind === 'emote' || d.kind === 'sticker' ? null : wearOf(it.float);
   const value = Math.round(RARITY[d.tier].value * (wear ? wear.mult : 1) * (it.st && d.kind !== 'sticker' ? 2 : 1) * (d.kind === 'agent' ? 1.5 : d.kind === 'emote' ? 0.8 : d.kind === 'sticker' ? 0.5 : 1));
   const finish = shownFinish(d.finish);
-  return { ...d, finish, wpn, wear, value, rarity: RARITY[d.tier], label: (it.st && d.kind !== 'sticker' ? 'StatTrak™ ' : '') + `${wpn} | ${finish}` };
+  return { ...d, finish, wpn, wear, value, rarity: RARITY[d.tier], label: (it.st && d.kind !== 'sticker' ? TALLY + ' ' : '') + `${wpn} | ${finish}` };
 }
 
 // ---- painting: recipe -> canvas (deterministic by seed), then wear ----

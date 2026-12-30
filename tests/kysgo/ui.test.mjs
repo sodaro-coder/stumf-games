@@ -45,3 +45,30 @@ export async function pad() {
   const degPerSec = (S) => (m ? (1 * +m[1] / +m[2] / Math.max(0.002, S * 0.022)) : 1) * padUnits * S * 0.022;
   check('full stick turns about 220 degrees a second at any mouse sensitivity (was about 37 at the defaults)', !!m && Math.abs(degPerSec(1.6) - 220) < 1 && Math.abs(degPerSec(0.5) - 220) < 1 && Math.abs(degPerSec(4) - 220) < 1, `${Math.round(degPerSec(1.6))} deg/s; before: ${Math.round(padUnits * 1.6 * 0.022)} deg/s`);
 }
+
+export async function names() {
+  const K = new URL('../../kysgo/', import.meta.url);
+  const S = await import(new URL('skins.js', K)), D = await import(new URL('data.js', K));
+  const { readFileSync, readdirSync } = await import('node:fs');
+  console.log('names: nothing a player reads is taken from another game or company, and no saved id moved');
+  const src = readdirSync(K).filter((f) => /\.(js|html)$/.test(f) && f !== 'controller.js').map((f) => readFileSync(new URL(f, K), 'utf8')).join('\n');
+  const shown = src.replace(/\/\/[^\n]*/g, '');   // code and text only: comments are not shown to players
+  for (const bad of ['StatTrak', 'STATTRAK', 'Factory New', 'Minimal Wear', 'Field-Tested', 'Well-Worn', 'Battle-Scarred', 'Played CS:GO', 'Arms Race', 'Wingmen', 'Global Elite', 'Roger that', 'Sector clear'])
+    check(`"${bad}" is gone from what players read`, !shown.includes(bad));
+  const infos = Object.values(S.ITEM_BY_ID).map((d) => S.itemInfo({ def: d.id, float: 0.2, st: true, seed: 1 }));
+  const taken = ['Sand Dune', 'Night Ops', 'Blue Steel', 'Tiger Tooth', 'Red Laminate', 'Damascus', 'Hellfire', 'Asii-Not-Mov', 'Wyvern Lore', 'Fire Serpent-ish', 'Dong Doppler', 'Vanilla', 'Fade', 'Doppler', 'Crimson Web',
+    'Marble Fade', 'Long A', 'Mid Doors', 'Half-Life Hex', 'Temple Run', 'Rainbow Road Rage', 'Medal of Honor', 'Mountain Dew', 'Cheeto Dust', 'Tamagotchi', 'Dead Tamagotchi', 'Blockbuster', 'Sour Patch', 'Shark Week', 'Neon Genesis',
+    'Skibidi Flush', 'Black Sabbath-ish', 'Iron Maiden-ish', 'Golden Arches-ish', 'Toxic Avenger', 'Swamp Thing', 'Jurassic Spark', "Willy's Factory", 'Fanum Tax', 'Mountain Dew Gamer'];
+  const still = infos.filter((i) => taken.includes(i.finish)).map((i) => i.id);
+  check('every taken finish name shows the game\'s own name instead', still.length === 0, still.slice(0, 5).join(', '));
+  const seen = new Map(), dup = [];   // a rename must not land on a name the same weapon already has (the same finish in two cases is the game's own design)
+  for (const i of infos) { const raw = S.ITEM_BY_ID[i.id].finish, k = i.kind + '|' + i.weapon + '|' + i.finish; if (seen.has(k) && seen.get(k) !== raw) dup.push(i.id + ' vs ' + seen.get(k)); else seen.set(k, raw); }
+  check('no rename lands on a name that weapon already has', dup.length === 0, dup.slice(0, 4).join('; '));
+  const ids = Object.keys(S.ITEM_BY_ID);
+  check('item ids are untouched (old saves still point at their items)', ids.length === 796 && ids.some((k) => k.endsWith(':Sand Dune')) && ids.some((k) => k.endsWith(':Fade')) && ids.includes('agents:a_t_gamer'));
+  const lab = infos.find((i) => i.kind === 'skin').label;
+  check('a counted gun reads "Tally <gun> | <finish>"', lab.startsWith('Tally '), lab);
+  check('wear ranges are unchanged, so the server prices the same items the same way', JSON.stringify(S.WEARS.map((w) => [w.max, w.mult])) === '[[0.07,1.5],[0.15,1.15],[0.38,1],[0.45,0.85],[1,0.7]]' && S.wearOf(0.2).name === 'Broken In');
+  check('mode and level ids are unchanged', ['1v1', '2v2', '3v3', '5v5', 'dm', 'arms', 'retake', 'zombies', 'kz', 'story'].every((k) => D.MODES[k]) && ['easy', 'normal', 'hard', 'expert', 'auto'].every((k) => D.BOT_LEVELS[k]) && D.RANKS.length === 11);
+  check('three radio menus of six lines each', ['v', 'x', 'c'].every((k) => D.RADIO[k].length === 6 && D.RADIO[k].every((t) => typeof t === 'string' && t.length > 2)));
+}

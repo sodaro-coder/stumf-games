@@ -203,7 +203,7 @@ export class MapEditor {
     for (const [t, col] of [['T', '#e7b94a'], ['CT', '#5aa0ff']]) for (const [x, z] of B.spawns[t]) { g.fillStyle = col; g.beginPath(); g.arc(x * s, z * s, Math.max(3, s * 0.45), 0, 7); g.fill(); }
     if (this.drag) { const { a, b } = this.drag; g.strokeStyle = '#fff'; g.lineWidth = 2; g.setLineDash([5, 4]); g.strokeRect(Math.floor(Math.min(a[0], b[0])) * s, Math.floor(Math.min(a[1], b[1])) * s, (Math.ceil(Math.max(a[0], b[0])) - Math.floor(Math.min(a[0], b[0]))) * s, (Math.ceil(Math.max(a[1], b[1])) - Math.floor(Math.min(a[1], b[1]))) * s); g.setLineDash([]); }
     const chk = checkDef(def), st = this.el.querySelector('[data-status]');
-    st.innerHTML = chk.ok ? `✅ Playable: ${chk.bomb ? 'all modes' : 'deathmatch, arms race, zombies, duels (add sites A and B for bomb modes)'} · ${def.ops.length} pieces` : '⚠️ ' + esc(chk.problems.join(' · '));
+    st.innerHTML = chk.ok ? `✅ Playable: ${chk.bomb ? 'all modes' : 'deathmatch, gun ladder, zombies, duels (add sites A and B for bomb modes)'} · ${def.ops.length} pieces` : '⚠️ ' + esc(chk.problems.join(' · '));
   }
   act(a) {
     if (a === 'undo') { const u = this.undo.pop(); if (u) { this.def = cleanDef(JSON.parse(u)); this.draw(); } return; }

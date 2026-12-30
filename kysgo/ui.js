@@ -179,7 +179,7 @@ const MENU_CSS = `
 @keyframes csMyth{0%,100%{box-shadow:0 0 6px 1px var(--rc)}50%{box-shadow:0 0 18px 5px var(--rc)}}@keyframes csSweep{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
 @media (max-width:760px){.cs-story{grid-template-columns:1fr!important}}
 @media (prefers-reduced-motion:reduce){.cs-tile.mythic,.cs-tile.mythic .img::after{animation:none}}
-.cs-tile .img{height:96px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 60%,var(--rc,#4b69ff)33 0,transparent 70%),linear-gradient(180deg,#2a3039,#1d2128)}
+.cs-tile .img{height:96px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 60%,var(--rc,#3d7dff)33 0,transparent 70%),linear-gradient(180deg,#2a3039,#1d2128)}
 .cs-tile canvas{width:100%;height:96px;display:block}
 .cs-tile .tx{padding:7px 9px 9px;border-top:1px solid #2a3038}.cs-tile .w{font:600 11px system-ui;color:#9aa4b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cs-tile .n{font:700 13px system-ui;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cs-tile .rb{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--rc)}
@@ -565,7 +565,7 @@ function poolCard(p) {
 const itemCard = (item, extra = '', eqTag = '') => {
   const info = itemInfo(item); if (!info) return '';
   return `<div class="cs-tile${info.tier === 6 ? ' mythic' : ''}" data-uid="${esc(item.uid)}" style="--rc:${info.rarity.color}"><div class="img"><canvas width="320" height="160" data-draw="${esc(item.uid)}"></canvas></div>
-    ${item.st ? '<span class="st">STATTRAK™</span>' : ''}${eqTag ? `<span class="eq">${esc(eqTag)}</span>` : item.listed ? '<span class="eq" style="color:#7ed957">LISTED</span>' : ''}
+    ${item.st ? '<span class="st">TALLY</span>' : ''}${eqTag ? `<span class="eq">${esc(eqTag)}</span>` : item.listed ? '<span class="eq" style="color:#7ed957">LISTED</span>' : ''}
     <div class="tx"><div class="w">${esc(info.wpn)}${info.wear ? ' · ' + esc(info.wear.key) : ''}${gradeBadge(item)}</div><div class="n">${esc(info.finish)}</div>${extra ? `<div class="pr">${extra}</div>` : ''}</div><div class="rb"></div></div>`;
 };
 // draw every item picture in a container: the 3D render when available, the flat drawing meanwhile / otherwise
@@ -825,7 +825,7 @@ export class Menu {
     const eq = (uid) => ['T', 'CT'].filter((t) => Object.values(P.d.equipped[t] || {}).includes(uid)).join('+');
     const tu = this.tu;   // trade-up mode: a Set of picked uids
     const tuTier = tu && tu.size ? (ITEM_BY_ID[P.d.inventory.find((i) => tu.has(i.uid)).def] || {}).tier : null;
-    B.innerHTML = `${tu ? `<div class="cs-card" style="border-color:#f2a33a;margin-bottom:10px"><div class="cs-row"><b>📜 Trade-up contract · ${tu.size}/10</b><span class="cs-small cs-mut" style="margin-left:8px">10 case weapon skins of the same grade become 1 skin of the next grade from one of their cases (average float; StatTrak if all 10 are)</span><span style="flex:1"></span>
+    B.innerHTML = `${tu ? `<div class="cs-card" style="border-color:#f2a33a;margin-bottom:10px"><div class="cs-row"><b>📜 Trade-up contract · ${tu.size}/10</b><span class="cs-small cs-mut" style="margin-left:8px">10 case weapon skins of the same grade become 1 skin of the next grade from one of their cases (average float; a Tally kill counter if all 10 have one)</span><span style="flex:1"></span>
         <button class="cs-btn sm" id="tuGo" ${tu.size === 10 ? '' : 'disabled'}>Sign contract</button><button class="cs-btn sm alt" id="tuX">Cancel</button></div></div>` : ''}
       <div class="cs-row">${Object.entries(kinds).map(([k, n]) => `<button class="cs-btn sm ${f === k ? '' : 'alt'}" data-f="${k}">${n}</button>`).join('')}${tu ? '' : '<button class="cs-btn sm alt" id="tuOn">📜 Trade-up</button>'}<span style="flex:1"></span>
       <label class="cs-small cs-mut">CT pistol <select id="iPist"><option value="usp">USP-Shh</option><option value="p2000">P2Grand</option></select></label>
@@ -870,7 +870,7 @@ export class Menu {
       <div data-card style="display:none;padding:14px 0"></div>
       <canvas width="560" height="${info.kind === 'agent' ? 420 : 280}" class="cs-view" style="width:100%;height:${info.kind === 'agent' ? 'min(420px,52vh)' : 'min(280px,34vh)'};margin:10px 0;border-radius:10px"></canvas>
       <div class="cs-small cs-mut" style="text-align:center;margin:-6px 0 6px">drag to turn · scroll or pinch to zoom</div>
-      <div class="cs-small cs-mut">${esc(info.rarity.name)}${info.wear ? ` · ${esc(info.wear.name)} · float ${it.float.toFixed(5)} · pattern ${it.seed}` : ''}${it.st ? ` · StatTrak™ kills: ${it.kills | 0}` : ''} · worth ~${info.value} coins</div>
+      <div class="cs-small cs-mut">${esc(info.rarity.name)}${info.wear ? ` · ${esc(info.wear.name)} · float ${it.float.toFixed(5)} · pattern ${it.seed}` : ''}${it.st ? ` · Tally kills: ${it.kills | 0}` : ''} · worth ~${info.value} coins</div>
       ${(it.stk || []).length ? `<div class="cs-small cs-mut" style="margin-top:10px">Stickers: ${(it.stk || []).map((k, i) => `${esc((itemInfo({ def: k.d }) || {}).finish || '?')} (${Math.round((1 - (k.w || 0)) * 100)}%) <button class="cs-btn sm alt" data-scrape="${i}">Scrape</button>`).join(' · ')}</div>` : ''}
       <div class="cs-row" style="margin-top:12px">${teams.map((t) => `<button class="cs-btn sm" data-eq="${t}">Equip ${t === 'T' ? 'Terrorist' : 'Counter-Terrorist'}</button>`).join('')}
         ${P.signedIn && (P.nftcfg || {}).on ? (it.nft ? '<span class="cs-chip">◎ NFT · vaulted</span>' : it.mint ? `<span class="cs-chip">◎ NFT ${esc(it.mint)}</span>` : '<button class="cs-btn alt sm" data-mint>◎ Mint as NFT</button>') : ''}
