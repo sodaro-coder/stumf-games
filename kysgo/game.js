@@ -41,7 +41,7 @@ import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms
 import { budgetCache } from './lru.js';
 // how much room a prop has under a roof (0 = open sky): tall plants are potted and sized to the room
 const roomAbove = (Wx, p) => { const y = Wx.H(Math.floor(p.x), Math.floor(p.z)), r = Wx.roofAt ? Wx.roofAt(p.x, p.z) : -99; return r > y + 1 ? r - y : 0; };
-import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT } from './vmanim.js';
+import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT, handlingOf, VmRecoil, lateK, tpKick, tpReloadOf } from './vmanim.js';
 let pmT = 0;
 
 const SET_KEY = 'cs:settings:v1';
@@ -1049,6 +1049,7 @@ export default function start({ cfg, E, N, smoke }) {
     const vmKeyOf = (it, wid, team, knife, att) => `${wid}|${SC && SC.melee ? 'saber' : ''}|${it && it.skin ? it.skin.uid : ''}|${team}|${knife ? knife.uid : ''}|${att ? (att.optic || '') + (att.muzzle || '') : ''}|${armsOf(myId, team).join('')}`;
     const vmPre = new Map();   // first-person guns built ahead of their first draw (warmLoadout)
     let vmOld = null, vmOldKind = 'rifle';   // the weapon being put away while the next comes up
+    const vmRec = new VmRecoil();   // the view model's recoil springs (vmanim.js)
     let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false; const vmProbe = [1, 1, 1], armsBy = new Map();
     function setViewModel() {
       const it = me.cur === 4 ? { wid: me.nades[me.nadeSel] } : me.inv[me.cur];
@@ -1083,6 +1084,7 @@ export default function start({ cfg, E, N, smoke }) {
         vmArms = armsBy.get(sleeve + !!bareArm) || makeArms(sleeve, !!bareArm); if (vmArms) { armsBy.set(sleeve + !!bareArm, vmArms); if (!vmArms.root.parent) vmScene.add(vmArms.root); hideBuiltArms(vm, true); }
       }
       me.deploy = wid === 'knife' ? 0.25 : G_BY_ID[wid] ? 0.35 : (W_BY_ID[wid] || {}).cat === 'pistol' ? 0.35 : (W_BY_ID[wid] || {}).cat === 'sniper' ? 0.7 : 0.5; me.scoped = 0; audio.play('deploy');   // quick draws: fast-paced, R6-like
+      vm.userData.hand = handlingOf(W_BY_ID[wid]); vmRec.reset();   // weight and recoil of this gun (looks only)
       me.deployD = me.deploy; vm.userData.cls = vmClass(W_BY_ID[wid] || (wid === 'knife' ? { cat: 'knife' } : null), vm.userData);
       me.inspect = 0;
       // the first time a weapon is drawn after you spawn (or buy / pick it up) the action is worked once (vmanim.js)
@@ -1572,7 +1574,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (w.cat && w.cat !== 'knife' && w.cat !== 'zeus' && m.e && Math.hypot(m.o[0] - cam.position.x, m.o[2] - cam.position.z) < 15) { const L = Math.hypot(m.e[0] - m.o[0], m.e[2] - m.o[2]) || 1, ax = (m.e[0] - m.o[0]) / L, az = (m.e[2] - m.o[2]) / L; ejectCasing({ x: m.o[0], y: m.o[1], z: m.o[2] }, -az, ax, ax, az, calOf(m.wid)); }   // other players' brass, near you
       if (m.e && w.cat !== 'knife') { tracer(m.o, m.e, m.wid); if (parts) parts.emit(m.e[0], m.e[1], m.e[2], { n: 3, colors: ['#8a8070', '#ffd27a'], speed: 1.2, up: 0.5, size: 0.03, life: 0.35 }); }
       if (m.id === specId && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { specKick = Math.min(specKick + (W_BY_ID[m.wid].kick || 0.02) * 0.9, 0.09); specFlashT = 0.045; }
-      const r = rigs.get(m.id); if (r) { r.flashT = 0.05; if (r.soldier && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') soldierEvent(r, 'fire'); }
+      const r = rigs.get(m.id); if (r) { r.flashT = 0.05; if (r.soldier && W_BY_ID[m.wid] && W_BY_ID[m.wid].cat !== 'knife') { soldierEvent(r, 'fire'); tpKick(r, W_BY_ID[m.wid]); } }
     }
     function onBomb(b) { st.bomb = b ? { s: b.state, x: b.x, y: b.y, z: b.z, t: b.timer, site: b.site } : null; }
     function onDrops(d) { st.drops = d || []; syncDrops(); }
@@ -1948,7 +1950,7 @@ export default function start({ cfg, E, N, smoke }) {
       const adsSpread = () => { const [st0, mv, jp] = w.inacc || [0.005, 0.03, 0.1]; return st0 * 0.25 + (me.onGround ? 0 : jp) + Math.max(0, speedOf(me) / (w.speed * U) - 0.34) * mv * 0.5; };
       const RH = rhK(), rc = { up: 0, side: 0 },   // recoil moves your view (below), so bullets always go where the crosshair is
         sp = (adsOn ? adsSpread() : spreadOf(w, me, me.scoped > 0, me.spray)) * (me.flash > 1 ? 1.3 : 1);
-      me.shotK = 1; me.shotRoll = Math.random() - 0.5;
+      me.shotK = 1; me.shotRoll = Math.random() - 0.5; vmRec.kick(handlingOf(w), me.ads);
       if (w.cat !== 'knife' && w.cat !== 'zeus') { const fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw), cal = calOf(w.id), pumped = w.shellReload && !w.auto; const ej = () => ejectCasing({ x: eye.x + fx2 * 0.2, y: eye.y - 0.04, z: eye.z + fz2 * 0.2 }, Math.cos(me.yaw) * S.hand, -Math.sin(me.yaw) * S.hand, fx2, fz2, cal); if (pumped || w.cat === 'sniper' && w.rpm < 60) setTimeout(ej, pumped ? 300 : 520); else ej(); }   // a pump gun throws its hull when it is racked, a bolt-action when the bolt comes back
       if (parts && w.cat !== 'knife' && w.cat !== 'zeus' && Math.random() < 0.5) { const fx2 = -Math.sin(me.yaw) * Math.cos(me.pitch), fy2 = Math.sin(me.pitch), fz2 = -Math.cos(me.yaw) * Math.cos(me.pitch); parts.smoke(eye.x + fx2 * 1.0 + Math.cos(me.yaw) * 0.12 * S.hand, eye.y + fy2 * 1.0 - 0.08, eye.z + fz2 * 1.0 - Math.sin(me.yaw) * 0.12 * S.hand, { size: 0.12, life: 0.8, alpha: 0.3 }); }   // a wisp of muzzle smoke
       me.spray++; me.sprayT = 0.4 + 60 / w.rpm; me.lastGun = w.id; me.lastShotAt = performance.now(); me.lastScoped = me.scoped > 0;
@@ -2329,7 +2331,8 @@ export default function start({ cfg, E, N, smoke }) {
         r.t += dt;
         if (p.alive && sp > 3.6 && !(spectating && p.id === spectating.id)) { r.stepT = (r.stepT || 0) - dt * sp / 3.3; if (r.stepT <= 0) { r.stepT = 1; audio.at('step', p.x, p.y, p.z, cam, 28, W.matName(W.mat[W.idx(Math.floor(p.x), Math.floor(p.z))])); } }
         if (r.emote) { r.emote.t += dt; if (r.emote.t > r.emote.dur || sp > 0.5 || !p.alive) r.emote = null; }
-        if (r.soldier && p.rl && !r.wasRl) { soldierEvent(r, 'reload'); if (cfx) setTimeout(() => cfx && cfx.dropMag(p.x, p.y + 1.0, p.z, p.yaw || 0), 300); } r.wasRl = !!p.rl;
+        if (r.soldier && p.rl && !r.wasRl) { r.reloadS = tpReloadOf(W_BY_ID[p.wid]); soldierEvent(r, 'reload'); if (cfx) setTimeout(() => cfx && cfx.dropMag(p.x, p.y + 1.0, p.z, p.yaw || 0), 300); } if (r.soldier && p.rl && r.wasRl && r.reloadS && r.reloadS.cls === 'shell' && !(r.reloadT > 0)) soldierEvent(r, 'reload');   // shell by shell: the hand feeds the port again for each one
+        r.wasRl = !!p.rl;
         if (r.soldier) setGear(r, p.armor || 0, p.helmet);
         if (r.soldier) { const bb = st.bomb, dfz = bb && bb.s === 'planted' && bb.d > 0 && p.team === 'CT' && p.alive && Math.hypot(bb.x - p.x, bb.z - p.z) < 1.8 ? bb.d : 0, dCam = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);
           r.plantK = p.planting || 0; r.defuseK = dfz;
@@ -2404,7 +2407,8 @@ export default function start({ cfg, E, N, smoke }) {
         const dep = 0, rel = me.reload > 0 && !animReload ? 0.12 : 0;   // (the draw is drawPose below)
         const ud0 = vm.userData; ud0.lhHold = null; ud0.holdSpin = 0;
         if (me.ads > 0.05 || me.reload > 0) { if (!me.inspectStyle) me.inspect = 0; me.flourishT = 0; }   // aiming or reloading cuts an inspect and the flourish
-        vm.position.set(base.x + Math.sin(bob) * 0.008 * Math.min(1, sp / 4), base.y + Math.abs(Math.cos(bob)) * 0.006 * Math.min(1, sp / 4) - dep - rel - me.crouch * 0.01, base.z + camKick * 1.4);
+        const bobK = Math.min(1, sp / 4) * ((vm.userData.hand || {}).bob || 1);   // a heavier gun bounces more with each step
+        vm.position.set(base.x + Math.sin(bob) * 0.008 * bobK, base.y + Math.abs(Math.cos(bob)) * 0.006 * bobK - dep - rel - me.crouch * 0.01, base.z + camKick * 1.4);
         { const k = 1 - Math.min(1, me.ads); vm.position.x += (S.vmX || 0) * k; vm.position.y += (S.vmY || 0) * k; vm.position.z += (S.vmZ || 0) * k; }   // the player's viewmodel offsets (not while aiming: sights stay centred)
         // the gun's own camera keeps a 16:9 screen's sideways framing on wider screens (phones in landscape are ~2.2:1):
         // the same vertical angle there showed the arms and gun small and thin next to the PC picture
@@ -2436,17 +2440,17 @@ export default function start({ cfg, E, N, smoke }) {
         me.sprintK = (me.sprintK || 0) + ((me.sprinting ? 1 : 0) - (me.sprintK || 0)) * Math.min(1, dt * 10);
         { // the feel of holding a real gun: it lags behind your aim, breathes, tilts as you strafe, dips when you land,
           // and each shot kicks it back and up with a little roll before it settles
-          const F = me.vmF || (me.vmF = { x: 0, y: 0, vx: 0, vy: 0, t: 0 }), aim = 1 - 0.75 * me.ads;
-          for (const [a, k] of [['x', -lookDX], ['y', lookDY]]) { F['v' + a] += (k * 0.6 - 90 * F[a] - 14 * F['v' + a]) * dt; F[a] += F['v' + a] * dt; F[a] = Math.max(-1.2, Math.min(1.2, F[a])); }
+          const F = me.vmF || (me.vmF = { x: 0, y: 0, vx: 0, vy: 0, t: 0 }), aim = 1 - 0.75 * me.ads, HD = vm.userData.hand || handlingOf(null);
+          for (const [a, k] of [['x', -lookDX], ['y', lookDY]]) { F['v' + a] += (k * 0.6 * HD.sway - 90 * HD.swayK * F[a] - 14 * F['v' + a]) * dt; F[a] += F['v' + a] * dt; F[a] = Math.max(-1.2, Math.min(1.2, F[a])); }
           F.t += dt; const br = Math.sin(F.t * 1.7), still = 1 - Math.min(1, sp / 2);
           const side = (me.vx * Math.cos(me.yaw) - me.vz * Math.sin(me.yaw)) / 6;
           me.landK = Math.max(0, (me.landK || 0) - dt * 3); me.shotK = Math.max(0, (me.shotK || 0) - dt * 14);
           vm.position.x += F.x * 0.012 * aim; vm.position.y += (F.y * 0.01 + br * 0.0016 * still) * aim - me.landK * 0.035 * Math.sin(Math.min(1, me.landK) * Math.PI);
-          vm.position.z += me.shotK * 0.022;
-          vm.rotation.y += F.x * 0.05 * aim; vm.rotation.x += (F.y * 0.035 + br * 0.004 * still) * aim + me.shotK * 0.05;
-          vm.rotation.z += (F.x * 0.06 - Math.max(-1, Math.min(1, side)) * 0.07) * aim + me.shotK * (me.shotRoll || 0) * 0.05;
+          vmRec.step(dt); vmRec.apply(vm, 1, S.hand);   // each shot: thrown back, the muzzle up, a roll, then home on its springs (per gun: vmanim.js handlingOf)
+          vm.rotation.y += F.x * 0.05 * aim; vm.rotation.x += (F.y * 0.035 + br * 0.004 * still) * aim;
+          vm.rotation.z += (F.x * 0.06 - Math.max(-1, Math.min(1, side)) * 0.07) * aim;
         }
-        movePose(vm, vm.userData.cls || 'rifle', { sprintK: me.sprintK, bob, vy: me.vy || 0, air: !me.onGround, crouch: me.crouch || 0, hand: S.hand });   // sprint carry, jump, crouch (vmanim.js)
+        movePose(vm, vm.userData.cls || 'rifle', { sprintK: me.sprintK, bob, vy: me.vy || 0, air: !me.onGround, crouch: me.crouch || 0, hand: S.hand, heft: (vm.userData.hand || {}).heft || 0 });   // sprint carry, jump, crouch (vmanim.js)
         if (vm.userData.sc == null) vm.userData.sc = vm.scale.x;
         vm.scale.setScalar(vm.userData.sc);
         if (me.inspect > 0 && me.inspectStyle) applyInspect(vm, me.inspectStyle, (2.2 - me.inspect) / 2.2);
@@ -2479,8 +2483,8 @@ export default function start({ cfg, E, N, smoke }) {
         { // draw, the first draw's flourish, inspect (vmanim.js): after the reload and action parts above, which they move too
           const cls = ud.cls || 'rifle';
           if (me.deploy > 0 && me.deployD) { const hD = vmOld ? (me.holsterD || 0) : 0, k = 1 - me.deploy / me.deployD, kh = hD > 0 ? Math.min(1, (me.deployD - me.deploy) / hD) : 1;
-            if (vmOld && kh < 1) { vm.visible = false; vmOld.visible = me.alive && !rp && !spectating && !cine; vmOld.position.copy(vmOld.userData.base); vmOld.rotation.set(0, vmOld.userData.ry || 0, 0); holsterPose(vmOld, vmOld.userData.cls || 'rifle', kh); }
-            else { if (vmOld) { vmScene.remove(vmOld); vmOld = null; } drawPose(vm, cls, hD > 0 ? Math.max(0, (k * me.deployD - hD) / Math.max(1e-3, me.deployD - hD)) : k); } }
+            if (vmOld && kh < 1) { vm.visible = false; vmOld.visible = me.alive && !rp && !spectating && !cine; vmOld.position.copy(vmOld.userData.base); vmOld.rotation.set(0, vmOld.userData.ry || 0, 0); holsterPose(vmOld, vmOld.userData.cls || 'rifle', kh, (vmOld.userData.hand || {}).heft || 0); }
+            else { if (vmOld) { vmScene.remove(vmOld); vmOld = null; } drawPose(vm, cls, hD > 0 ? Math.max(0, (k * me.deployD - hD) / Math.max(1e-3, me.deployD - hD)) : k, (ud.hand || {}).heft || 0); } }
           else if (vmOld) { vmScene.remove(vmOld); vmOld = null; }
           if (me.deploy <= 0 && me.flourishT > 0 && me.flourishD) { me.flourishT = Math.max(0, me.flourishT - dt); flourishPose(vm, cls, 1 - me.flourishT / me.flourishD, ud); }
           if (me.inspect > 0 && !me.inspectStyle && me.inspectD) inspectPose(vm, cls, 1 - me.inspect / me.inspectD, ud);
@@ -2496,7 +2500,7 @@ export default function start({ cfg, E, N, smoke }) {
           }
         }
         if (me.ads > 0.001 && (vm.userData.sight || vm.userData.iron)) {   // aim down sights: bring the sight line onto the view line
-          const sc = vm.userData.sc, sg = vm.userData.sight || vm.userData.iron, k = me.ads, pistolV = (W_BY_ID[(curWeapon() || {}).id] || {}).cat === 'pistol';
+          const sc = vm.userData.sc, sg = vm.userData.sight || vm.userData.iron, k = lateK(me.ads, (vm.userData.hand || {}).late || 0), pistolV = (W_BY_ID[(curWeapon() || {}).id] || {}).cat === 'pistol';
           const realS = !vm.userData.optic && vm.userData.sightSrc;   // a real model's own measured sights (models.js realSights)
           const relief = vm.userData.optic ? (EYE_RELIEF[vm.userData.optic] || 0.2) : realS ? (vm.userData.sightRelief || (pistolV ? 0.5 : EYE_RELIEF.iron)) : pistolV ? 0.5 : EYE_RELIEF.iron;
           const drop = realS ? 0 : pistolV ? 0.055 : 0.004;   // real sights sit on the crosshair; the built ones keep the eye a hair above the line so the hands stay under it
@@ -2506,6 +2510,7 @@ export default function start({ cfg, E, N, smoke }) {
           const sy = sg.y * ca - sg.z * sa, sz = sg.y * sa + sg.z * ca;
           vm.position.lerp(new THREE.Vector3(-sg.x * sc, -sy * sc - drop, -relief - sz * sc + camKick * 0.6), k);
           vm.rotation.set(vm.rotation.x * (1 - k) + (camKick * 0.8 + pa) * k, vm.rotation.y * (1 - k), vm.rotation.z * (1 - k));
+          vmRec.apply(vm, 0.5 * k, S.hand);   // aimed in the sights still jump with each shot (half as far: the eye stays on them)
           const arc = Math.sin(k * Math.PI);   // R6-style: the gun rolls in and dips slightly on its way up to the eye, then settles dead level
           vm.rotation.z += arc * 0.16 * S.hand; vm.position.y -= arc * 0.014; vm.position.x += arc * 0.01 * S.hand;
         }
