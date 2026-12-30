@@ -50,7 +50,8 @@ export function bakeLight(c, full = false) {
     for (let t = st; ; t += st) {
       const lim = maxH - t * tanEl; if (lim <= best || lim < y0 - 0.3) break;
       const qx = px + hx * t, qz = pz + hz * t; if (Math.floor(qx) === ox && Math.floor(qz) === oz) continue;
-      const v = occAt(qx, qz) - t * tanEl; if (v > best) best = v;
+      const o = occAt(qx, qz); if (o <= y0 + 0.02) continue;   // level ground next door shades nothing here (it left a shadow 5 cm under the floor at each cell's edge: with a low sun, a dark line every metre)
+      const v = o - t * tanEl; if (v > best) best = v;
     }
     return best;
   };

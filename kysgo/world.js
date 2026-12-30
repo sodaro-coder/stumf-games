@@ -27,6 +27,9 @@ export const MATS = {  // surfaces (painted in textures.js): base colour (radar,
   neon: { c: [255, 70, 200], s: 1, d: 1, glow: true }, velvet: { c: [74, 22, 64], s: 2, d: 6 },   // the club
 };
 export const MAT_LIST = Object.keys(MATS);
+// surfaces with no courses, boards or ribs to keep in line (poured, spread, grown): these are drawn from two shifted
+// copies of their texture, traded for one another every few metres, so no crack or footprint ever comes round again
+for (const k of ['sand', 'plaster', 'concrete', 'asphalt', 'grass', 'dirt', 'rock', 'snow', 'yellow', 'green', 'trim', 'sill']) MATS[k].st = 1;
 // how each surface weathers (the shader's wx): [stains, rain streaks down walls, hairline cracks, darkens and pools when wet]
 const WX_DEF = [0.6, 0.5, 0.3, 1], WX = { plaster: [1, 1, 0.8, 1], yellow: [1, 1, 0.8, 1], green: [1, 1, 0.8, 1], trim: [0.8, 0.8, 0.5, 1], sandwall: [0.9, 0.9, 0.6, 1], concrete: [1, 0.9, 1, 1], sill: [0.9, 0.8, 0.6, 1],
   brick: [0.7, 0.8, 0.2, 1], rock: [0.6, 0.6, 0.4, 1], roof: [0.6, 0.5, 0, 1], asphalt: [0.8, 0, 0.9, 1], tile: [0.5, 0.2, 0.3, 1], metal: [0.5, 1, 0, 1], cred: [0.4, 0.9, 0, 1], cblue: [0.4, 0.9, 0, 1], cgreen: [0.4, 0.9, 0, 1],
@@ -207,10 +210,26 @@ uniform sampler2D dMap;
 #include <common>
 #include <fog_pars_fragment>
 void main() {
-  vec3 alb = texture2D(map, vUv, mipBias).rgb * tint;
   float mac = 0.5;
   #ifdef MACRO
   mac = texture2D(macroTex, vWP.xz * 0.037 + vec2(vWP.y * 0.029, vWP.y * 0.013)).r;
+  #endif
+  #ifdef STOCH
+  // two copies of the texture, each shifted by its own whole-number index into the soft noise above: copy A holds the
+  // even indices, copy B the odd ones, and the blend is a triangle wave between them, so a copy only ever jumps to its
+  // next shift where its weight is zero (no seam, no wrong mip level at the jump, nothing needed beyond texture2D)
+  float sl = mac * 7.0 + dot(vWP, vec3(0.011, 0.017, 0.013)), sA = 2.0 * floor(sl + 0.5), sB = 2.0 * floor(sl) + 1.0, sw = 1.0 - abs(fract(sl) * 2.0 - 1.0);
+  // on floors each copy is also turned a quarter turn from the last (a scan's long cracks all ran one way: paving joints)
+  float sT = step(0.5, abs(vWN.y)), qA = mod(sA * 0.5, 2.0) * sT, qB = mod((sB - 1.0) * 0.5, 2.0) * sT;   // A: 0 or half a turn; B: a quarter or three quarters
+  vec2 uvA = (qA < 0.5 ? vUv : -vUv) + sin(vec2(3.0, 7.0) * sA), uvB = mix(vUv, qB < 0.5 ? vec2(-vUv.y, vUv.x) : vec2(vUv.y, -vUv.x), sT) + sin(vec2(3.0, 7.0) * sB);
+  vec4 cA = texture2D(map, uvA, mipBias), cB = texture2D(map, uvB, mipBias);
+  sw = smoothstep(0.3, 0.7, sw + dot(cB.rgb - cA.rgb, vec3(0.6)) * sw * (1.0 - sw));   // the lighter copy wins the middle of the blend: contrast survives it
+  vec4 base = mix(cA, cB, sw);
+  #else
+  vec4 base = texture2D(map, vUv, mipBias);
+  #endif
+  vec3 alb = base.rgb * tint;
+  #ifdef MACRO
   alb *= 0.8 + 0.4 * mac;
   #endif
   float texAO = 1.0;
@@ -244,9 +263,18 @@ void main() {
   #endif
   #ifdef NMAP
   {   // painted normal + roughness map; tangent frame from screen derivatives (no tangents needed on the merged geometry)
+    #ifdef STOCH
+    vec4 nA = texture2D(nMap, uvA, mipBias), nB = texture2D(nMap, uvB, mipBias);
+    nA.rg -= 0.5; nB.rg -= 0.5; if (qA > 0.5) nA.rg = -nA.rg; if (sT > 0.5) nB.rg = qB < 0.5 ? vec2(nB.g, -nB.r) : vec2(-nB.g, nB.r);   // each copy's slope, turned back with it
+    vec4 nm = mix(nA, nB, sw); nm.rg += 0.5;
+    #else
     vec4 nm = texture2D(nMap, vUv, mipBias);
+    #endif
     vec2 txy = (nm.rg * 2.0 - 1.0) * nOn;
     rough = mix(0.85, nm.b, nOn); texAO = mix(1.0, nm.a, nOn);   // (alpha: the set's own cavity shading; 1 in the older JPEG sets)
+    #ifdef MACRO
+    rough = clamp(rough * (0.82 + 0.36 * mac), 0.04, 1.0);   // worn smooth here, dusty there: the sheen changes over metres as the colour does
+    #endif
     #ifdef DETAIL
     float df = 1.0 - smoothstep(3.0, 12.0, dist);   // close up: fine grit and pores on everything
     if (df > 0.0) txy += (texture2D(dMap, vUv * 7.0).rg * 2.0 - 1.0) * 0.55 * df;
@@ -306,7 +334,7 @@ void main() {
   #include <kys_fog>
 }`;
 let whiteT = null, flatN = null;
-export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null } = {}) {
+export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null, stoch = false } = {}) {
   if (!map) { if (!whiteT) { whiteT = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); whiteT.needsUpdate = true; } map = whiteT; }
   const m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsLib.fog, map: { value: map }, bumpMap: { value: bump }, tint: { value: new THREE.Color(color) }, shTex: LIGHT.shTex, shInfo: LIGHT.shInfo, macroTex: LIGHT.macro, bakeOn: LIGHT.bake,
@@ -315,7 +343,7 @@ export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null
     vertexShader: FAST_VS, fragmentShader: FAST_FS, fog: true, side, defines: {},
   });
   if (bump) m.defines.BUMP = ''; if (macro) m.defines.MACRO = ''; if (shadows) m.defines.DSHADOW = ''; if (weather && macro && nmap) m.defines.WEATHER = '';   // (needs the variation layer and the roughness path)
-  if (nmap) { m.defines.NMAP = ''; if (detail) m.defines.DETAIL = ''; }
+  if (nmap) { m.defines.NMAP = ''; if (detail) m.defines.DETAIL = ''; if (stoch && macro) m.defines.STOCH = ''; }
   if (bump || nmap) m.extensions = { derivatives: true };
   return m;
 }
@@ -722,7 +750,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     if (headless) return new THREE.MeshBasicMaterial();   // simulations without a browser: geometry only
     const M = MATS[k], t = matTex(k);
     if (M.glow) { const m = new THREE.MeshBasicMaterial({ map: t.map }); photo(m, k, alt); return m; }
-    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null });
+    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null, stoch: !!M.st });
     if (nmOn) m.uniforms.nOn.value = 0;
     photo(m, k, alt);
     return m;
