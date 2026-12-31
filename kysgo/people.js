@@ -14,8 +14,8 @@ export function loadPerson(name) {
 // ---- what each graphics tier gets (game.js: setPeopleTier(gfx.tier)). shade 2: skin that lets light through, pores, two
 // highlights, strand-lit hair, woven cloth with a sheen (a few arithmetic lines in the one lit pass and one or two extra
 // texture reads a surface; no extra passes). shade 1: the soft terminator on skin and nothing else added (Medium, Xbox
-// Optimized). shade 0: plain Lambert (Performance tiers). skin / cloth: the largest texture side loaded for each.
-const TIERS = { ultra: { shade: 2, skin: 2048, cloth: 1024 }, high: { shade: 2, skin: 1024, cloth: 1024 }, xbox: { shade: 1, skin: 1024, cloth: 512 }, medium: { shade: 1, skin: 512, cloth: 512 }, low: { shade: 0, skin: 512, cloth: 512 }, potato: { shade: 0, skin: 512, cloth: 512 }, battery: { shade: 0, skin: 512, cloth: 512 } };
+// Optimized). shade 0: plain Lambert (Performance tiers). skin / cloth / eye: the largest texture side loaded for each.
+const TIERS = { ultra: { shade: 2, skin: 2048, cloth: 1024, eye: 1024 }, high: { shade: 2, skin: 1024, cloth: 1024, eye: 512 }, xbox: { shade: 1, skin: 1024, cloth: 512, eye: 512 }, medium: { shade: 1, skin: 512, cloth: 512, eye: 512 }, low: { shade: 0, skin: 512, cloth: 512, eye: 512 }, potato: { shade: 0, skin: 512, cloth: 512, eye: 512 }, battery: { shade: 0, skin: 512, cloth: 512, eye: 512 } };
 let TIER = TIERS.ultra;
 export const peopleTier = () => TIER;
 export function setPeopleTier(name) { const t = TIERS[name] || TIERS.ultra; if (t === TIER) return; TIER = t; for (const x of TEX.values()) x.dispose(); for (const m of MATS.values()) m.dispose(); TEX.clear(); MATS.clear(); }   // the next person made takes the new sizes; memory of the old ones is given back
@@ -116,7 +116,7 @@ function geometry(P, part) {
 // look: { skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour }, pattern: { top: 'stripes' | 'bands' } }
 function material(P, part, hq, look, fringe = false) {
   const pat = (look && look.pattern && part.kind === 'cloth' && look.pattern[part.name]) || '', fab = part.kind === 'cloth' ? FAB[part.fab] || FAB.cotton : null;   // fringe: the second, blended pass of a head of hair (its feathered ends over what is behind them)
-  const dye = look && look.tint && look.tint[part.dye || part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : TIER.cloth;
+  const dye = look && look.tint && look.tint[part.dye || part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : part.kind === 'eye' ? TIER.eye : TIER.cloth;
   const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat; let m = MATS.get(key); if (m) return m;
   const o = { map: skin ? tex(skin + '.webp', part.tw, want) : part.tex ? tex(part.tex, part.tw, want) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
   if (part.soft) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.03; }   // brows and lashes: fine hairs blended over the skin (cut out, they break into dots at any distance)
