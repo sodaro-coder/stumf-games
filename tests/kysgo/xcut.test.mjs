@@ -13,7 +13,7 @@ export default async function () {
   try {
     for (const l of [0, 1, 2]) await PP.loadPeople(['man_op', 'man_gloves'], l);
     const meta = JSON.parse(readFileSync(new URL('man_op.json', DIR), 'utf8')), bones = () => meta.bones.map((n) => { const b = new THREE.Bone(); b.name = n; return b; });
-    PP.setPeopleTier('xbox'); const bs = bones(), ms = PP.personMeshes('man_op', bs, { hq: true, look: S.AGENT_BY_ID.a_t_default.look.person, lod: 1 }), sph = PP.cullSphere(bs[0]);
+    PP.setPeopleTier('xbox'); const bs = bones(), ms = PP.personMeshes('man_op', bs, { hq: true, look: S.AGENT_BY_ID.a_t_ops.look.person, lod: 1 }), sph = PP.cullSphere(bs[0]);
     check('every skinned mesh of a person is culled, with the one sphere of its body (1.3 m round its hips)', ms.every((m) => m.frustumCulled && m.boundingSphere === sph) && sph.radius === 130);
     const cast = ms.filter((m) => m.userData.caster), joinT = meta.lod[2].parts.filter((p) => !p.soft && p.kind !== 'teeth').reduce((t, p) => t + p.tris, 0);
     check('Xbox Optimized: one joined low mesh casts for the body, seen by the shadow camera only', cast.length === 1 && cast[0].layers.mask === 1 << G.CASTER_LAYER && cast[0].geometry.index.count / 3 === joinT, `${cast.length} caster, ${cast[0] && cast[0].geometry.index.count / 3} of ${joinT} triangles`);
@@ -28,7 +28,7 @@ export default async function () {
     let draws = 0; const fakeR = { getRenderTarget: () => null, setRenderTarget() {}, getClearColor: (c) => c, getClearAlpha: () => 1, setClearColor() {}, clear() {}, render() { draws++; } };
     PP.setPeopleRenderer(fakeR);
     const joinOf = (look) => { const pm = PP.personMeshes('man_op', bones(), { hq: true, look, lod: 2 }); for (const m of pm) { if (m.material.map) m.material.map.image = { width: 1, height: 1 }; const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; if (m.material.onBeforeCompile) m.material.onBeforeCompile(sh, null); if (sh.uniforms.pTone) sh.uniforms.pTone.value.image = { width: 1, height: 1 }; } return PP.personMeshes('man_op', bones(), { hq: true, look, lod: 3 }); };
-    const A = S.AGENT_BY_ID.a_t_default.look.person, B = S.AGENT_BY_ID.a_ct_default.look.person, ja = joinOf(A), jb = joinOf(B);
+    const A = S.AGENT_BY_ID.a_ct_swat.look.person, B = { ...A, tint: { ...A.tint, top: '#3c4e66', legs: '#2c3442' } }, ja = joinOf(A), jb = joinOf(B);
     const ok = Array.isArray(ja) && ja.length === 1 && ja[0].userData.lod === 3; const g = ok && ja[0].geometry, uv = g && g.attributes.uv.array;
     check('the joined low level is one skinned mesh with every part but brows, lashes and teeth, its uv inside the atlas', ok && g.index.count / 3 === joinT && [...uv].every((v) => v > 0 && v < 1) && g.attributes.pk && g.attributes.scalp, ok ? `${g.index.count / 3} triangles` : String(ja));
     check('its atlas is drawn once a look, a tile a part (in one go, on the GPU)', draws === 2 * meta.lod[2].parts.filter((p) => !p.soft && p.kind !== 'teeth').length && PP.atlasCount() === 2, `${draws} tiles, ${PP.atlasCount()} atlases`);
