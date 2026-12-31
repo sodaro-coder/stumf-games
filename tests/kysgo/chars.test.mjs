@@ -9,11 +9,11 @@ export default async function () {
   const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
   const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), ST = await import(new URL('story.js', K));
   const civ = S.AGENTS.filter((a) => C.civLook(a.look)).map((a) => a.id).sort().join(' ');
-  check('the nine clothed or bare-skinned joke agents are people', civ === 'a_ct_chef a_ct_cone a_ct_karen a_ct_mime a_ct_tighty a_t_florida a_t_gamer a_t_grandma a_t_speedo', civ);
+  check('the ten clothed or bare-skinned joke agents are people (the Beta Tester in a tee and jeans under the dunce cap)', civ === 'a_beta a_ct_chef a_ct_cone a_ct_karen a_ct_mime a_ct_tighty a_t_florida a_t_gamer a_t_grandma a_t_speedo', civ);
   const suits = S.AGENTS.filter((a) => C.suitLook(a.look)).map((a) => a.id).sort().join(' ');
-  check('the five mascot suits are a person in a suit', suits === 'a_beta a_ct_pigeon a_ct_poo a_t_banana a_t_hotdog', suits);
-  check('only the glowing armour and the log keep their own models', S.AGENTS.filter((a) => !C.isHuman(a.look)).map((a) => a.id).sort().join(' ') === 'a_ct_plasma a_ct_void a_t_lava a_t_log a_t_reactor');
-  check('mascot suits, glowing outfits and the standard agents are not', ['a_t_hotdog', 'a_ct_poo', 'a_ct_pigeon', 'a_t_banana', 'a_t_reactor', 'a_ct_void', 'a_t_log', 'a_beta', 'a_t_default', 'a_ct_default', 'a_t_ops', 'a_ct_swat'].every((id) => !C.civLook(S.AGENT_BY_ID[id].look)));
+  check('the four mascot suits are a person in a suit', suits === 'a_ct_pigeon a_ct_poo a_t_banana a_t_hotdog', suits);
+  check('only the log keeps its own model (the glowing Mythics are masked operators on a person body)', S.AGENTS.filter((a) => !C.isHuman(a.look)).map((a) => a.id).sort().join(' ') === 'a_t_log');
+  check('mascot suits, glowing outfits and the standard agents are not', ['a_t_hotdog', 'a_ct_poo', 'a_ct_pigeon', 'a_t_banana', 'a_t_reactor', 'a_ct_void', 'a_t_log', 'a_t_default', 'a_ct_default', 'a_t_ops', 'a_ct_swat'].every((id) => !C.civLook(S.AGENT_BY_ID[id].look)));
   check('a civilian is always on the human body', S.AGENTS.every((a) => !C.civLook(a.look) || C.isHuman(a.look)));
   check('the standard agents keep the human body they had', ['a_t_default', 'a_ct_default', 'a_t_ops', 'a_ct_swat'].every((id) => C.isHuman(S.AGENT_BY_ID[id].look)));
   check('only the two trunks agents are bare-skinned', S.AGENTS.filter((a) => C.bareSkin(a.look)).map((a) => a.id).sort().join(' ') === 'a_ct_tighty a_t_speedo');
@@ -54,7 +54,7 @@ export default async function () {
   check('her curlers sit on a group lifted onto the skull', !!gh && gh.parent.position.y > 0.08 && gh.parent.position.y < 0.14, gh ? gh.parent.position.y.toFixed(3) : 'no hat');
   check('faces grow hair: a grandmother is not bald', (() => { let n = 0; gran.g.traverse((o) => { if (o.isSkinnedMesh && !o.geometry.attributes.part) n++; }); return n >= 2; })());   // hair and brows (the hidden helmet is one more)
   // a hat stays on a head that tilts or lies flat (every emote was posed and looked at: tests/kysgo notes, shots/emotes)
-  { const sc = new THREE.Scene(), g2 = make(S.AGENT_BY_ID.a_t_grandma.look); sc.add(g2.g); const em = { anim: 'worm', t: 0, dur: 1e9 }, v = new THREE.Vector3(); let ok = true;
+  { const sc = new THREE.Scene(), g2 = make(S.AGENT_BY_ID.a_t_grandma.look); sc.add(g2.g); const em = { anim: 'lmao', t: 0, dur: 1e9 }, v = new THREE.Vector3(); let ok = true;
     try { for (let k = 0; k < 40; k++) { em.t += 1 / 60; sc.updateMatrixWorld(true); C.poseSoldier(g2, { dt: 1 / 60, yaw: 0, emote: em }); } } catch (e) { ok = false; }
     sc.updateMatrixWorld(true); g2.bones.Head.getWorldPosition(v); g2.g.worldToLocal(v); const off = g2.head.position.clone().sub(v);
     check('lying flat in an emote, her curlers stay on her head (the hat hung 12 cm straight down from the head bone)', ok && Math.abs(off.length() - 0.12) < 0.005 && Math.abs(off.y) < 0.09, off.toArray().map((x) => x.toFixed(3)).join(' '));
