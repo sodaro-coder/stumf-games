@@ -162,7 +162,7 @@ const HAT_UP = 0.11, HAT_BACK = 0.03, HAT_FIT = 0.94;
 // where the head is as wide as the rim (higher up, where the skull narrows, it reads as floating): a cap's rim and a
 // toque's band a finger above the brows, a cone's brim there too with the head inside it, a beret as a soft cap over the
 // crown (it was a flat disc), a headset's cups on the ears, curlers in the hair.
-const PHAT = { cap: [0.036, -0.022, 0.95], toque: [-0.002, -0.025, 1.1], cone: [0.002, -0.035, 1.18], beret: [-0.081, -0.035, 0.73, 1.33, 0.81], headset: [0.127, -0.02, 0.76], curlers: [0.036, -0.022, 0.95], ...(globalThis.__PHAT || {}) }, PHAT0 = [0, 0, 1];
+const PHAT = { cap: [0.036, -0.022, 0.95], toque: [-0.002, -0.025, 1.1], cone: [0.002, -0.035, 1.18], beret: [-0.081, -0.035, 0.73, 1.33, 0.81], headset: [0.127, -0.02, 0.76], curlers: [0.01, -0.022, 0.95], ...(globalThis.__PHAT || {}) }, PHAT0 = [0, 0, 1];
 // the squad's own pieces on a person's head: the hot dog's bun against the hood; a cap and the fur hat are drawn to the head's own measure (hat()), so they take no fit
 const PHAT_OWN = { ushanka: [0, 0, 1], bun: [0.045, -0.03, 0.9], cap: [0, 0, 1], ...(globalThis.__PHAT_OWN || {}) }, phatOf = (L) => PHAT_OWN[L.ushanka ? 'ushanka' : L.hat] || PHAT[L.hat];
 const HUMAN_HATS = new Set(['balaclava', 'helmet', 'shemagh', 'none', undefined]);
