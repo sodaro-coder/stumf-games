@@ -6,7 +6,7 @@ import { Match, moveStep } from './sim.js';
 import { W_BY_ID, MODES, PHYS } from './data.js';
 import { lineTime } from './story_time.js';
 import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS, LOW_HEALTH, FIRST_KILL, BEATS, cast } from './story.js';
-import { beamFoot, beamHit } from './hideout.js';
+import { beamFoot, beamHit, HIDE, inHideout, inHideRoom, BABBLE, BABBLE_WARN, BABBLE_OUT } from './hideout.js';
 
 const ENEMY_GUNS = [['glock', 'mac10'], ['mac10', 'galil'], ['galil', 'ak47', 'mp9'], ['ak47', 'galil', 'p90'], ['ak47', 'm4a4', 'p90'], ['ak47', 'm4a4', 'ssg08'], ['ak47', 'awp', 'm4a1s']];
 const ENEMY_NAMES = ['Brother Dribbles', 'Crossover Carl', 'Airball Ahmed', 'Benchwarmer Bob', 'Free Throw Frank', 'Layup Larry', 'Turnover Tony', 'Brick Brian', 'Double Dribble Dave', 'Technical Foul Ted', 'Shot Clock Steve', 'Rebound Ron'];
@@ -512,6 +512,7 @@ export class StoryMatch extends Match {
   }
   // ---- damage: difficulty scales what the Brotherhood deals; real players take softer headshots ----
   damage(v, by, amount, weapon, group, wallbang, silent) {
+    if (by !== v && !!v.hid !== !!(by && by.hid)) return;   // the hidden hole (holeTick): nothing passes between somebody down in it and anybody up on the floor, either way
     if (this.mission.friendly && v.team === 'T' && by && by.squad) { this.alarm2(); return; }   // (his friends: a shot at one is a walk back, and it does not land)
     if (v.team === 'T' && v.guard && by && by.team !== 'T') { v.guard = null; if (v.passive) this.alarm2(); }   // shot at: leave the post and hunt
     if (v.squad || v === this.npc) {
@@ -545,6 +546,35 @@ export class StoryMatch extends Match {
     const FK = BEATS.firstKill; if (FK && !this.fkDone && this.mission.id === FK.mission && v.team === 'T' && by && by.squad && by.char === FK.who) { this.fkDone = true; this.fkAt = (this.clock || 0) + (FK.after || 1.5); }   // Wiener's first kill: his one line follows (see the tick)
     if (v === this.boss) { this.boss = null; this.tele = []; this.event('boss', null); if (this.state) this.state.have = 1; const B = BOSSES[v.bossKey]; if (B && B.after) this.scene(B.after); }
   }
+  // ---- the hidden hole in Ballin' Arena (hideout.js) ----
+  // Anybody can fall in and walk back out up the slope. Down there a real player is out of the fight both ways (damage()),
+  // which must not be a free place to sit out the boss: while any of the Brotherhood is alive the hole gives HIDE.grace
+  // seconds (he fusses at HIDE.warn), then throws the player back onto the floor and stays shut to them for HIDE.lock
+  // seconds (walking in again in that time throws them straight back). Time spent down there drains at half speed up on
+  // the floor, so hopping in and out buys nothing. With nobody left to fight there is no limit. The AI squad, the
+  // Brotherhood and the boss are never left down there: one that ends up in it is put back on the floor at once.
+  holeOut(p) {
+    const h = this.W.B.hideout, k = (this.holeN = (this.holeN || 0) + 1) % 4; p.x = h.out[0] - (k >> 1) * 0.9; p.z = h.out[1] + (k & 1 ? 0.9 : -0.9) * 0.6; p.y = this.W.groundAt(p.x, p.z, 1); p.vx = p.vy = p.vz = 0; p.hid = false;
+    if (!p.bot) { p.tpAt = [p.x, p.z, this.clock || 0]; const m = { x: p.x, y: p.y, z: p.z, yaw: null }; if (p.local) this.onLocal('tp', m); else this.send('tp', m, p.id); }
+  }
+  holeTick(dt) {
+    const h = this.W.B.hideout; if (!h) return;
+    let fight = false; for (const id of this.enemies) { const e = this.players.get(id); if (e && e.alive) { fight = true; break; } }
+    const now = this.clock || 0, pick = (l) => l[Math.floor(this.rng() * l.length)]; let guest = null;
+    for (const p of this.players.values()) {
+      const inside = p.alive && !p.spectator && inHideout(h, p.x, p.z, p.y);
+      if (!inside) { p.hid = false; if (p.holeT > 0) p.holeT = Math.max(0, p.holeT - dt * 0.5); p.holeWarned = p.holeWarned && p.holeT > 0; continue; }
+      if (p.bot || !p.squad) { this.holeOut(p); continue; }
+      if ((p.holeLock || 0) > now) { this.holeOut(p); this.event('hideout', { id: p.id, out: true, shut: Math.ceil(p.holeLock - now) }); continue; }
+      p.hid = true;
+      if (inHideRoom(h, p.x, p.z, p.y)) { guest = guest || p; if (!p.holeFound) { p.holeFound = true; this.holeSayAt = now + HIDE.babble; this.event('hideout', { id: p.id, found: true, say: BABBLE[0] }); } }
+      if (!fight) { p.holeT = 0; p.holeWarned = false; continue; }
+      p.holeT = (p.holeT || 0) + dt;
+      if (p.holeT >= HIDE.grace) { p.holeT = 0; p.holeWarned = false; p.holeLock = now + HIDE.lock; this.holeOut(p); this.event('hideout', { id: p.id, out: true, shut: HIDE.lock, say: pick(BABBLE_OUT) }); }
+      else if (p.holeT >= HIDE.warn && !p.holeWarned) { p.holeWarned = true; this.holeSayAt = now + HIDE.babble; this.event('hideout', { id: p.id, warn: true, left: Math.round(HIDE.grace - p.holeT), say: pick(BABBLE_WARN) }); }
+    }
+    if (guest && now >= (this.holeSayAt || 0)) { this.holeSayAt = now + HIDE.babble; this.event('hideout', { id: guest.id, say: pick(BABBLE) }); }   // he keeps talking to whoever is in the room
+  }
   // ---- the boss: Osama bin Ballin ----
   spawnBoss(at, key = 'ballin') {
     if (key !== 'ballin') {   // one-on-one bosses: scripted movement and attacks, no gun
@@ -566,7 +596,7 @@ export class StoryMatch extends Match {
     const frac = b.hp / b.maxHp, ph = BOSS.phases.filter((p) => frac <= p.at).pop() || BOSS.phases[0], A = BOSS.attacks, speed = ph.speed || 1;
     const pi = BOSS.phases.indexOf(ph); if (pi !== (b.phaseI | 0)) { b.phaseI = pi; const l = (BOSS.barks || {})['phase' + (pi + 1)]; if (l && l.length) this.talk(cast(l, 'boss')); }   // a line as each phase starts
     for (const k of Object.keys(b.cd)) b.cd[k] -= dt * speed;
-    const targets = this.humans().concat([...this.players.values()].filter((p) => p.squad && p.bot && p.alive)); if (!targets.length) return;
+    const targets = this.humans().filter((p) => !p.hid).concat([...this.players.values()].filter((p) => p.squad && p.bot && p.alive)); if (!targets.length) return;   // (somebody down the hidden hole is nobody's target; his timers above ran on all the same)
     const far = targets.slice().sort((a, c) => Math.hypot(c.x - b.x, c.z - b.z) - Math.hypot(a.x - b.x, a.z - b.z))[0];
     // the Saddam Hussein Hiding Spot Beam (hideout.js): the outline lies on the floor for the warning, a way in from him to
     // the furthest player and a low room off its foot; then the whole shape fires: half of full health to anyone inside
@@ -724,6 +754,7 @@ export class StoryMatch extends Match {
     if (this.sceneT > 0) { this.sceneT -= dt; this.paused = true; for (const p of this.players.values()) if (p.bot && !p.walkTo) { p.vx = p.vz = 0; } this.clockPush(); return; }
     this.paused = this.cutT > 0 && this.phase === 'freeze';
     super.tick(dt);
+    this.holeTick(dt);
     if (this.result) { this.endT -= dt; if (this.endT <= 0 && this.phase !== 'done') { this.phase = 'done'; this.event('storyEnd', { win: true, mission: this.mi, diff: this.diffKey, kills: this.kills, chapterEnd: !!this.mission.last, runId: this.runId }); this.event('done', {}); } return; }
     if (this.phase !== 'live') return;
     if (this.failT > 0) { this.failT -= dt; if (this.failT <= 0) this.retry(); return; }

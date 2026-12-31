@@ -82,3 +82,105 @@ export default async function () {
       check(`${diff}: 600 damage to his head while he charges cancels it (not less), with his own line, and nobody is hurt`, half && !b.beam && !!said && ST.BOSS.barks.beamCancel.includes(said.data.text) && me.hp === h1, `after 320: ${half ? 'still charging' : 'gone'}; after 640: ${b.beam ? 'still there' : 'cancelled'}`); }
   }
 }
+
+// ---- the hidden hole and who is in it -----------------------------------------------------------------------------------
+export async function hideout() {
+  clock.on();
+  console.log('boss: the hidden hole in the arena');
+  const { moveStep } = await import(new URL('controller.js', K)), { ACHIEVEMENTS } = await import(new URL('achievements.js', K)), { Profile } = await import(new URL('backend.js', K));
+  const W = world('stadium'), B = W.B, h = B.hideout;
+  check('the arena has the hole, the hut over the room and a place to land outside it', !!h && h.depth === -2.6 && Math.abs(W.topAt(h.x + 4.5, h.z + 3) - h.depth) < 1e-5 && Math.abs(W.topAt(h.x + 7, h.z + 2.5) - h.depth) < 1e-5 && W.topAt(h.x + 5.5, h.z + 0.5) === 3 && W.topAt(h.out[0], h.out[1]) === 0 && !H.inHideout(h, h.out[0], h.out[1], 0));
+  check('"in the hole" is below the floor only: the room and the deep end are, the floor beside it, a jump over it and the top of the slope are not', H.inHideout(h, h.x + 4, h.z + 3, h.depth) && H.inHideRoom(h, h.x + 7, h.z + 2, h.depth) && !H.inHideRoom(h, h.x + 4, h.z + 3, h.depth) && !H.inHideout(h, h.x + 4, h.z + 3, 0.4) && !H.inHideout(h, h.x + 0.4, h.z + 3, W.topAt(h.x + 0.4, h.z + 3)) && !H.inHideout(h, h.x + 4, h.z + 0.5, 0));
+  const hole = (x, z) => x >= h.x && x < h.x + 9 && z >= h.z + 1 && z < h.z + 4 && W.topAt(x, z) < -0.01;   // any point of the dug-out floor
+  {   // bots: no cell of it is a place to stand for the path finder, and no path crosses it
+    let stand = 0, cells = 0; for (let z = h.z; z < h.z + 5; z++) for (let x = h.x; x < h.x + 10; x++) if (hole(x + 0.5, z + 0.5)) { cells++; const p = W.path(x + 0.5, z + 0.5, x + 0.5, z + 0.5); if (p && p.some(([px, pz]) => hole(px, pz))) stand++; }
+    let s = 99; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    const ends = [[h.out[0], h.out[1]], [h.x + 4, h.z - 1.5], [h.x + 4, h.z + 6.5], [h.x - 3, h.z + 3], [45, 35], [80, 66], [86, 36], [45, 66], [h.x + 2, h.z + 0.5], [h.x + 2, h.z + 5.5]]; let cross = 0, paths = 0, none = 0;
+    for (let k = 0; k < 160; k++) { const a = k < 60 ? ends[k % ends.length] : W.randomIn([60, 30, 88, 70], rnd), b = k < 60 ? ends[(k * 7 + 3) % ends.length] : W.randomIn([60, 30, 88, 70], rnd), p = W.path(a[0], a[1], b[0], b[1]); if (!p) { none++; continue; } paths++;
+      for (let i = 1; i < p.length; i++) { const L = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]), n = Math.ceil(L / 0.15); for (let j = 0; j <= n; j++) if (hole(p[i - 1][0] + (p[i][0] - p[i - 1][0]) * j / n, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * j / n)) { cross++; break; } } }
+    check('the path finder cannot stand anywhere in it', cells === 21 && stand === 0, `${cells} cells, ${stand} usable`);
+    check('no bot path crosses it (160 routes around the east concourse, ends right beside the hole included)', paths > 150 && cross === 0, `${paths} paths, ${cross} cross, ${none} none`);
+    const into = W.path(45, 35, h.x + 7, h.z + 2.5), end = into && into[into.length - 1];
+    check('sent to a spot inside it a bot is led to the floor beside it instead', !!end && !hole(end[0], end[1]) && W.topAt(end[0], end[1]) === 0, end ? end.join(',') : 'no path');
+  }
+  {   // out again by walking, from anywhere in it: no jump, no special input (what a stick, a key or a thumb gives: "forward")
+    const starts = []; for (let z = h.z + 1; z < h.z + 4; z++) for (let x = h.x; x < h.x + 9; x++) for (const [ox, oz] of [[0.5, 0.5], [0.45, 0.45], [0.55, 0.55]]) if (hole(x + ox, z + oz)) starts.push([x + ox, z + oz]);
+    let worst = 0, stuck = [];
+    for (const [hz, speed, walk] of [[30, 5.4, false], [60, 5.4, false], [144, 6.35, false], [30, 5.4, true], [20, 3.2, false]]) for (const [sx, sz] of starts) {
+      const p = { x: sx, z: sz, y: W.groundAt(sx, sz, 0.2 + W.topAt(sx, sz)), vx: 0, vy: 0, vz: 0, yaw: 0, crouch: 0, prone: 0 }; let t = 0, out = false;
+      while (t < 14 && !out) { const tx = p.x > h.x + 5.2 && Math.abs(p.z - (h.z + 3)) > 0.45 ? h.x + 6.4 : p.x > h.x + 5.2 ? h.x + 4 : h.out[0], tz = h.z + 3; p.yaw = Math.atan2(-(tx - p.x), -(tz - p.z)); moveStep(W, p, { f: 1, s: 0, walk }, 1 / hz, speed); t += 1 / hz; out = p.y >= -0.001 && p.onGround && !hole(p.x, p.z); }
+      if (!out) stuck.push(`${sx},${sz}@${hz}`); worst = Math.max(worst, t);
+    }
+    check('from every cell of it (the ledge and the passage too) walking forward gets you back on the floor, at 20 to 144 ticks a second, running or at a walk', stuck.length === 0, stuck.length ? stuck.slice(0, 4).join(' ') : `${starts.length} starts x 5, slowest ${worst.toFixed(1)} s`);
+    const p = { x: h.x + 4, z: h.z + 0.6, y: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, crouch: 0, prone: 0 }; for (let t = 0; t < 2; t += 1 / 60) moveStep(W, p, { f: 1, s: 0 }, 1 / 60, 5.4);
+    check('and walking over its edge you fall in (to the bottom, standing)', Math.abs(p.y - h.depth) < 0.01 && p.onGround && hole(p.x, p.z), `y ${p.y.toFixed(2)}`);
+  }
+  {   // the host's rules, in the boss level
+    const T = mission('m25', { char: 'ricky', diff: 'normal', obj: 0 }); let g = 0; while (T.match.obj < 0 && g++ < 300) { T.skip(); T.step(0.1); } T.skip();
+    const m = T.match, me = T.me, tps = [], ol = m.onLocal; m.onLocal = (t, d) => { if (t === 'tp') tps.push(d); ol(t, d); };
+    const evs = (n0) => T.evs.slice(n0).filter((e) => e.type === 'hideout').map((e) => e.data), foes = () => [...m.enemies].map((id) => m.players.get(id)).filter((e) => e && e.alive);
+    const put = (q, x, z, y) => { q.x = x; q.z = z; q.y = y ?? W.groundAt(x, z, 60); q.vx = q.vz = 0; }, room = [h.x + 6.5, h.z + 2.5], tick = (sec) => { for (let t = 0; t < sec - 1e-9; t += 1 / 30) { me.hp = Math.max(me.hp, 1); m.holeTick(1 / 30); m.clock = (m.clock || 0) + 1 / 30; } };
+    check('the level starts with the Brotherhood on the concourse (a fight is on)', foes().length > 0, foes().length + ' alive');
+    for (const q of m.players.values()) if (q !== me) put(q, 20 + (q.squad ? 0 : 4), 30);   // everybody else far away, so only the rules act
+    put(me, h.x + 4, h.z + 3, h.depth); let n0 = T.evs.length; tick(0.2);
+    check('in the deep end you are hidden but have not found him yet', me.hid === true && evs(n0).length === 0);
+    put(me, room[0], room[1], h.depth); const hp0 = me.hp; tick(0.2); const f = evs(n0);
+    check('walking into the room finds him: one event with your id and one of his made-up lines', f.length === 1 && f[0].found === true && f[0].id === me.id && H.BABBLE.includes(f[0].say));
+    const foe = foes()[0]; m.sceneT = 0; m.damage(me, foe, 40, 'ak47', 'chest', false); const fh = foe.hp; m.damage(foe, me, 40, 'ak47', 'chest', false); m.damage(me, null, 40, 'he', 'chest', false);
+    check('down there nothing from the floor hurts you and you hurt nothing up on it', me.hp === hp0 && foe.hp === fh && me.alive);
+    tick(HIDE_WARN_AT - 0.4 - 0.3); const w0 = evs(n0).filter((e) => e.warn).length; tick(0.6); const w = evs(n0).filter((e) => e.warn);
+    check(`he fusses at ${H.HIDE.warn} s (once, with the seconds left) and keeps babbling meanwhile`, w0 === 0 && w.length === 1 && w[0].left === H.HIDE.grace - H.HIDE.warn && [...H.BABBLE_WARN].includes(w[0].say) && evs(n0).filter((e) => !e.found && !e.warn && !e.out && H.BABBLE.includes(e.say)).length >= 1);
+    tick(H.HIDE.grace - H.HIDE.warn - 0.7); const still = me.hid && H.inHideout(h, me.x, me.z, me.y); tick(0.8); const o = evs(n0).filter((e) => e.out);
+    check(`after ${H.HIDE.grace} s of a fight you are thrown back onto the floor beside it, unhurt, and every screen is told`, still && o.length === 1 && o[0].shut === H.HIDE.lock && me.hid === false && me.y === 0 && !hole(me.x, me.z) && Math.hypot(me.x - h.out[0], me.z - h.out[1]) < 1.6 && tps.length === 1 && tps[0].x === me.x && me.hp === hp0, `at ${me.x.toFixed(1)},${me.z.toFixed(1)} y ${me.y}`);
+    put(me, room[0], room[1], h.depth); n0 = T.evs.length; tick(0.1);
+    check('walking straight back in throws you straight back out: the hole is shut to you', !H.inHideout(h, me.x, me.z, me.y) && me.hid === false && evs(n0).length === 1 && evs(n0)[0].out && evs(n0)[0].shut > H.HIDE.lock - 2);
+    m.clock += H.HIDE.lock + 0.5; put(me, room[0], room[1], h.depth); n0 = T.evs.length; tick(1);
+    check(`${H.HIDE.lock} s later it takes you again (and he is not "found" twice)`, me.hid === true && evs(n0).every((e) => !e.found && !e.out));
+    tick(4); const t5 = me.holeT; put(me, 30, 30); tick(4); const t3 = me.holeT; put(me, room[0], room[1], h.depth); tick(H.HIDE.grace - t3 - 0.3); const inn = me.hid; tick(0.5);
+    check('time down there is paid back at half speed on the floor, so hopping in and out buys nothing', Math.abs(t5 - 5) < 0.1 && Math.abs(t3 - 3) < 0.1 && inn && !me.hid, `in 5 s: ${t5.toFixed(2)}, 4 s out: ${t3.toFixed(2)}`);
+    m.clock += H.HIDE.lock + 0.5;
+    // the AI squad, the Brotherhood and the boss are never left in it
+    const mate = [...m.players.values()].find((q) => q.squad && q.bot && q.alive); m.spawnBoss({ x: 45, z: 35 }); const boss = m.boss; put(mate, h.x + 4.5, h.z + 2.5, h.depth); put(foe, h.x + 7, h.z + 3, h.depth); put(boss, h.x + 3.5, h.z + 3.5, h.depth); tick(0.05);
+    check('an AI squadmate, one of the Brotherhood and the boss put down there are back on the floor on the next tick, apart from each other', [mate, foe, boss].every((q) => q.y === 0 && !hole(q.x, q.z) && !q.hid) && Math.hypot(mate.x - foe.x, mate.z - foe.z) > 0.5 && Math.hypot(boss.x - foe.x, boss.z - foe.z) > 0.5);
+    // the boss and somebody hiding: his timers run on, he aims at nobody down there
+    for (const q of m.players.values()) if (q.squad && q.bot) { q.alive = false; } put(boss, 60, 40); put(me, room[0], room[1], h.depth); tick(0.1);
+    boss.hp = boss.maxHp * 0.6; for (const k of Object.keys(boss.cd)) boss.cd[k] = 0.2; const bx = boss.x, bz = boss.z; for (let t = 0; t < 1; t += 1 / 30) { m.holeTick(1 / 30); m.bossTick(1 / 30); m.ballTick && m.ballTick(1 / 30); }
+    check('with the only player down the hole the boss starts no beam, no dunk and no ball, and his cooldowns still count down', me.hid && !boss.beam && boss.x === bx && boss.z === bz && m.balls.length === 0 && boss.cd.hide_beam < -0.5 && boss.cd.dunk < -0.5);
+    put(me, 62, 44); tick(0.1); for (let t = 0; t < 0.2; t += 1 / 30) m.bossTick(1 / 30);
+    check('back on the floor he is on you at once', !me.hid && (!!boss.beam || boss.x !== bx || m.balls.length > 0));
+    // nobody left to fight: no limit
+    for (const e of foes()) { e.alive = false; } boss.alive = false; m.clock += 60; me.holeT = 0; me.holeLock = 0; put(me, room[0], room[1], h.depth); n0 = T.evs.length; tick(40);
+    check('with nobody left to fight you may stay as long as you like', me.hid === true && H.inHideRoom(h, me.x, me.z, me.y) && evs(n0).every((e) => !e.out && !e.warn) && evs(n0).length >= 6);
+    const src = readFileSync(new URL('bots.js', K), 'utf8'), sim = readFileSync(new URL('story_sim.js', K), 'utf8');
+    check('enemy bots do not pick somebody down there as a target; the host runs the rules every tick', /!q\.spectator && !q\.npc && !q\.hid\)/.test(src) && /super\.tick\(dt\);\n\s*this\.holeTick\(dt\);/.test(sim));
+    const T2 = mission('m1', { char: 'ricky' }); T2.match.holeTick(1 / 30); T2.me.hid = undefined; const e2 = [...T2.match.players.values()].find((q) => q !== T2.me);
+    check('a level without the hole is untouched by any of it', !T2.W.B.hideout && T2.evs.every((e) => e.type !== 'hideout') && !!e2);
+  }
+  {   // the hidden achievement
+    const a = ACHIEVEMENTS.find((q) => q.id === 'hideout'), ui = readFileSync(new URL('ui.js', K), 'utf8'), gj = readFileSync(new URL('game.js', K), 'utf8');
+    check('one new achievement: hidden, no coins, earned by the finding alone', !!a && a.hidden === true && a.pay === 0 && ACHIEVEMENTS.filter((q) => q.hidden).length === 1 && ACHIEVEMENTS.length === 17 && a.test({}) === false && a.test({ hideout: 1 }) === true);
+    check('the list shows it as ??? with no description until it is yours', /secret = a\.hidden && !has/.test(ui) && /esc\(secret \? '\?\?\?' : a\.name\)/.test(ui) && /secret \? 'Hidden until you find it' : a\.desc/.test(ui));
+    check('the game marks it when the host says this player found him, and only then', /onFound: foundHideout/.test(gj) && /if \(a\.hideout\) return; a\.hideout = 1; profile\.achievements\(\{\}\)/.test(gj) && /if \(type === 'hideout'\) storyUI\(\)\.onEvent\(type, data\)/.test(gj) && /if \(data\.id === myId && data\.found && onFound\) onFound\(\);/.test(readFileSync(new URL('story_client.js', K), 'utf8')));
+    const P = new Profile({}); P.d.ach = { got: [] }; const coins = P.d.coins, none = await P.achievements({}); P.d.ach.hideout = 1; const first = await P.achievements({}), again = await P.achievements({});
+    check('it unlocks once, pays nothing, and stays unlocked', none.length === 0 && first.length === 1 && first[0].id === 'hideout' && first[0].paid === 0 && P.d.coins === coins && again.length === 0 && P.d.ach.got.filter((x) => x === 'hideout').length === 1);
+  }
+  {   // what he says is nonsense: no word of a real language
+    const WORDS = new Set(('a an and are as at be but by come do for from get go got have he her here him his how i in is it me my no not of oh ok on one or out she so stay that the there they this to up us was we what who why with yes you your ' +
+      'hide hole help stop shoo scram away leave quiet shh hush hello hi hey bye please thanks sorry friend enemy food water gun shoot boss beam ball dunk blast war oil gold man men ' +
+      'si no que hola adios gracias por favor amigo oui non merci bonjour salut zob ja nein danke bitte hallo da nyet privet spasibo ciao grazie prego ' +
+      'salam salaam shukran habibi yalla yallah wallah inshallah mashallah allah akbar khalas haram halal ya la na ana anta abu ibn bin al el aiwa naam marhaba ahlan shu wen kif zubb zib zibb zub ' +
+      'boop bop blip blob blurb glob flub nub rub tub pip pop poof oof oomf weeb frunk dizzle wonka blarg derp').split(/\s+/));
+    const all = [...H.BABBLE, ...H.BABBLE_WARN, ...H.BABBLE_OUT], toks = all.join(' ').toLowerCase().split(/[^a-z]+/).filter(Boolean), real = toks.filter((t) => WORDS.has(t));
+    check('none of his lines holds a word from the list (English, Spanish, French, German, Russian, Italian, Arabic greetings and common words, slang)', all.length >= 8 && toks.length >= 24 && real.length === 0, real.join(' ') || toks.length + ' made-up sounds');
+    check('and nothing in them is spelled to sound like an accent or a script: plain a-z sounds, no "kh", "gh", "al-", apostrophes or doubled vowels', all.every((l) => /^[A-Za-z .,!?-]+$/.test(l)) && toks.every((t) => !/kh|gh|^al$|^el$|aa|ii|uu|allah|abd|ibn/.test(t)));
+  }
+  {   // every screen draws him from the map's own numbers
+    const v = H.hideoutView(THREE, h, W), box = new THREE.Box3().setFromObject(v.group), size = box.getSize(new THREE.Vector3());
+    let tris = 0; v.group.traverse((o) => { if (o.geometry) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+    check('the man is built from plain shapes, lies on the ledge inside the room and fits under its lid', tris > 1500 && tris < 16000 && box.min.x >= h.x + 8 - 0.2 && box.max.x <= h.x + 9 && box.min.z >= h.z + 1 && box.max.z <= h.z + 4 && box.min.y >= h.depth + 0.5 - 0.03 && box.max.y < -0.35 && size.z > 2.4, `${Math.round(tris)} triangles, ${size.x.toFixed(2)} x ${size.y.toFixed(2)} x ${size.z.toFixed(2)} m`);
+    v.say('Blorp!'); v.tick(0.016, 1); v.tick(5, 6); v.dispose();
+    const cl = readFileSync(new URL('story_client.js', K), 'utf8');
+    check('the story screen builds him when the level has the hole and drops him when it has not', /if \(W && W\.B && W\.B\.hideout\) \{ hide = hideoutView\(THREE, W\.B\.hideout, W\)/.test(cl) && /if \(hide\) \{ grp\.remove\(hide\.group\); hide\.dispose\(\); hide = null; \}/.test(cl));
+  }
+}
+const HIDE_WARN_AT = H.HIDE.warn;
