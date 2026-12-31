@@ -21,3 +21,8 @@ export async function caps() {
   check('a cap is drawn to the body\'s own measure (CAP_FIT for the squad, the boss and every body that wears one), its band low at the back and over the ears, its crown a few millimetres over the hair', /const CAP_FIT = \{ ricky: \[/.test(C) && /boss: \[/.test(C) && /capParts\(c, L\.capTurn \|\| 0, CAP_FIT\[pn\] \|\| CAP_FIT0\)/.test(C) && /YT = fit\[3\] \+ 0\.008/.test(C) && /RX = fit\[2\] \+ 0\.004/.test(C));
   check('six panels with seams, stitching and eyelets; a flush cloth band; a curved brim with stitched rows and a stitched edge; matte cotton twill (its own material, roughness 1, a weave normal) at the top tiers', /\(u \* 6 \+ 0\.5\) % 1/.test(C) && /const eye = gs\(pu - 0\.5/.test(C) && /rIn\(ps\) \* 1\.004/.test(C) && /gs\(v - 0\.955, 0\.015\)/.test(C) && /roughness: 1, metalness: 0, envMapIntensity: 0\.15, normalMap: clothWeave\('twill'\)/.test(C) && /export const clothWeave/.test(src('people.js')));
 }
+export async function hold() {
+  console.log('leads: the head down to low sights');
+  const C = await import(new URL('chars.js', K));
+  check('the head and collar bone go further to the stock (neck flex up to 0.8, shrug up to 0.3): guns with sights low over an in-line stock (M4A1-S, SCAR, MP7, M249, Negev, MP9) are mounted at the face, not held low with the eye 4 to 7 cm over the sights; the butt stays in the pocket (lift cap unchanged)', C.HT.flexN === 0.8 && C.HT.clav === 0.3 && C.HT.liftHi === 0.022);
+}
