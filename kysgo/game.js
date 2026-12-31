@@ -1852,7 +1852,8 @@ export default function start({ cfg, E, N, smoke }) {
           hud.banner('You died', data.killer ? `${data.killer} · ${itemName(data.weapon)}${data.head ? ' · headshot' : ''}${k ? ` · they had ${Math.max(0, k.hp | 0)} HP` : ''} · you dealt ${gave}, took ${took}` : '', 4000);
         }
         if (data.assist === myName) stats.a++;
-        const r = rigs.get(data.vid); if (r) { r.dieT = 0.001; const kp2 = data.kid === myId ? me : st.players.get(data.kid), vp = st.players.get(data.vid); const src = kp2 || (data.at ? { x: data.at[0], z: data.at[2] } : null); if (src && vp) { const dx = vp.x - src.x, dz = vp.z - src.z, L = Math.hypot(dx, dz) || 1;   // the bomb has no killer: the blast itself throws the body r.fall = { x: dx / L, z: dz / L, side: Math.random() < 0.5 ? -1 : 1, close: L < 6 };
+        const r = rigs.get(data.vid); if (r) { r.dieT = 0.001; r.noRag = !r.model && (mapId === 'club' || !!(st.roster.get(data.vid) || {}).boss);   // a boss and the club keep the death they had (nothing new there)
+          const kp2 = data.kid === myId ? me : st.players.get(data.kid), vp = st.players.get(data.vid); const src = kp2 || (data.at ? { x: data.at[0], z: data.at[2] } : null); if (src && vp) { const dx = vp.x - src.x, dz = vp.z - src.z, L = Math.hypot(dx, dz) || 1;   // the bomb has no killer: the blast itself throws the body r.fall = { x: dx / L, z: dz / L, side: Math.random() < 0.5 ? -1 : 1, close: L < 6 };
           const W2 = W_BY_ID[data.weapon] || {}, fire = FIRE.test(String(data.weapon || '')), boom = !fire && EXPLOSIVE.test(String(data.weapon || ''));
           // a blast throws the body away from the blast (it used to be away from whoever threw it), up as well as out, harder the nearer it was
           let bd = null, dir = { x: dx / L, y: 0, z: dz / L };
@@ -1870,7 +1871,7 @@ export default function start({ cfg, E, N, smoke }) {
           if (plainBody(data.vid) && data.vid !== myId && !data.head && !boom && !fire) {
             victimVoice('groan', vp.x, vp.y + 1.4, vp.z, 28);
             const RS = ragdollStats(), dur = HT().collapse;
-            if (dur > 0 && r.soldier && (r.model || r.bones) && !r.dead && RS.active < RS.cap) { if (!r.wound || r.wound.t > 0.5) woundStart(r, data.group || 'chest', dir.x, dir.z, 1); if (collapseStart(r, dur)) { r.collapse = dur; r.rag.imp *= 0.7; } }   // part of the round's push has been seen by the time he is let go
+            if (dur > 0 && r.soldier && (r.model || (r.bones && !r.noRag)) && !r.dead && RS.active < RS.cap) { if (!r.wound || r.wound.t > 0.5) woundStart(r, data.group || 'chest', dir.x, dir.z, 1); if (collapseStart(r, dur)) { r.collapse = dur; r.rag.imp *= 0.7; } }   // part of the round's push has been seen by the time he is let go
           }
           if (cfx) goreKill(r, vp, data, W2, { x: dir.x, y: 0, z: dir.z }, L); if (r.rd && r.lost) ragdollLose(r, r.lost); } }
         const fxd = data.fx && KILL_FX[data.fx], vp2 = data.vid === myId ? me : st.players.get(data.vid);

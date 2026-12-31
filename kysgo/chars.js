@@ -1226,7 +1226,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     if (!r.dead) { r.dead = true; r.rag = r.rag || { t: 0, force: 1, head: false };
       // the body goes limp (ragdoll.js) from the pose it was in, pushed by the round's real momentum; past the tier's
       // number of bodies falling at once (or with no world yet), the death clip as before
-      if (RAG.W && (r.model || r.bones) && ragActive() < RAG.cap) { const g = r.rag;   /* every body with the soldier's bones: the standard agents, the people and the built costumes (it used to be the standard agents alone: everyone else played the death clip) */ if (startRagdoll(r, RAG.W, { dir: g.dir, imp: g.imp || 0, at: g.at || 'Chest', vel: g.vel, lost: r.lost, blast: g.blast })) RAG.live.add(r); }
+      if (RAG.W && (r.model || (r.bones && !r.noRag)) && ragActive() < RAG.cap) { const g = r.rag;   /* every body with the soldier's bones: the standard agents, the people and the built costumes (it used to be the standard agents alone: everyone else played the death clip) */ if (startRagdoll(r, RAG.W, { dir: g.dir, imp: g.imp || 0, at: g.at || 'Chest', vel: g.vel, lost: r.lost, blast: g.blast })) RAG.live.add(r); }
       if (!r.rd) { for (const a of Object.values(r.act)) a.stop(); const d = r.act.die; d.reset(); d.setLoop(THREE.LoopOnce); d.clampWhenFinished = true; d.timeScale = DIE_SPEED[r.rag.zone] || 1; d.play(); r.base = 'die'; }
     }
   } else {
