@@ -26,7 +26,8 @@ export default async function () {
       if (!gm || !gm.userData.real || !gm.userData.hand) { noModel.push(w.id); sc.remove(p.g); continue; }
       for (let k = 0; k < 60; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, aim: 1 }); } sc.updateMatrixWorld(true);
       const g = p.grasp || {}, R = g.Right, L = g.Left, H = gm.userData.hand, s = gm.scale.x, mk = gm.worldToLocal(W(p.bones.RightHandMiddle1)), ix = gm.worldToLocal(W(p.bones.RightHandIndex1));
-      rows.push({ id: w.id, cat: w.cat, wrist: !!H.wrist, R, L, wrapL: !!L, below: (H.trig[0] - mk.y) * s, idxUp: (ix.y - mk.y) * s, hold: p.holdErr, miss: R && R.trg ? R.trg.miss : 9 });
+      const kn = L && !H.vert && H.fore ? ['Index1', 'Middle1', 'Ring1', 'Pinky1'].map((b) => G.gunGap(gm, W(p.bones['LeftHand' + b]))) : null;
+      rows.push({ id: w.id, cat: w.cat, wrist: !!H.wrist, R, L, wrapL: !!L, below: (H.trig[0] - mk.y) * s, idxUp: (ix.y - mk.y) * s, hold: p.holdErr, miss: R && R.trg ? R.trg.miss : 9, vert: !!H.vert, vertHeld: p.vertGap !== undefined && !!H.vert, knSpread: kn ? Math.max(...kn) - Math.min(...kn) : 0 });
       sc.remove(p.g); }
     check('every real gun loads here and both hands are folded on its surface', !noModel.length && rows.every((r) => r.R && r.L), noModel.length ? 'not loaded: ' + noModel.join(' ') : `${rows.length} guns`);
     const worst = (f) => { let b = null; for (const r of rows) { const v = f(r); if (v !== null && (!b || v > b.v)) b = { v, id: r.id }; } return b || { v: 0, id: '-' }; }, fmt = (b) => `${mm(b.v)} mm (${b.id})`;
@@ -43,6 +44,15 @@ export default async function () {
     // ---- the other hand: index, middle and ring fingers' pads on the forend / the vertical grip / the firing hand
     { const pd = worst((r) => Math.max(r.L.gaps.Index, r.L.gaps.Middle, r.L.gaps.Ring)), pk = worst((r) => r.L.gaps.Pinky), far = rows.filter((r) => r.L.gaps.Pinky > 0.005).length;
       check('the other hand\'s index, middle and ring fingers lie on what it holds on every gun: pads within 5 mm (the little finger, two bones in this rig and the last along a slanted hand, closes with the ring finger where it reaches nothing)', pd.v <= 0.005, `worst ${fmt(pd)}; little finger worst ${fmt(pk)}, over 5 mm on ${far} of ${rows.length} guns`); }
+    // ---- per gun: the other hand's fingers close together on what they hold, the knuckles along it, a vertical grip held as a grip
+    { const sp = (r) => { const a = ['Index', 'Middle', 'Ring'].map((f) => (r.L.ang[f] || [0])[0]); return Math.max(...a) - Math.min(...a); }, bad = rows.filter((r) => r.L && r.L.ang && sp(r) > 1.92).map((r) => r.id + ' ' + (sp(r) * 57.3).toFixed(0));
+      check('the other hand\'s index, middle and ring fingers fold together: their first joints within 110 degrees of each other on every gun (one finger straight up while the rest curl into a fist read as a gesture)', !bad.length, bad.length ? 'apart: ' + bad.join(', ') : `worst ${(Math.max(...rows.map(sp)) * 57.3).toFixed(0)} degrees`);
+      const kb = rows.filter((r) => r.knSpread > 0.032).map((r) => r.id + ' ' + mm(r.knSpread));
+      check('under a handguard the other hand\'s knuckles lie along it: the four knuckles\' distances to the gun within 3.2 cm of each other (the hand was tipped away: the little finger\'s knuckle 5 to 7 cm off on the M249, UMP and XM1014)', kb.length <= 2, kb.length ? 'over: ' + kb.join(', ') : `worst ${mm(Math.max(...rows.map((r) => r.knSpread)))} mm`);
+      const vg = rows.filter((r) => r.vert), vn = vg.filter((r) => !r.vertHeld || (r.hold.Left || 0) > 0.015 || Math.max(...['Index', 'Middle', 'Ring'].map((f) => r.L.gaps[f])) > 0.005).map((r) => r.id);
+      check('a vertical grip is held as a grip (M4A4, SCAR-20, MP7, MP9, AUG): the hand on it within 1.5 cm, index, middle and ring pads on it', vg.length >= 5 && !vn.length, `${vg.length} guns` + (vn.length ? ', not held: ' + vn.join(' ') : ''));
+      const ix = vg.filter((r) => r.L.ang.Index && r.L.ang.Index[0] < 0.3).map((r) => r.id);
+      check('on a vertical grip the index wraps it under the rail (its root joint bent 17 degrees or more), not pointing forward along the gun', !ix.length, ix.length ? 'pointing: ' + ix.join(' ') : 'all wrapped'); }
     // ---- firing: the trigger finger's pad gets to the trigger
     { const t = rows.filter((r) => r.miss > 0.015).map((r) => r.id + ' ' + mm(r.miss));
       check('firing, the index finger\'s pad comes within 1.5 cm of the trigger on most guns (a stock\'s wrist or a whole-hand guard keeps it further on a few)', t.length <= 9, `${rows.length - t.length} of ${rows.length}; further: ${t.join(', ') || 'none'}`); }
