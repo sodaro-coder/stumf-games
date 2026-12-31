@@ -214,37 +214,39 @@ export const SETS = {
   // Take Fourteen: the range is a film set
   m2: [{ k: 'camera', sp: [-4.6, -1.2], face: 'spawn' }, { k: 'lamp', sp: [-3.8, 3.4], face: 'spawn' }, { k: 'windmachine', sp: [-3.4, -4.2], face: 'spawn' }, { k: 'chair_dir', sp: [-6.2, 1.6], face: 'spawn' }],   // in front of where the squad starts (the scene films them there)
   // The House: two pairs of shoes by the front door, a big pair and a small pair
-  w4: [{ k: 'shoes', o: { big: true }, at: [28.35, 19.2], yaw: Math.PI }, { k: 'shoes', at: [27.72, 19.17], yaw: Math.PI + 0.06 }],   // inside the front door, against the hall's wall, toes to it
+  w4: [{ k: 'shoes', o: { big: true }, at: [28.35, 19.2], yaw: Math.PI, on: true }, { k: 'shoes', at: [27.72, 19.17], yaw: Math.PI + 0.06, on: true }],   // inside the front door, against the hall's wall, toes to it
   // The Wrong House: the bag and the coins on Ricky; across the road at the end, the boy in the paper crown on his step
   r1: [{ k: 'giftbag', wear: { who: 'ricky', bone: 'LeftHand', at: [0, -0.36, 0], up: true }, to: 2 }, { k: 'coins', wear: { who: 'ricky', bone: 'Neck', at: [0, -0.02, 0], chest: true } },
     { k: 'stoop', zone: 'Street', u: 0.55, v: 0.85, yaw: Math.PI, o: { no: '9' } }, { k: 'kid', zone: 'Street', u: 0.55, v: 0.85, yaw: Math.PI, rel: [0, 0.34, 0.42], o: { pose: 'step', crown: true, skin: '#c89a74', top: '#3a8ae8', legs: '#2a3a5a', hair: '#3a2618', h: 1.2 } }],
   // Topping Off: the staff restroom's new door, its light already red
-  m10: [{ k: 'door', zone: 'Shack', u: 0.5, v: 0.5, wall: true, o: { light: 'red', sign: 'STAFF ONLY' } }],
+  m10: [{ k: 'door', zone: 'Shack', u: 0.5, v: 0.5, wall: true, slide: 2.2, o: { light: 'red', sign: 'STAFF ONLY' } }],
   // One Week: the clipboard Death checks between swings; Cancer's bag of cards; the desk the parking clerk sits at
-  o1: [{ k: 'clipboard', wear: { who: 'boss', bone: 'LeftHand', at: [0.02, -0.12, 0.08], rot: [0.3, 0, 0] } }, { k: 'cardbag', wear: { who: 'cancer', bone: 'LeftHand', at: [0, -0.3, 0], up: true }, to: 5 }, { k: 'desk', zone: 'Lobby', u: 0.5, v: 0.85, face: 'Lobby Doors' }],
+  o1: [{ k: 'clipboard', wear: { who: 'boss', bone: 'LeftHand', at: [0.02, -0.12, 0.08], rot: [0.3, 0, 0] } }, { k: 'cardbag', wear: { who: 'cancer', bone: 'LeftHand', at: [0, -0.3, 0], up: true }, to: 5 }],
   // Tape Four: the paper bag of twenty-eight cards on the bunk
-  m27: [{ k: 'cardbag', zone: 'Bunks', u: 0.5, v: 0.5, y: 0.0 }],
+  m27: [{ k: 'cardbag', at: [15.55, 11.25], yaw: 0.5, on: true }],   // on a bunk (on: placed by hand, on furniture or against a wall)
   // Overpants Park: the rec hall over the canal steps, balloons on its door, the vent; the steel door at the bottom that shuts
-  s5: [{ k: 'door', zone: 'Canal', u: 0.5, v: 0.08, wall: true, red: 'out' }, { k: 'sign', zone: 'Canal', u: 0.5, v: 0.08, wall: true, y: 3.1, o: { text: 'REC HALL', sub: 'Overpants Park · Parties & Events', wall: true } }, { k: 'balloons', zone: 'Canal', u: 0.25, v: 0.1, face: 'Canal' }, { k: 'vent', zone: 'Canal', u: 0.75, v: 0.08, wall: true, y: 0.4 }],
+  s5: [{ k: 'door', zone: 'Canal', u: 0.5, v: 0.08, wall: true, red: 'out' }, { k: 'sign', zone: 'Canal', u: 0.5, v: 0.08, wall: true, y: 3.1, o: { text: 'REC HALL', sub: 'Overpants Park · Parties & Events', wall: true } }, { k: 'balloons', zone: 'Canal', u: 0.5, v: 0.08, near: 0.4, side: -1.0 }, { k: 'vent', zone: 'Canal', u: 0.5, v: 0.08, wall: true, y: 2.7, slide: 1.3 }],
   // Two O'Clock: the bus, forty-two chairs, the grill, the vent, the party: nine children, Maya in her crown, the coats and the urn
   s6: [{ k: 'bus', drive: 'in', delay: 7, zone: 'Park', v: 1.0 }, { k: 'chairs', zone: 'Fountain', u: 0.5, v: 0.45, n: 42, face: 'Park' }, { k: 'grill', zone: 'Park Stairs', u: 0.5, v: 0.5, face: 'Park' },
-    { k: 'vent', zone: 'CT Spawn', u: 0.5, v: 0.5, wall: true, y: 0.3 }, { k: 'sign', zone: 'CT Spawn', u: 0.5, v: 0.5, wall: true, y: 3.0, o: { text: 'REC HALL', sub: 'Happy Birthday Maya!', wall: true } }, { k: 'balloons', zone: 'CT Spawn', u: 0.4, v: 0.5, near: true },
-    { k: 'urn', zone: 'CT Spawn', u: 0.62, v: 0.5, near: true }, { ...kid(1, { crown: true, wave: true, top: '#f070b0' }), zone: 'CT Spawn', u: 0.5, v: 0.5, near: 3.2, maya: true },
-    ...[2, 3, 4, 5, 6, 7, 0].map((i, j) => ({ ...kid(i, { pose: 'grass' }), zone: 'CT Spawn', u: 0.5, v: 0.5, near: 4.2 + (j % 2) * 0.8, ring: j })), { ...kid(5, { top: '#5a7a9a' }), zone: 'CT Spawn', u: 0.62, v: 0.5, near: 1.2, coats: true }],
+    { k: 'vent', zone: 'CT Spawn', u: 0.5, v: 0.5, wall: true, y: 0.3, slide: 1.4 }, { k: 'sign', zone: 'CT Spawn', u: 0.5, v: 0.5, wall: true, y: 3.0, o: { text: 'REC HALL', sub: 'Happy Birthday Maya!', wall: true } },
+    { k: 'balloons', zone: 'CT Spawn', u: 0.5, v: 0.5, near: 1.0, side: 1.85, y: -0.12 }, { k: 'urn', zone: 'CT Spawn', u: 0.5, v: 0.5, near: 1.1, side: 2.6 }, { ...kid(1, { crown: true, wave: true, top: '#f070b0' }), zone: 'CT Spawn', u: 0.5, v: 0.5, near: 2.6, maya: true },
+    ...[2, 3, 4, 5, 6, 7, 0].map((i, j) => ({ ...kid(i, { pose: 'grass' }), zone: 'CT Spawn', u: 0.5, v: 0.5, near: 4.3 + (j % 2) * 0.7, ring: j })), { ...kid(5, { top: '#5a7a9a' }), zone: 'CT Spawn', u: 0.5, v: 0.5, near: 1.3, side: 4.0, coats: true }],
 };
 // the people a set adds (story.js actors read these names: the director, the clerk, two dads, the accountant)
 
 // ---- placing them on a real map ----------------------------------------------------------------------------------------
 const zoneOf = (W, n) => (W.B.zones || []).find((z) => z[0] === n);
-// (the floor at knee height: a crate or a pillar top is not floor)
-const open = (W, x, z, r = 0.45) => { const g = W.groundAt(x, z, 0.35); for (let dx = -r; dx <= r + 1e-6; dx += r) for (let dz = -r; dz <= r + 1e-6; dz += r) { const t = W.topAt(x + dx, z + dz); if (t > g + 0.25 || t < g - 0.4) return false; } return true; };
+// open floor: flat under the piece, and level with most of the ground round it (so a crate's or a pillar's top is not floor, a raised platform is)
+const open = (W, x, z, r = 0.45) => { const g = W.topAt(x, z); for (let dx = -r; dx <= r + 1e-6; dx += r) for (let dz = -r; dz <= r + 1e-6; dz += r) if (Math.abs(W.topAt(x + dx, z + dz) - g) > 0.2) return false;
+  let level = 0; for (let a = 0; a < 8; a++) if (Math.abs(W.topAt(x + Math.cos(a * 0.785) * 1.4, z + Math.sin(a * 0.785) * 1.4) - g) < 0.3) level++; return level >= 5; };
+export const floorAt = (W, x, z) => W.topAt(x, z), isOpen = (W, x, z, r) => open(W, x, z, r);
 // open floor near a point (a spiral out from it, inside the zone if it has one)
-export function openNear(W, x, z, r = 0.45, zn = null) { for (let R = 0; R < 9; R += 0.5) for (let a = 0; a < 16; a++) { const px = x + Math.cos(a * 0.3927) * R, pz = z + Math.sin(a * 0.3927) * R; if (zn && (px < zn[1] || pz < zn[2] || px > zn[3] || pz > zn[4])) continue; if (open(W, px, pz, r)) return [px, pz]; if (!R) break; } return null; }
+export function openNear(W, x, z, r = 0.45, zn = null, lvl = null) { for (let R = 0; R < 9; R += 0.5) for (let a = 0; a < 16; a++) { const px = x + Math.cos(a * 0.3927) * R, pz = z + Math.sin(a * 0.3927) * R; if (zn && (px < zn[1] || pz < zn[2] || px > zn[3] || pz > zn[4])) continue; if (open(W, px, pz, r) && (lvl == null || Math.abs(floorAt(W, px, pz) - lvl) < 0.3)) return [px, pz]; if (!R) break; } return null; }   // lvl: only floor at that height
 // the nearest wall face from a point: where it is and which way it faces (the open side)
 export function wallNear(W, x, z, minH = 2.2) { let best = null; const g0 = W.groundAt(x, z, 50);
   for (let R = 0.5; R < 14 && !best; R += 0.5) for (let a = 0; a < 32; a++) { const dx = Math.cos(a * 0.19635), dz = Math.sin(a * 0.19635), px = x + dx * R, pz = z + dz * R;
     if (W.topAt(px, pz) > g0 + minH) { const ix = Math.floor(px), iz = Math.floor(pz), fx = Math.abs(dx) > Math.abs(dz), sx = fx ? -Math.sign(dx) : 0, sz = fx ? 0 : -Math.sign(dz);
-      const wx = fx ? ix + (sx > 0 ? 1 : 0) : px, wz = fx ? pz : iz + (sz > 0 ? 1 : 0); if (W.topAt(wx + sx * 0.5, wz + sz * 0.5) > W.groundAt(wx + sx * 0.5, wz + sz * 0.5, 50) + 0.3) continue;
+      const wx = fx ? ix + (sx > 0 ? 1 : 0) : px, wz = fx ? pz : iz + (sz > 0 ? 1 : 0); if (Math.abs(W.topAt(wx + sx * 0.5, wz + sz * 0.5) - W.topAt(x, z)) > 0.5) continue;   // its open side is floor at the level we came from
       best = { x: wx, z: wz, nx: sx, nz: sz, d: R }; break; } }
   return best; }
 // where the squad starts a level: the middle of the first four of its side's spawn points (story_sim.js: the squad is CT)
@@ -254,18 +256,27 @@ export function resolve(W, id) {
   const out = [], list = SETS[id] || [], cache = {};
   for (const s of list) {
     if (s.wear) { out.push({ ...s }); continue; }
-    if (s.at) { out.push({ ...s, x: s.at[0], z: s.at[1], y: W.groundAt(s.at[0], s.at[1], 0.35) + (s.y || 0), yaw: s.yaw || 0 }); continue; }
+    if (s.at) { out.push({ ...s, x: s.at[0], z: s.at[1], y: floorAt(W, s.at[0], s.at[1]) + (s.y || 0), yaw: s.yaw || 0 }); continue; }
     const sp0 = squadStart(W), zn = s.sp ? null : zoneOf(W, s.zone); if (!zn && !s.sp) continue;
     let x = s.sp ? sp0[0] + s.sp[0] : zn[1] + (zn[3] - zn[1]) * (s.u ?? 0.5), z = s.sp ? sp0[1] + s.sp[1] : zn[2] + (zn[4] - zn[2]) * (s.v ?? 0.5), yaw = s.yaw || 0, y;
     if (s.drive) { out.push({ ...s, x, z, zn }); continue; }
     if (s.wall) { const key = s.zone + '|' + (s.u ?? 0.5) + '|' + (s.v ?? 0.5), wl = cache[key] || (cache[key] = wallNear(W, x, z)); if (!wl) continue;
-      x = wl.x + wl.nx * 0.02 + wl.nz * (s.slide || 0); z = wl.z + wl.nz * 0.02 - wl.nx * (s.slide || 0); yaw = Math.atan2(wl.nx, wl.nz); y = W.groundAt(x + wl.nx * 0.4, z + wl.nz * 0.4, 50) + (s.y ?? 0); out.push({ ...s, x, z, y, yaw, wall: wl }); continue; }
-    if (s.near) {   // round a point by the hall: kids in a half ring on the grass, a little way off the wall
-      const key = s.zone + '|' + (s.u ?? 0.5) + '|' + (s.v ?? 0.5), wl = cache[key] || (cache[key] = wallNear(W, x, z)); if (wl) { const d = s.near === true ? 1.6 : s.near, a = s.ring != null ? (s.ring - 3) * 0.32 : 0, nx = wl.nx * Math.cos(a) - wl.nz * Math.sin(a), nz = wl.nz * Math.cos(a) + wl.nx * Math.sin(a), side = s.coats ? 1.6 : 0;
-        x = wl.x + nx * d + wl.nz * side; z = wl.z + nz * d - wl.nx * side; yaw = s.k === 'kid' && !s.maya ? Math.atan2(-nx, -nz) : Math.atan2(wl.nx, wl.nz); if (s.maya) yaw = Math.atan2(wl.nx, wl.nz); } }
-    const p = openNear(W, x, z, s.k === 'chairs' ? 0.45 : s.k === 'kid' ? 0.25 : 0.4, s.near ? null : zn); if (!p) continue; [x, z] = p;
+      x = wl.x + wl.nx * 0.02 + wl.nz * (s.slide || 0); z = wl.z + wl.nz * 0.02 - wl.nx * (s.slide || 0); yaw = Math.atan2(wl.nx, wl.nz); y = floorAt(W, x + wl.nx * 0.4, z + wl.nz * 0.4) + (s.y ?? 0); out.push({ ...s, x, z, y, yaw, wall: wl }); continue; }
+    let lvl = null;
+    if (s.near) {   // the party, set out from one spot on the hall's wall: d metres out, side metres along it; the children on the grass in an arc facing Maya
+      const key = s.zone + '|' + (s.u ?? 0.5) + '|' + (s.v ?? 0.5), wl = cache[key] || (cache[key] = wallNear(W, x, z)); if (!wl) continue;
+      const d = s.near, a = s.ring != null ? (s.ring - 3) * 0.26 : 0, nx = wl.nx * Math.cos(a) - wl.nz * Math.sin(a), nz = wl.nz * Math.cos(a) + wl.nx * Math.sin(a), side = s.side || 0, mx = wl.x + wl.nx * 2.6, mz = wl.z + wl.nz * 2.6;
+      x = mx + nx * (d - 2.6) + wl.nz * side; z = mz + nz * (d - 2.6) - wl.nx * side; lvl = floorAt(W, wl.x + wl.nx * 1.2, wl.z + wl.nz * 1.2);
+      yaw = s.ring != null ? Math.atan2(mx - x, mz - z) : Math.atan2(wl.nx, wl.nz); }
+    if (s.k === 'chairs') {   // the whole block of chairs must stand on open level ground, not just the first one
+      const fy = (px, pz) => { if (!s.face) return yaw; const f = zoneOf(W, s.face); return f ? Math.atan2((f[1] + f[3]) / 2 - px, (f[2] + f[4]) / 2 - pz) : yaw; };
+      let got = null; for (let R = 0; R < 14 && !got; R += 1) for (let a = 0; a < 16 && !got; a++) { const px = x + Math.cos(a * 0.3927) * R, pz = z + Math.sin(a * 0.3927) * R, yw = fy(px, pz), c = Math.cos(yw), sn = Math.sin(yw), l0 = floorAt(W, px, pz); let ok = true;
+        for (let i = 0; i < (s.n || 42) && ok; i++) { const lx = ((i % 7) - 3) * 0.62, lz = -Math.floor(i / 7) * 0.95, qx = px + c * lx + sn * lz, qz = pz - sn * lx + c * lz; if (!open(W, qx, qz, 0.3) || Math.abs(floorAt(W, qx, qz) - l0) > 0.15) ok = false; }
+        if (ok) got = [px, pz, yw]; if (!R) break; }
+      if (!got) continue; out.push({ ...s, x: got[0], z: got[1], y: floorAt(W, got[0], got[1]), yaw: got[2] }); continue; }
+    const p = openNear(W, x, z, s.k === 'chairs' ? 0.45 : s.k === 'kid' ? 0.25 : 0.4, s.near ? null : zn, lvl); if (!p) continue; [x, z] = p;
     if (s.face) { const f = s.face === 'spawn' ? [0, sp0[0], sp0[1], sp0[0], sp0[1]] : zoneOf(W, s.face); if (f) { const tx = (f[1] + f[3]) / 2, tz = (f[2] + f[4]) / 2; yaw = Math.atan2(tx - x, tz - z); } }
-    y = W.groundAt(x, z, 0.35) + (s.y || 0);
+    y = floorAt(W, x, z) + (s.y || 0);
     if (s.rel) { const [a, b, c] = s.rel; x += Math.cos(yaw) * a + Math.sin(yaw) * c; z += -Math.sin(yaw) * a + Math.cos(yaw) * c; y += b; }
     out.push({ ...s, x, z, y, yaw });
   }
@@ -295,7 +306,7 @@ export function setView(id, W) {
       if (p.s.drive === which) { const sp = squadStart(W), road = roadNear(W, sp[0], sp[1]); if (road) drive = { p, ...road, t: 0 }; } } },
     tick(dt, now) {
       for (const p of pieces) { const u = p.m.userData; if (p.s.wear) p.m.visible = false; if (u.spin) u.spin.rotation.z += dt * (u.spinRate || 6); if (u.sway) { p.m.rotation.z = Math.sin(now * 0.9 + p.base.x) * 0.025; p.m.rotation.x = Math.sin(now * 0.7 + p.base.z) * 0.02; } }
-      if (drive) { drive.t += dt; const k = (drive.t - (drive.p.s.delay || 0)) * 7.5 - 3, m = drive.p.m; m.visible = k >= -3; if (k < -3) return; m.position.set(drive.x + drive.dx * k, drive.y, drive.z + drive.dz * k); m.rotation.y = Math.atan2(drive.dx, drive.dz); if (k > drive.len + 3) { m.visible = false; drive = null; } }
+      if (drive) { drive.t += dt; const k = (drive.t - (drive.p.s.delay || 0)) * 5 + 5.5, m = drive.p.m; m.visible = drive.t >= (drive.p.s.delay || 0); if (!m.visible) return; m.position.set(drive.x + drive.dx * k, drive.y, drive.z + drive.dz * k); m.rotation.y = Math.atan2(drive.dx, drive.dz); if (k > drive.len - 5.5) { m.visible = false; drive = null; } }
     },
     // carried pieces follow a bone of the one who carries them (who: a squad character id, or 'boss'); r: that body, just posed.
     // tick() hides them every frame first, so a carrier who is gone (or not drawn) takes the piece with them
@@ -309,8 +320,10 @@ export function setView(id, W) {
   };
 }
 // a straight run of open ground near a point for a bus to cross (3 m wide, 30 m long), or null
-export function roadNear(W, x, z) { let best = null;
-  for (let R = 6; R < 40 && !best; R += 2) for (let a = 0; a < 8 && !best; a++) { const dx = Math.cos(a * Math.PI / 4), dz = Math.sin(a * Math.PI / 4), ox = x - dz * R, oz = z + dx * R; let ok = true;
-    for (let t = -15; t <= 15 && ok; t += 1) for (const s of [-1.2, 0, 1.2]) { const px = ox + dx * t - dz * s, pz = oz + dz * t + dx * s; if (px < 1 || pz < 1 || px > W.w - 1 || pz > W.d - 1) { ok = false; break; } const g = W.groundAt(px, pz, 50); if (W.topAt(px, pz) > g + 0.3 || Math.abs(g - W.groundAt(ox, oz, 50)) > 0.6) { ok = false; break; } }
-    if (ok) best = { x: ox - dx * 15, z: oz - dz * 15, y: W.groundAt(ox, oz, 50), dx, dz, len: 30 }; }
-  return best; }
+// a straight run of open ground for a bus to cross, 2.4 m wide, at the squad's own level (a wide flat wall top is not a road), as near
+// the squad's start as there is one: the longest of 30, 26 or 22 m found within 40 m, or null
+export function roadNear(W, x, z) { const fl = ((W.B.spawns && W.B.spawns.CT) || [[x, z]]).slice(0, 4).map((p) => floorAt(W, p[0], p[1])).sort((a, b) => a - b), ref = fl[fl.length >> 1];
+  const clear = (ox, oz, dx, dz, h) => { for (let t = -h; t <= h; t += 1) for (const s of [-1.2, 0, 1.2]) { const px = ox + dx * t - dz * s, pz = oz + dz * t + dx * s; if (px < 1 || pz < 1 || px > W.w - 1 || pz > W.d - 1 || Math.abs(floorAt(W, px, pz) - ref) > 0.6 || !open(W, px, pz, 0.3)) return false; } return true; };
+  for (const len of [30, 26, 22]) for (let R = 3; R < 40; R += 1) for (const sg of [1, -1]) for (let a = 0; a < 8; a++) for (const sh of [0, 4, -4, 8, -8]) { const dx = Math.cos(a * Math.PI / 4), dz = Math.sin(a * Math.PI / 4), ox = x - dz * R * sg + dx * sh, oz = z + dx * R * sg + dz * sh;
+    if (clear(ox, oz, dx, dz, len / 2)) return { x: ox - dx * len / 2, z: oz - dz * len / 2, y: floorAt(W, ox, oz), dx, dz, len }; }
+  return null; }

@@ -20,7 +20,7 @@ export default async function () {
     check(`${id}: every piece found its place on ${MAP[id]}`, list.length === SP.SETS[id].length, `${list.length} of ${SP.SETS[id].length}`);
     const bad = [], sp = W.B.spawns.CT || [];
     for (const p of list) { if (p.wear || p.drive) continue; if (!(p.x > 0 && p.z > 0 && p.x < W.w && p.z < W.d)) bad.push(p.k + ' off the map');
-      if (!p.wall && W.topAt(p.x, p.z) > W.groundAt(p.x, p.z, 0.35) + 0.25 + (p.rel ? 0.6 : 0)) bad.push(`${p.k} inside something at ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
+      if (!p.wall && !p.rel && !p.on && !SP.isOpen(W, p.x, p.z, 0.2)) bad.push(`${p.k} inside something at ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
       if (p.wall && !(W.topAt(p.x - p.wall.nx * 0.5, p.z - p.wall.nz * 0.5) > p.y + (p.k === 'door' ? 2.2 : 0.35))) bad.push(p.k + ' not on a wall');
       if (sp.some((s) => Math.hypot(s[0] - p.x, s[1] - p.z) < 0.9)) bad.push(p.k + ' on a spawn point'); }
     check(`${id}: free-standing pieces stand on open floor, wall pieces on a wall, none on a spawn point`, !bad.length, bad.join('; '));
