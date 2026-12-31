@@ -6,6 +6,7 @@ import * as THREE from '../sdk/three.module.min.js';
 import { PHYS } from './data.js';
 import { surface, weatherData, wearData } from './textures.js';
 import { raiseBuildings, dressWorld, mergeGeos } from './dress.js';
+import { doorHeads } from './interior.js';
 import { PVS_TILE, mapHash } from './pvs.js';
 import { bakeLight, bakeKey, bakeLamps } from './lightbake.js';
 
@@ -741,9 +742,21 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   };
   const faces = [];
   side(1, 0); side(-1, 0); side(0, 1); side(0, -1);
+  // the walls drawn over doorways (interior.js doorHeads, from 2.3 m up) stop bullets and sight lines, not feet: per cell the
+  // slab's bottom and top. Found from the grid alone (the drawn heights rebuilt when headless), so host, peers and every
+  // tier agree, Potato included, which draws the heads without the rest of the dressing.
+  let slabOn = true;   // (off only while the spawns are placed below: they stay where they were before the heads stopped rounds)
+  const slabLo = new Float32Array(w * d).fill(99), slabHi = new Float32Array(w * d).fill(-99), slabM = new Uint8Array(w * d);
+  const heads = B.interior && opt.headBlock !== false ? doorHeads({ B, hr: headless && !opt.raise ? (() => { const a = Float32Array.from(h); raiseBuildings(B, a, (m) => MAT_LIST[m]); return a; })() : hr, flag, roofG: roofPre, matName: (m) => MAT_LIST[m] }).filter((o) => o.y1 - o.y0 > 0.05) : [];
+  for (const o of heads) for (const c of o.cells) { slabLo[c] = Math.min(slabLo[c], o.y0); slabHi[c] = Math.max(slabHi[c], o.y1); slabM[c] = o.mat; }
   // set dressing (windows, lintels, beams, pipes, sand drifts, rooftop clutter): extra geometry per material
   const extra = new Map();
-  if (!headless && (opt.dress ?? quality >= 0.75)) dressWorld({ B, hr, mat, flag, faces, detail: quality, place: realProps ? (p) => placements.push(p) : null, matName: (m) => MAT_LIST[m], ts: (k) => 1 / tileOf2(k), add: (k, g) => { g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()), key = k + '|' + tileOf(c.x, c.z); if (!extra.has(key)) extra.set(key, []); extra.get(key).push(g); } });
+  const addExtra = (k, g) => { g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()), key = k + '|' + tileOf(c.x, c.z); if (!extra.has(key)) extra.set(key, []); extra.get(key).push(g); };
+  if (!headless && (opt.dress ?? quality >= 0.75)) dressWorld({ B, hr, mat, flag, faces, detail: quality, place: realProps ? (p) => placements.push(p) : null, matName: (m) => MAT_LIST[m], ts: (k) => 1 / tileOf2(k), add: addExtra });
+  else if (!headless) for (const o of heads) {   // undressed tiers still draw the walls over doorways: they stop rounds on every tier
+    const g = new THREE.BoxGeometry(o.sx, o.y1 - o.y0, o.sz), uv = g.attributes.uv, k = Math.max(o.sx, o.y1 - o.y0, o.sz) / tileOf2(o.wallM);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * k, uv.getY(i) * k);
+    g.translate(o.cx, (o.y0 + o.y1) / 2, o.cz); addExtra(o.wallM, g); }
 
   // --- baked light: for every 1/K m of floor, how high the sun's shadow reaches there, plus ambient occlusion ---
   // One small texture gives soft sun shadows on every floor, wall and player and darkened corners, for the price of a
@@ -972,7 +985,12 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     for (const [x, y, z] of fixtures) { const f = new THREE.Mesh(fg, fm); f.position.set(x, y, z); f.matrixAutoUpdate = false; f.updateMatrix(); group.add(f); } }
   // --- signs (text painted onto a board) ---
   const boardM = worldMat('darkwood');
-  for (const s of B.signs) {
+  for (const s0 of B.signs) {
+    // a sign hung in a doorway's slot would sit inside the wall now drawn over the door (it vanished on the dressed tiers):
+    // it moves out to that wall's face on the side it faces
+    let s = s0; for (const o of heads) if (Math.abs(s.x - o.cx) < o.sx / 2 && Math.abs(s.z - o.cz) < o.sz / 2 && s.y > o.y0 && s.y < o.y1) {
+      const nx = Math.sin(s.rot), nz = Math.cos(s.rot); s = { ...s0 };
+      if (Math.abs(nx) > 0.5) s.x = o.cx + Math.sign(nx) * (o.sx / 2 + 0.04); if (Math.abs(nz) > 0.5) s.z = o.cz + Math.sign(nz) * (o.sz / 2 + 0.04); break; }
     const cw = 256, ch = Math.max(32, Math.round(256 * s.h / s.w));
     const c = E.tex.canvas(cw, ch, (g) => {
       g.fillStyle = s.bg; g.fillRect(0, 0, cw, ch); g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 6; g.strokeRect(3, 3, cw - 6, ch - 6);
@@ -1041,6 +1059,12 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
       if (r < 0) {
         const hh = ci < 0 ? B.wallH : h[ci];
         if (y0 < hh) return { t, x, z, m: mat[ci] ?? 0, side: true };
+        if (slabOn && ci >= 0 && slabHi[ci] > -99) {   // a wall over a doorway: its faces, its underside (under: the mark faces down), its top
+          const lo = slabLo[ci], hi = slabHi[ci];
+          if (y0 >= lo && y0 <= hi) { if (n) return { t, x, z, m: slabM[ci], side: true }; }   // (a jumping player's eye inside a head: his own cell lets the shot out)
+          if (y0 < lo && y1 >= lo) return { t: (lo - o.y) / dr.y, x, z, m: slabM[ci], side: false, under: true };
+          if (y0 > hi && y1 <= hi) return { t: (hi - o.y) / dr.y, x, z, m: slabM[ci], side: false };
+        }   // (before the floor: the head is above it, so a ray falling through the cell meets the head first)
         if (y1 < hh) { const th = (hh - o.y) / dr.y; return { t: th, x, z, m: mat[ci] ?? 0, side: false }; }
       } else {   // a ramp: compare with the slope where the ray enters and leaves the cell
         const f0 = y0 - slope(r, o.x + dr.x * t, o.z + dr.z * t), f1 = y1 - slope(r, o.x + dr.x * tExit, o.z + dr.z * tExit);
@@ -1057,7 +1081,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     if (!false && Math.abs(dr.y) > 0.9) return Infinity;
     for (let k = 0.05; k <= maxLen; k += 0.05) {
       const tt = t + k, px = o.x + dr.x * tt, py = o.y + dr.y * tt, pz = o.z + dr.z * tt;
-      if (py >= topAt(px, pz)) return k;
+      if (py >= topAt(px, pz)) { const i = idx(Math.floor(px), Math.floor(pz)); if (!slabOn || i < 0 || py < slabLo[i] || py > slabHi[i]) return k; }   // (inside a doorway's head counts as solid)
     }
     return Infinity;
   };
@@ -1136,6 +1160,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // nearest spot it can walk to from there (same floor, open ground, within 12 m) that can't. Otherwise a scoped
   // weapon got 1-5 free kills the moment the round went live.
   {
+    slabOn = false;
     const eyeAt = (x, z) => ({ x, y: groundAt(x, z, 50) + 1.55, z });
     const enemyPts = (team) => B.spawns[team].flatMap(([x, z]) => [[x, z], [x + 1.5, z], [x - 1.5, z], [x, z + 1.5], [x, z - 1.5]]);
     const exposed = (x, z, foes) => foes.some(([fx, fz]) => los(eyeAt(x, z), eyeAt(fx, fz)));
@@ -1157,6 +1182,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
       });
     }
   }
+  slabOn = true;
   // --- texture streaming: every set shows its 256 px picture first (a few kB each: the map is textured as it appears),
   // then, once the map is up, the sizes this tier and this map's surfaces call for (txPlan) arrive two at a time, biggest
   // surface first, and each stand-in leaves the GPU as its full-size map lands. A phone is capped at 512 px.

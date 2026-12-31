@@ -662,9 +662,10 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
 
   // W.ray answers with the CELL it hit (integer x, z) and the distance t, not the point: every blood and gib test used
   // the cell corner and no height (y undefined: the spray on a wall had no position and never showed). The point:
-  function rayAt(o, d, L) { const h = W.ray(o, d, L); return h ? { x: o.x + d.x * h.t, y: o.y + d.y * h.t, z: o.z + d.z * h.t, t: h.t, side: h.side, m: h.m } : null; }
+  function rayAt(o, d, L) { const h = W.ray(o, d, L); return h ? { x: o.x + d.x * h.t, y: o.y + d.y * h.t, z: o.z + d.z * h.t, t: h.t, side: h.side, under: !!h.under, m: h.m } : null; }
   // a surface normal from a grid hit: walls face back along the shot (axis-aligned), floors face up
   function normalOf(hit, d) {
+    if (hit.under) return _n.set(0, -1, 0);   // the underside of a wall over a doorway
     if (!hit.side) {   // a floor: flat, or the ramp's own slope (a mark lying level on a ramp half sank into it)
       const B = W && W.B, i = B && B.rid && W.idx ? W.idx(Math.floor(hit.x), Math.floor(hit.z)) : -1, R = i >= 0 && B.rid[i] >= 0 ? B.ramps[B.rid[i]] : null;
       if (!R) return _n.set(0, 1, 0);
@@ -816,7 +817,7 @@ export function createCombatFx({ scene, W: W0, parts, audio, cam, hq = true, ult
       const dx = e[0] - a[0], dy = e[1] - a[1], dz = e[2] - a[2], L = Math.hypot(dx, dy, dz); if (L < 0.2) return null;
       _sd.set(dx / L, dy / L, dz / L); _ro.x = a[0]; _ro.y = a[1]; _ro.z = a[2];
       const h = W.ray(_ro, _sd, L + 0.25, Math.max(0, L - 0.6)); if (!h) return null;   // only a surface AT the end counts (a round that stopped in a body ends in mid-air)
-      _hp.x = a[0] + _sd.x * h.t; _hp.y = a[1] + _sd.y * h.t; _hp.z = a[2] + _sd.z * h.t; _hp.side = h.side;
+      _hp.x = a[0] + _sd.x * h.t; _hp.y = a[1] + _sd.y * h.t; _hp.z = a[2] + _sd.z * h.t; _hp.side = h.side; _hp.under = !!h.under;
       return api.impact(_hp, _sd, W.matName ? W.matName(h.m) : 'concrete');
     },
     // a knife meeting a wall: a scraped groove along the swing

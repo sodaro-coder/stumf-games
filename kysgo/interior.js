@@ -70,36 +70,12 @@ export function dressInterior({ B, hr, flag, faces, matName, add, ts, box, cyl, 
     }
   }
   // ---- a wall over each doorway (it was a slot up to the ceiling) and the casing's head on both sides ----
-  const solid = (x, z) => { const i = idx(x, z); return i < 0 || flag[i] === 0; };
-  for (const axis of [0, 1]) {
-    const A = axis ? w : d, Bn = axis ? d : w;   // lines of cells along x (axis 0: a door in a wall that runs along x) or along z
-    for (let l = 1; l < A - 1; l++) {
-      let b = 0;
-      while (b < Bn) {
-        const X = (q) => (axis ? l : q), Z = (q) => (axis ? q : l);
-        if (solid(X(b), Z(b))) { b++; continue; }
-        let e = b; while (e < Bn && !solid(X(e), Z(e))) e++;
-        const wid = e - b;
-        if (wid >= 1 && wid <= 4 && b > 0 && e < Bn && !skip(X(b), Z(b))) {
-          const lh = Math.min(HR(X(b - 1), Z(b - 1)), HR(X(e), Z(e))), fl = HR(X(b), Z(b)), wallM = matName(B.mat[idx(X(b - 1), Z(b - 1))]);
-          // a passage through a one-cell wall: open on both sides across the line, walls at both ends, a ceiling over at least one side
-          const nA = axis ? [l - 1, b] : [b, l - 1], nB = axis ? [l + 1, b] : [b, l + 1];
-          const thin = !solid(...(axis ? [l - 1, b] : [b, l - 1])) && !solid(...(axis ? [l + 1, b] : [b, l + 1]));
-          // and a wall, not a corridor: at least one of the wall cells beside the opening is open on both sides across the line (a corridor's walls run on)
-          const thinEnd = (q) => !solid(...(axis ? [l - 1, q] : [q, l - 1])) && !solid(...(axis ? [l + 1, q] : [q, l + 1]));
-          const roofed = roofAt(nA[0] + 0.5, nA[1] + 0.5) > fl + 1.5 || roofAt(nB[0] + 0.5, nB[1] + 0.5) > fl + 1.5 || roofAt(X(b) + 0.5, Z(b) + 0.5) > fl + 1.5;
-          const ceil = Math.max(roofAt(nA[0] + 0.5, nA[1] + 0.5), roofAt(nB[0] + 0.5, nB[1] + 0.5), roofAt(X(b) + 0.5, Z(b) + 0.5)), top = ceil > fl + DOOR_HEAD ? Math.min(lh, ceil) : lh;
-          if (thin && (thinEnd(b - 1) || thinEnd(e)) && roofed && lh - fl >= DOOR_HEAD + 0.3 && lh - fl < 4.5 && INWALL.has(wallM) && Math.abs(HR(X(b - 1), Z(b - 1)) - HR(X(e), Z(e))) < 0.05) {
-            const y0 = fl + DOOR_HEAD, y1 = top, c = (b + e) / 2, cx = axis ? l + 0.5 : c, cz = axis ? c : l + 0.5, sx = axis ? 1.02 : wid, sz = axis ? wid : 1.02;
-            if (y1 - y0 > 0.05) box(wallM, cx, (y0 + y1) / 2, cz, sx, y1 - y0, sz);
-            if (log) log('head', null, cx, (y0 + y1) / 2, cz, sx, y1 - y0, sz);
-            box('trim', cx, y0 + 0.04, cz, axis ? 1.06 : wid + 0.16, 0.08, axis ? wid + 0.16 : 1.06);   // the casing's head, both faces
-            box('sill', cx, fl + 0.01, cz, axis ? 1.0 : wid, 0.02, axis ? wid : 1.0);   // a threshold strip (2 cm: nothing to trip on)
-          }
-        }
-        b = e;
-      }
-    }
+  for (const o of doorHeads({ B, hr, flag, roofG, matName })) {
+    const { axis, cx, cz, sx, sz, y0, y1, wid, fl } = o;
+    if (y1 - y0 > 0.05) box(o.wallM, cx, (y0 + y1) / 2, cz, sx, y1 - y0, sz);
+    if (log) log('head', null, cx, (y0 + y1) / 2, cz, sx, y1 - y0, sz);
+    box('trim', cx, y0 + 0.04, cz, axis ? 1.06 : wid + 0.16, 0.08, axis ? wid + 0.16 : 1.06);   // the casing's head, both faces
+    box('sill', cx, fl + 0.01, cz, axis ? 1.0 : wid, 0.02, axis ? wid : 1.0);   // a threshold strip (2 cm: nothing to trip on)
   }
   // ---- windows in walls that face out: one position for both faces of a wall, so the inside and the outside agree ----
   if (cfg.windows !== false) for (const f of faces) {
@@ -156,6 +132,49 @@ export function dressInterior({ B, hr, flag, faces, matName, add, ts, box, cyl, 
       else { put('crate', new THREE.BoxGeometry(0.5, 0.36, 0.4), cx, fl + 0.18, cz, yaw + r * 0.3); }
     }
   }
+}
+
+// The walls drawn over doorways (above DOOR_HEAD, up to the ceiling or the wall top), found from the grid alone: no
+// tier, no randomness, so every client and the host get the same list. dressInterior draws them; world.js adds them to
+// what bullets and sight lines hit (not to movement: they are all above a door's head), so what a player sees over a
+// doorway is what stops a shot. hr: the drawn heights (raiseBuildings), roofG: ceiling height per cell (-99 none).
+// Returns {axis, cx, cz, sx, sz, y0, y1, wid, fl, wallM, mat, cells: [cell index...]} per head.
+export function doorHeads({ B, hr, flag, roofG, matName }) {
+  const { w, d } = B, out = [];
+  const idx = (x, z) => (x < 0 || z < 0 || x >= w || z >= d ? -1 : z * w + x);
+  const HR = (x, z) => { const i = idx(x, z); return i < 0 ? B.wallH : hr[i]; };
+  const roofAt = (x, z) => { const i = idx(Math.floor(x), Math.floor(z)); return i < 0 ? -99 : roofG[i]; };
+  const skip = (x, z) => (B.interiorSkip || []).some((r) => x >= r[0] && x < r[2] && z >= r[1] && z < r[3]);
+  const solid = (x, z) => { const i = idx(x, z); return i < 0 || flag[i] === 0; };
+  for (const axis of [0, 1]) {
+    const A = axis ? w : d, Bn = axis ? d : w;   // lines of cells along x (axis 0: a door in a wall that runs along x) or along z
+    for (let l = 1; l < A - 1; l++) {
+      let b = 0;
+      while (b < Bn) {
+        const X = (q) => (axis ? l : q), Z = (q) => (axis ? q : l);
+        if (solid(X(b), Z(b))) { b++; continue; }
+        let e = b; while (e < Bn && !solid(X(e), Z(e))) e++;
+        const wid = e - b;
+        if (wid >= 1 && wid <= 4 && b > 0 && e < Bn && !skip(X(b), Z(b))) {
+          const lh = Math.min(HR(X(b - 1), Z(b - 1)), HR(X(e), Z(e))), fl = HR(X(b), Z(b)), wallM = matName(B.mat[idx(X(b - 1), Z(b - 1))]);
+          // a passage through a one-cell wall: open on both sides across the line, walls at both ends, a ceiling over at least one side
+          const nA = axis ? [l - 1, b] : [b, l - 1], nB = axis ? [l + 1, b] : [b, l + 1];
+          const thin = !solid(...(axis ? [l - 1, b] : [b, l - 1])) && !solid(...(axis ? [l + 1, b] : [b, l + 1]));
+          // and a wall, not a corridor: at least one of the wall cells beside the opening is open on both sides across the line (a corridor's walls run on)
+          const thinEnd = (q) => !solid(...(axis ? [l - 1, q] : [q, l - 1])) && !solid(...(axis ? [l + 1, q] : [q, l + 1]));
+          const roofed = roofAt(nA[0] + 0.5, nA[1] + 0.5) > fl + 1.5 || roofAt(nB[0] + 0.5, nB[1] + 0.5) > fl + 1.5 || roofAt(X(b) + 0.5, Z(b) + 0.5) > fl + 1.5;
+          const ceil = Math.max(roofAt(nA[0] + 0.5, nA[1] + 0.5), roofAt(nB[0] + 0.5, nB[1] + 0.5), roofAt(X(b) + 0.5, Z(b) + 0.5)), top = ceil > fl + DOOR_HEAD ? Math.min(lh, ceil) : lh;
+          if (thin && (thinEnd(b - 1) || thinEnd(e)) && roofed && lh - fl >= DOOR_HEAD + 0.3 && lh - fl < 4.5 && INWALL.has(wallM) && Math.abs(HR(X(b - 1), Z(b - 1)) - HR(X(e), Z(e))) < 0.05) {
+            const y0 = fl + DOOR_HEAD, y1 = top, c = (b + e) / 2, cx = axis ? l + 0.5 : c, cz = axis ? c : l + 0.5, sx = axis ? 1.02 : wid, sz = axis ? wid : 1.02, cells = [];
+            for (let q = b; q < e; q++) cells.push(idx(X(q), Z(q)));
+            out.push({ axis, cx, cz, sx, sz, y0, y1, wid, fl, wallM, mat: B.mat[idx(X(b - 1), Z(b - 1))], cells });
+          }
+        }
+        b = e;
+      }
+    }
+  }
+  return out;
 }
 
 // Tracks across open ground (B.tracks: [{ kind: 'ruts' | 'path', pts: [[x, z], ...] }]): a vehicle's two ruts, slush in the
