@@ -76,6 +76,9 @@ for (const [keys, wy, wc] of [
   [['wood', 'darkwood', 'crate', 'fence'], [0.8, 0.9, 1, 0], [160, 150, 135, 0]], [['asphalt'], [0.3, 0.5, 1, 1], [110, 108, 104, 0]],
   [['dirt', 'sand', 'grass'], [0, 0, 0.6, 0.35], [150, 146, 140, 0]], [['tile'], [0.4, 0.8, 0.8, 0.15], [150, 146, 140, 0]], [['roof'], [0.5, 0, 1, 0], [150, 120, 100, 0]],
   [['rock'], [0.5, 0.8, 1, 0], [150, 146, 140, 0]], [['snow', 'carpet', 'velvet', 'water', 'lava', 'neon'], [0, 0, 0, 0], [150, 146, 140, 0]]]) for (const k of keys) { WY[k] = wy; WC[k] = wc; }
+// how deep a surface's own relief is, in metres (mortar joints, the laps of roof tiles, gaps between boards, the ribs of
+// sheet iron): on Ultra a scanned set's height slides its texture along the view ray by this much (one parallax step)
+const RELIEF_M = { brick: 0.016, roof: 0.035, wood: 0.009, darkwood: 0.009, metal: 0.022, tile: 0.005 };
 const MAT_ID = Object.fromEntries(MAT_LIST.map((k, i) => [k, i]));
 
 // ---- the builder maps are written with ----------------------------------------------------------------------------
@@ -207,6 +210,9 @@ void main() {
   #include <fog_vertex>
 }`;
 const FAST_FS = `varying vec2 vUv; varying vec3 vWP; varying vec3 vWN;
+#ifdef RELIEF
+uniform float relief;   // the relief's depth as a share of the texture's tile
+#endif
 uniform sampler2D map; uniform sampler2D shTex; uniform sampler2D macroTex; uniform vec4 shInfo; uniform float bakeOn;
 uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyCol; uniform vec3 gndCol; uniform vec3 tint; uniform float mipBias;
 uniform vec4 fogX;
@@ -269,7 +275,19 @@ void main() {
   sw = smoothstep(0.3, 0.7, sw + dot(cB.rgb - cA.rgb, vec3(0.6)) * sw * (1.0 - sw));   // the lighter copy wins the middle of the blend: contrast survives it
   vec4 base = mix(cA, cB, sw);
   #else
+  #ifdef RELIEF
+  vec2 uvR = vUv;
+  {   // the view ray in the surface's own axes (from screen derivatives, as the normal map below), then one step: low texels slide away from the eye
+    vec3 Vr = cameraPosition - vWP; float rd = length(Vr); Vr /= max(rd, 1e-4); vec3 Ng = normalize(vWN); if (!gl_FrontFacing) Ng = -Ng;
+    vec3 q1 = dFdx(vWP), q2 = dFdy(vWP); vec2 e1 = dFdx(vUv), e2 = dFdy(vUv);
+    vec3 c2 = cross(q2, Ng), c1 = cross(Ng, q1), Tr = c2 * e1.x + c1 * e2.x, Br = c2 * e1.y + c1 * e2.y; float ir = max(dot(Tr, Tr), dot(Br, Br));
+    if (ir > 1e-20 && rd < 22.0) { ir = inversesqrt(ir); float h0 = clamp((texture2D(map, vUv, mipBias).a - 0.251) * 1.335, 0.0, 1.0);
+      uvR += vec2(dot(Vr, Tr), dot(Vr, Br)) * ir * (h0 - 1.0) * relief * (1.0 - smoothstep(9.0, 22.0, rd)); }
+  }
+  vec4 base = texture2D(map, uvR, mipBias);
+  #else
   vec4 base = texture2D(map, vUv, mipBias);
+  #endif
   #endif
   vec3 alb = base.rgb * tint;
   #ifdef MACRO
@@ -326,7 +344,11 @@ void main() {
     nA.rg -= 0.5; nB.rg -= 0.5; if (qA > 0.5) nA.rg = -nA.rg; if (sT > 0.5) nB.rg = qB < 0.5 ? vec2(nB.g, -nB.r) : vec2(-nB.g, nB.r);   // each copy's slope, turned back with it
     vec4 nm = mix(nA, nB, sw); nm.rg += 0.5;
     #else
+    #ifdef RELIEF
+    vec4 nm = texture2D(nMap, uvR, mipBias);
+    #else
     vec4 nm = texture2D(nMap, vUv, mipBias);
+    #endif
     #endif
     vec2 txy = (nm.rg * 2.0 - 1.0) * nOn;
     rough = mix(0.85, nm.b, nOn); texAO = mix(1.0, nm.a, nOn);   // (alpha: the set's own cavity shading; 1 in the older JPEG sets)
@@ -419,17 +441,17 @@ void main() {
 }`;
 let whiteT = null, flatN = null;
 const _wc = new THREE.Color(), wornCol = (c) => { _wc.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); return new THREE.Vector4(_wc.r, _wc.g, _wc.b, c[3]); };
-export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null, stoch = false, wear = null, worn = null, lamps = false } = {}) {
+export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null, stoch = false, wear = null, worn = null, lamps = false, relief = 0 } = {}) {
   if (!map) { if (!whiteT) { whiteT = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); whiteT.needsUpdate = true; } map = whiteT; }
   const m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsLib.fog, map: { value: map }, bumpMap: { value: bump }, tint: { value: new THREE.Color(color) }, shTex: LIGHT.shTex, shInfo: LIGHT.shInfo, macroTex: LIGHT.macro, bakeOn: LIGHT.bake,
       sunDir: LIGHT.sunDir, sunCol: LIGHT.sunCol, skyCol: LIGHT.skyCol, gndCol: LIGHT.gndCol, nMap: { value: nmap }, nOn: { value: nmap ? 1 : 0 }, dMap: { value: detail }, mipBias: LIGHT.mipBias,
       dsTex0: LIGHT.dsTex0, dsTex1: LIGHT.dsTex1, dsMat0: LIGHT.dsMat0, dsMat1: LIGHT.dsMat1, dsInfo: LIGHT.dsInfo, dsDyn: LIGHT.dsDyn, wx: { value: new THREE.Vector4(...(weather || [0, 0, 0, 0])) }, wxG: LIGHT.wxG, fogX: LIGHT.fogX,
-      wearTex: LIGHT.wear, wy: { value: new THREE.Vector4(...(wear || WY_DEF)) }, wc: { value: wornCol(worn || WC_DEF) }, depC: LIGHT.depC, depG: LIGHT.depG, dirtC: LIGHT.dirtC, hOn: { value: 0 }, lampTex: LIGHT.lampTex },
+      wearTex: LIGHT.wear, wy: { value: new THREE.Vector4(...(wear || WY_DEF)) }, wc: { value: wornCol(worn || WC_DEF) }, depC: LIGHT.depC, depG: LIGHT.depG, dirtC: LIGHT.dirtC, hOn: { value: 0 }, lampTex: LIGHT.lampTex, relief: { value: relief } },
     vertexShader: FAST_VS, fragmentShader: FAST_FS, fog: true, side, defines: {},
   });
   if (bump) m.defines.BUMP = ''; if (macro) m.defines.MACRO = ''; if (shadows) m.defines.DSHADOW = ''; if (weather && macro && nmap) m.defines.WEATHER = m.defines.EDGE = '';   // (needs the variation layer and the roughness path)
-  if (nmap) { m.defines.NMAP = ''; if (detail) m.defines.DETAIL = ''; if (stoch && macro) m.defines.STOCH = ''; if (lamps) m.defines.LAMPS = ''; }
+  if (nmap) { m.defines.NMAP = ''; if (detail) m.defines.DETAIL = ''; if (stoch && macro) m.defines.STOCH = ''; else if (relief > 0) m.defines.RELIEF = ''; if (lamps) m.defines.LAMPS = ''; }
   if (bump || nmap) m.extensions = { derivatives: true };
   return m;
 }
@@ -867,7 +889,8 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     if (headless) return new THREE.MeshBasicMaterial();   // simulations without a browser: geometry only
     const M = MATS[k], t = matTex(k);
     if (M.glow) { const m = new THREE.MeshBasicMaterial({ map: t.map }); photo(m, k, alt); return m; }
-    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null, stoch: !!M.st, wear: WY[k], worn: WC[k], lamps: !!lampT });
+    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null, stoch: !!M.st, wear: WY[k], worn: WC[k], lamps: !!lampT,
+      relief: (opt.relief ?? quality >= 2) && RELIEF_M[k] && setOf(k, alt).startsWith('sc_') ? RELIEF_M[k] / ((alt && PH[alt] ? PH[alt][1] : tileOf2(k)) || 2) : 0 });
     if (nmOn) m.uniforms.nOn.value = 0;
     photo(m, k, alt);
     return m;

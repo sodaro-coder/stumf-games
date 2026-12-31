@@ -91,6 +91,9 @@ export async function layers() {
     N.useLight(); const thrN = THREE.UniformsLib.kysPost.bloom.value.x; D.useLight(); const thrD = THREE.UniformsLib.kysPost.bloom.value.x;
     check('bloom starts lower at night than by day, and daylight can reach it', thrN < thrD && thrD <= 0.64 && thrN >= 0.42, `${thrN.toFixed(2)} ${thrD.toFixed(2)}`);
     check('every map has aerial perspective; the original day maps set their own', Wm.LIGHT.fogX.value.w > 0.002 && (() => { const W2 = buildP('dust', 'high'); W2.useLight(); const v = Wm.LIGHT.fogX.value.w; W2.dispose(); return v > 0.0008 && v < 0.002; })(), String(Wm.LIGHT.fogX.value.w));
+    { const U = buildP('mansion', 'ultra'), has = (W, k) => W.chunks.filter((c) => c.material.defines && c.material.defines[k] !== undefined), r = has(U, 'RELIEF');
+      check('Ultra gives scanned brick its relief (one parallax step); High and Xbox Optimized do not; never together with the two-copy blend', r.length > 0 && r.every((c) => c.material.uniforms.relief.value > 0.001 && c.material.uniforms.relief.value < 0.02 && c.material.defines.STOCH === undefined) && has(N, 'RELIEF').length === 0 && has(buildP('mansion', 'xbox'), 'RELIEF').length === 0, r.length + ' chunks, ' + (r[0] ? r[0].material.uniforms.relief.value.toFixed(4) : ''));
+      const D2 = buildP('dust', 'ultra'); check('a copied map\'s older sets carry no height: no relief there', has(D2, 'RELIEF').length === 0); D2.dispose(); U.dispose(); }
     N.dispose(); D.dispose(); Lw.dispose(); }
   check('texture reads per pixel stay inside each profile\'s budget', bad.length === 0, bad.slice(0, 6).join(' ') || G.PROFILE_IDS.map((t) => `${t} ${worst[t]}/${READS[t]}`).join(', '));
   check('every profile\'s shader resolves to balanced blocks, vertex and fragment agreeing', open.length === 0, open.slice(0, 6).join(' '));
