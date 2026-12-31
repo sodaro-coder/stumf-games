@@ -54,6 +54,39 @@ export default async function () {
   { const { applyWeather } = await import(new URL('weather.js', K)); const W = buildWorld({ tex: { canvas: () => null } }, { ...MAPS.barracks, build: () => applyWeather(MAPS.barracks.build(), 'rain') }, new THREE.Scene(), 1, { bakeK: 2, probes: false, streamDelay: 1e9 }); W.useLight(); check('rain wets every map fully', Wm.LIGHT.wxG.value.y === 1); W.dispose(); }
 }
 
+// The surface shader as each profile compiles it: #ifdef blocks resolved by the material's own defines, then the texture
+// reads in main() counted (the players' shadow filter is counted apart: 1, 4 or 9 taps as the profile says).
+const resolve = (src, defs) => { const out = [], st = []; for (const line of src.split('\n')) { const m = /^\s*#(ifdef|ifndef|else|endif)\s*(\w*)/.exec(line);
+  if (!m) { if (st.every((v) => v)) out.push(line); continue; }
+  if (m[1] === 'ifdef') st.push(m[2] in defs); else if (m[1] === 'ifndef') st.push(!(m[2] in defs)); else if (m[1] === 'else') st[st.length - 1] = !st[st.length - 1]; else st.pop(); } return out.join('\n'); };
+export async function layers() {
+  console.log('environments: layered surfaces');
+  const READS = { potato: 2, low: 3, battery: 3, medium: 9, high: 10, xbox: 10, ultra: 10 }, worst = {}, bad = [], open = [];   // the budget: texture reads per pixel in the surface shader
+  const buildP = (id, tier) => { const gfx = new G.GraphicsSettingsManager(G.codeOf(tier), { navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', hardwareConcurrency: 8 } }); return buildWorld({ tex: { canvas: () => null } }, MAPS[id], new THREE.Scene(), gfx.q, { ...gfx.worldOpts(), bakeK: 2, probes: false, streamDelay: 1e9 }); };
+  for (const tier of G.PROFILE_IDS) for (const id of ORIGINALS.concat(['dust'])) {
+    const W = buildP(id, tier), seen = new Set();
+    for (const c of W.chunks) { const m = c.material; if (!m.fragmentShader || seen.has(m)) continue; seen.add(m);
+      const fs = resolve(m.fragmentShader, m.defines), vs = resolve(m.vertexShader, m.defines), main = fs.slice(fs.indexOf('void main()')), n = (main.match(/texture2D\(/g) || []).length;
+      worst[tier] = Math.max(worst[tier] || 0, n); if (n > READS[tier]) bad.push(`${id}/${tier} ${n}`);
+      if ((fs.match(/\{/g) || []).length !== (fs.match(/\}/g) || []).length || /#(ifdef|ifndef|else|endif)/.test(fs)) open.push(`${id}/${tier}`);
+      if (/vEdge/.test(fs) !== /vEdge/.test(vs)) open.push(`${id}/${tier} edge`); }
+    if (tier === 'ultra' && id === 'outpost') {
+      const rock = W.chunks.find((c) => c.material.defines && c.material.defines.STOCH !== undefined), brick = buildP('mansion', 'ultra');
+      check('poured and grown surfaces are drawn from two shifted copies; courses and boards are not', !!rock && brick.chunks.some((c) => c.material.defines && c.material.defines.WEATHER !== undefined && c.material.defines.STOCH === undefined)); brick.dispose();
+      const wall = W.chunks.find((c) => c.geometry.attributes.edge && Array.from(c.geometry.attributes.edge.array).some((v) => v > 0)), e = wall && wall.geometry.attributes.edge.array; let ok = !!wall;
+      if (wall) for (let i = 0; i < e.length; i += 8) if (e[i] || e[i + 1]) { if (e[i + 1] !== 4 || e[i + 3] !== 4 || e[i + 4] !== 4 || e[i + 6] !== 4 || !(e[i] < 4) || !(e[i + 5] < 4)) ok = false; }   // foot corners: at the foot, below the top; top corners the reverse
+      check('walls carry how far each point is from their top edge and their foot', ok);
+      W.useLight(); const L = Wm.LIGHT; check('a snow map lays snow on what looks up, only under open sky, and grows no moss', L.depG.value.x > 0.8 && L.depG.value.z === 1 && L.depG.value.y === 0 && L.depC.value.x > 0.7, JSON.stringify(L.depG.value.toArray()));
+    }
+    if (tier === 'high' && id === 'mansion') { W.useLight(); check('a damp map grows moss at the foot of its walls; a dry one gets dust', Wm.LIGHT.depG.value.y > 0.5 && Wm.LIGHT.depG.value.x < 0.3); }
+    W.dispose();
+  }
+  check('texture reads per pixel stay inside each profile\'s budget', bad.length === 0, bad.slice(0, 6).join(' ') || G.PROFILE_IDS.map((t) => `${t} ${worst[t]}/${READS[t]}`).join(', '));
+  check('every profile\'s shader resolves to balanced blocks, vertex and fragment agreeing', open.length === 0, open.slice(0, 6).join(' '));
+  const wd = T.wearData(64); let chips = 0, tyres = 0, runs = 0; for (let i = 0; i < wd.length; i += 4) { if (wd[i] > 190) chips++; if (wd[i + 3] > 100) tyres++; runs += wd[i + 1]; }
+  check('wear layer: flakes are a small share, tyre marks are thin lines, streaks are balanced', chips / 4096 < 0.2 && chips > 0 && tyres / 4096 < 0.15 && tyres > 0 && runs / 4096 / 255 > 0.25 && runs / 4096 / 255 < 0.75, `${(chips / 4096).toFixed(3)} ${(tyres / 4096).toFixed(3)} ${(runs / 4096 / 255).toFixed(2)}`);
+}
+
 export async function air() {
   console.log('environments: wind, dust and haze');
   const Wx = await import(new URL('weather.js', K)), M = await import(new URL('models.js', K));
