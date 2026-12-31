@@ -29,9 +29,9 @@ for D in econ_before econ_after; do
   echo "E1 150 instant match reports: $(q $D "select 'level ' || (floor(sqrt(xp / 100.0)) + 1) || ', xp ' || xp || ', coins ' || coins from cs_profiles where id = '$A'")"
   q $D "update cs_profiles set coins = 0, xp = 0, earned_today = 0, season_xp = 0 where id = '$A'" >/dev/null
   # honest play: a report, then another 61 s later
-  BACK="update cs_profiles set econ_last_match = now() - interval '61 seconds' where id = '$A' and exists (select 1 from information_schema.columns where column_name = 'econ_last_match')"
+  BACK="update cs_profiles set econ_last_match = now() - interval '46 seconds' where id = '$A' and exists (select 1 from information_schema.columns where column_name = 'econ_last_match')"
   q $D "$BACK" >/dev/null; g1=$(as $D $A "select (cs_reward('match', 300, 500, '{}')->>'granted')"); q $D "$BACK" >/dev/null; g2=$(as $D $A "select (cs_reward('match', 300, 500, '{}')->>'granted')")
-  echo "honest: two matches a minute apart (300 coins, 500 XP each) pay $g1 + $g2, coins now $(q $D "select coins from cs_profiles where id = '$A'") (with its 3 level-ups: 1200)"
+  echo "honest: two matches 46 s apart (300 coins, 500 XP each) pay $g1 + $g2, coins now $(q $D "select coins from cs_profiles where id = '$A'") (with its 3 level-ups: 1200)"
   # E3: 200 sticker capsules opened and sold straight back
   q $D "update cs_profiles set coins = 30000 where id = '$A'" >/dev/null
   for i in $(seq 200); do as $D $A "select cs_open_crate_pooled('stickers')" >/dev/null; done

@@ -9,7 +9,8 @@
 --   2. E1  Level/pass farming: XP for the 'match' kind is capped at 1,300 a call (the most a real match can pay is about 1,290),
 --          and all XP at 25,000 a day per account (the bot simulation measured about 3,000 XP an hour of 5v5 play, so about 8 hours).
 --          Level 50 now takes at least 10 days instead of about 121 calls.
---   3. E1/E2 Match results: at most one paid 'match' result a minute per account (the shortest real match is longer than that).
+--   3. E1/E2 Match results: at most one paid 'match' result every 45 seconds per account (the shortest
+--          1v1 against a bot in 180 simulated ones took 64 s from start to finish; a 5v5 averages about 5 minutes).
 --          A refused one pays 0 coins and 0 XP and is not counted for the prize pool. Quest and daily kinds are unchanged.
 --   4. E5  Ranked farming: the 50 coins for a ranked win are paid only if a 'match' result came in the last 5 minutes, and for at
 --          most 20 wins a day. Rank changes and rank-up payouts are unchanged (they are paid once per tier, ever).
@@ -27,7 +28,7 @@
 --   - Nothing about top-up, payment, wallets, NFTs, sign-in, admin or what a bought coin is worth (case prices, the pool, the 80%
 --     instant sell, the 5% fee are all unchanged).
 --   - The real fix for E1/E2/E5/E6 is a match result the server can check (host-signed and confirmed by the other players).
---     These limits are a speed limit, not verification: a cheat can still report a perfect match once a minute, inside the caps.
+--     These limits are a speed limit, not verification: a cheat can still report a perfect match every 45 seconds, inside the caps.
 --
 -- Same names, arguments and answers as today, so the current game keeps working unchanged. Safe to run again.
 -- Rollback: the bottom of this file, commented out (the functions exactly as supabase.sql has them, and the two new columns dropped).
@@ -47,14 +48,14 @@ create or replace function cs_value(p_def text, p_float real, p_st boolean) retu
     when p_float < 0.45 then 0.85 else 0.7 end) * (case when p_st and c.kind <> 'sticker' then 2 else 1 end))::int from cs_catalog c where c.def = p_def
 $$;
 
--- 2 + 3. rewards: one paid match result a minute, XP capped per call and per day
+-- 2 + 3. rewards: one paid match result every 45 seconds, XP capped per call and per day
 create or replace function cs_reward(p_kind text, p_coins int, p_xp int, p_detail jsonb) returns json language plpgsql security definer set search_path = public as $$
 declare me uuid := auth.uid(); d int := floor(extract(epoch from now()) / 86400); cap int; give int; gx int; lv0 int; lv1 int; r cs_profiles%rowtype; xt int;
 begin
   if me is null then raise exception 'sign in first'; end if;
   cap := case p_kind when 'match' then 600 when 'quest' then 500 when 'daily' then 100 else 0 end;
   select * into r from cs_profiles where id = me for update;
-  if p_kind = 'match' and r.econ_last_match is not null and r.econ_last_match > now() - interval '60 seconds' then   -- too soon after the last one: nothing paid, nothing counted
+  if p_kind = 'match' and r.econ_last_match is not null and r.econ_last_match > now() - interval '45 seconds' then   -- too soon after the last one: nothing paid, nothing counted
     return json_build_object('coins', r.coins, 'xp', r.xp, 'granted', 0);
   end if;
   if r.earn_day <> d then r.earned_today := 0; end if;
