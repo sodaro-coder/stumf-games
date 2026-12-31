@@ -3,6 +3,7 @@
 // Layouts follow the routes and callouts of the classics they parody, so map knowledge carries over; geometry,
 // art and jokes are original. North is -z.
 import { MapBuilder } from './world.js';
+import { digHideout } from './hideout.js';
 
 // ---- Dust Two: Abbottabad (the classic desert bomb map's flow, a certain bearded hide-and-seek champion's compound)
 function dust() {
@@ -476,6 +477,7 @@ function stadium() {
   B.house(38, 2, 52, 9, 4.2, 'metal', 'metal', [[43, 8, 47, 9]]); B.roof(38, 2, 52, 9, 4.2, 'metal').roof(43, 8, 47, 9, 3.0, 'metal');   // the blast tank
   B.block(8, 8, 12, 12, 1.1, 'crate').block(78, 8, 82, 12, 1.1, 'crate').block(8, 60, 12, 64, 1.1, 'crate').block(78, 60, 82, 64, 1.1, 'crate');
   B.block(20, 4, 26, 6, 1.2, 'corange').block(64, 4, 70, 6, 1.2, 'corange').block(20, 66, 26, 68, 1.2, 'corange').block(64, 66, 70, 68, 1.2, 'corange');   // concession stands
+  digHideout(B, 78, 50);                                                                    // the Lost & Found hut against the east wall, and the hole in front of it (hideout.js)
   B.zone('Court', 30, 22, 60, 48).zone('Concourse', 2, 2, 88, 70).zone('North Stands', 30, 12, 60, 22).zone('South Stands', 30, 48, 60, 58)
     .zone('West Stands', 18, 22, 30, 48).zone('East Stands', 60, 22, 72, 48).zone('Blast Tank', 38, 2, 52, 10).zone('Tunnel', 38, 62, 52, 70);
   B.site('A', 38, 2, 52, 10).site('B', 30, 22, 60, 48);

@@ -1,11 +1,12 @@
 // Story mode on every screen (host and clients): cutscenes shot in-engine (a director camera cuts between the people
 // talking), lines over gameplay, the objective tracker, the squad panel with ability cooldowns, the boss bar, the world
-// markers (objective beacons, terminals with their puzzle numbers, the bomb, people to talk to), the Goy-Beam warning and
-// beam, the boss's rocket balls, the black card between levels while the next one loads, and the chapter hub where the
+// markers (objective beacons, terminals with their puzzle numbers, the bomb, people to talk to), the boss's beam (the outline
+// on the floor while it charges, then the whole shape: hideout.js), the boss's rocket balls, the black card between levels while the next one loads, and the chapter hub where the
 // same party picks loadouts and readies up. It only draws what the host says; game.js forwards the events and calls
 // tick() every frame, and shot() while a cutscene plays.
 import * as THREE from '../sdk/three.module.min.js';
-import { CHARACTERS, MISSIONS, CHAPTERS, SQUAD, CARDS } from './story.js';
+import { CHARACTERS, MISSIONS, CHAPTERS, SQUAD, CARDS, BOSS } from './story.js';
+import { beamView, hideoutView } from './hideout.js';
 import { lineTime, spoken } from './story_time.js';
 
 const COLORS = { headliner: '#d070ff', radio: '#a8b4bc', dad: '#c8a050', danny: '#f2b080', doctor: '#cfe0ea', nurse: '#cfe0ea', enemy: '#c8c8c8', wiener: '#e8613a', cancer: '#9ad0ff', ricky: '#c07aff', igor: '#8fd06a', recruit: '#d8d8a0', boss: '#ff3b3b', command: '#ffb04a', tape: '#9ad0ff', squad: '#ffffff',
@@ -16,7 +17,7 @@ const BODY = { dale: 'cancer', tape: 'ricky', gary: 'igor' };   // a voice whose
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stage = (t) => /^\(.*\)$|^\*.*\*$/.test(String(t).trim());   // "(laughing)", "*coughs*": a stage direction, not spoken
 
-export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDirect, music, onPress, onPause, inputKind }) {
+export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDirect, music, onPress, onPause, inputKind, onFound }) {
   const css = document.createElement('style');
   css.textContent = `.sc-ui{position:fixed;inset:0;pointer-events:none;z-index:46;font-family:system-ui,sans-serif;color:#fff}
   .sc-obj{position:absolute;right:calc(env(safe-area-inset-right,0px) + 14px);top:62px;max-width:min(330px,40vw);background:linear-gradient(90deg,#0000,#000a 30%);padding:8px 12px 8px 26px;text-align:right;border-right:3px solid #f2a33a}
@@ -48,7 +49,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   .sc-watch{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#000b;border:1px solid #ffffff22;border-radius:8px;padding:6px 14px;font-size:13px;display:none;z-index:52}
   .sc-unlock{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);background:#0b0d12f2;border:2px solid #7ed957;border-radius:14px;padding:18px 26px;text-align:center;display:none;z-index:55;box-shadow:0 0 60px #7ed95744}
   .sc-unlock b{display:block;color:#7ed957;letter-spacing:.2em;font-size:12px}.sc-unlock h2{margin:6px 0;font:900 30px system-ui}.sc-unlock p{margin:0;color:#c8ccd4;font-size:14px}.sc-unlock kbd{display:inline-block;background:#2a3140;border-radius:5px;padding:2px 8px;margin:0 3px;font:800 13px system-ui;color:#fff}
-  .sc-boss em{display:block;font-style:normal;font-weight:900;color:#7ed957;font-size:12px;letter-spacing:.2em;height:14px}
+  .sc-boss em{display:block;font-style:normal;font-weight:900;color:#7ed957;font-size:12px;letter-spacing:.2em;height:14px;white-space:nowrap}
   body.sc-cutting .kc-t,body.sc-cutting .cs-hud,body.sc-cutting .sc-squad,body.sc-cutting .sc-obj,body.sc-cutting .sc-boss{visibility:hidden}
   @media (max-height:520px){.sc-obj{top:44px;padding:4px 10px 4px 20px}.sc-obj span{font-size:13px}.sc-squad{bottom:auto;top:96px;left:auto;right:calc(env(safe-area-inset-right,0px) + 12px);gap:2px}.sc-m{min-width:118px;font-size:10px;padding:1px 6px}.sc-m .bar{width:40px}
     .sc-line p{font-size:16px}.sc-title{font-size:18px;top:13vh}.sc-line{bottom:13vh}.sc-talk{bottom:96px;font-size:13px}.sc-card h1{font-size:26px}.sc-card p{font-size:15px}}
@@ -152,7 +153,8 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   queueMicrotask(() => { grp.add(snow); grp.add(shadowMesh); });
   const markerObjs = new Map();
   const beamMat = new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), beamMat); beam.visible = false; grp.add(beam);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), beamMat); beam.visible = false; grp.add(beam);   // the thin line from his eyes along the way in while it charges
+  const beamShape = beamView(THREE, BOSS.attacks.hide_beam); grp.add(beamShape.group);
   const ballGeo = new THREE.SphereGeometry(0.28, 14, 10), ballMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a }), balls = [];
   const label = (text, col) => {
     const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
@@ -173,7 +175,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   }
 
   // ---- the world this level is on: zone centres and named marks (cameras, shadows) ----
-  let W = null;
+  let W = null, hide = null;
   const zoneAt = (name) => { if (!W || name == null) return null; if (Array.isArray(name)) return { x: name[0], y: groundAt(name[0], name[1]), z: name[1] }; const mk = (W.B.marks || {})[name]; if (mk) return { x: mk[0], y: mk[1], z: mk[2], rot: mk[3] }; const z = W.B.zones.find((q) => q[0] === name); return z ? { x: (z[1] + z[3]) / 2, y: groundAt((z[1] + z[3]) / 2, (z[2] + z[4]) / 2), z: (z[2] + z[4]) / 2 } : null; };
   // ---- the screen's mood: colour, vignette and how muffled the world sounds ----
   const VIS = {
@@ -304,7 +306,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     $('.sc-obj i').textContent = (S.need ? tl : '') + (S.next ? ` · next: #${S.next}` : '');
     $('.sc-squad').innerHTML = (S.chars || []).map((c) => { const C = CHARACTERS[c.char] || CHARACTERS.ricky, ab = C.ability; return `<div class="sc-m${c.alive ? '' : ' dead'}" style="--c:${COLORS[c.char] || '#fff'}"><em>${esc(c.name || C.short)}${c.id === myId ? ' (you)' : ''}</em><span class="bar"><i style="width:${Math.max(0, Math.min(100, c.hp / (c.max || 100) * 100))}%"></i></span><small>${ab ? (c.lock ? '🔒' : ab.id === 'cancer_nade' ? (c.nade ? 'G' : '–') : c.cd ? (Number.isFinite(+c.cd) ? Math.ceil(+c.cd) : 0) + 's' : 'G') : ''}</small></div>`; }).join('');
     const b = S.boss; $('.sc-boss').style.display = b ? 'block' : 'none';
-    if (b) { $('.sc-boss b').textContent = b.name || 'Osama bin Ballin'; $('.sc-boss i').style.width = Math.max(0, b.hp / b.max * 100) + '%'; $('.sc-boss em').textContent = S.vuln ? 'OPEN: HIT IT NOW' : ''; }
+    if (b) { $('.sc-boss b').textContent = b.name || 'Osama bin Ballin'; $('.sc-boss i').style.width = Math.max(0, b.hp / b.max * 100) + '%'; $('.sc-boss em').textContent = S.vuln ? 'OPEN: HIT IT NOW' : ''; $('.sc-boss em').style.color = S.beam ? '#ff5a4a' : ''; if (S.beam) $('.sc-boss em').textContent = BOSS.attacks.hide_beam.name; }   // the beam's name under his bar for as long as it charges and fires
     // the banner only while this player is out of it, not once they're back in
     const f = S.featured, w = $('.sc-watch'); if (f && f.id && f.id !== myId && !(S.chars || []).some((c) => c.id === myId)) { w.textContent = `You're watching ${(CHARACTERS[f.char] || {}).short || ''}'s story`; w.style.display = 'block'; } else w.style.display = 'none';
     if (!cutQ.length) { if (S.vision != null) vision(S.vision); if (S.music != null && music) music.set(S.music); }
@@ -389,6 +391,12 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       if (type === 'story') { S = data; render(); }
       if (type === 'obj' && audio) audio.play('radio');
       if (type === 'bark' && !talkT && !cutQ.length) { const el = $('.sc-bark'); el.style.setProperty('--c', COLORS[data.who] || '#fff'); el.innerHTML = `<b>${esc(data.name)}:</b> ${esc(data.text)}`; el.style.opacity = 1; barkT = 3.2; if (data.say) say({ who: data.who, text: data.text }, false, true); }   // a squadmate's shout at a badly hurt player is heard as well as read (never queued behind another voice)
+      if (type === 'hideout') {   // the hidden hole: his line over him for everybody, and for the player it is about the same line (and what the hole is about to do) on the HUD
+        if (hide && data.say) hide.say(data.say);
+        if (data.id === myId && data.found && onFound) onFound();
+        if (data.id === myId && !cutQ.length) { const el = $('.sc-bark'), note = data.out ? `Thrown out. The hole is shut to you for ${data.shut | 0} s.` : data.warn ? `He wants you gone: ${data.left | 0} s and you are thrown out.` : '';
+          el.style.setProperty('--c', '#e8c080'); el.innerHTML = (data.say ? `<b>???:</b> ${esc(data.say)}` : '') + (note ? ` <i style="font-style:normal;opacity:.8">${esc(note)}</i>` : ''); el.style.opacity = 1; barkT = note ? 4.5 : 3.2; }
+      }
       if (type === 'hush') { barkT = 0; $('.sc-bark').style.opacity = 0; }   // the held silence after a fight: nothing on screen is talking
       if (type === 'focus') { focusT = data.dur || 15; $('.sc-focus').style.display = 'block'; }
       if (type === 'heal') { const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.6, 40), new THREE.MeshBasicMaterial({ color: 0x7ed957, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.set(data.x, data.y + 0.08, data.z); grp.add(m); rings.push({ m, t: 0, r: data.r || 10 }); if (audio) audio.play('heal', 0.9); }
@@ -439,9 +447,9 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     },
     get hubOpen() { return $('.sc-hub').style.display === 'grid'; },
     // a fresh level: forget the last one's markers, boss and lines
-    setWorld(w) { W = w; },
+    setWorld(w) { W = w; if (hide) { grp.remove(hide.group); hide.dispose(); hide = null; } if (W && W.B && W.B.hideout) { hide = hideoutView(THREE, W.B.hideout, W); grp.add(hide.group); } },   // the arena's hidden hole: the man in the room is this screen's to draw (the hole itself is the map)
     setCamera(c) { camRef = c; },
-    reset() { showShadow(''); for (const e of teles) grp.remove(e.m); teles.length = 0; S = null; cutQ = []; talkQ = []; talkT = 0; showLine(); $('.sc-talk').style.opacity = 0; for (const o of markerObjs.values()) grp.remove(o); markerObjs.clear(); beam.visible = false; balls.forEach((m) => { m.visible = false; }); $('.sc-boss').style.display = 'none'; for (const k of ['.sc-obj span', '.sc-obj b', '.sc-obj i']) $(k).textContent = ''; $('.sc-squad').innerHTML = ''; },
+    reset() { showShadow(''); for (const e of teles) grp.remove(e.m); teles.length = 0; S = null; cutQ = []; talkQ = []; talkT = 0; showLine(); $('.sc-talk').style.opacity = 0; for (const o of markerObjs.values()) grp.remove(o); markerObjs.clear(); beam.visible = false; beamShape.tick(null); balls.forEach((m) => { m.visible = false; }); $('.sc-boss').style.display = 'none'; for (const k of ['.sc-obj span', '.sc-obj b', '.sc-obj i']) $(k).textContent = ''; $('.sc-squad').innerHTML = ''; },
     tick(dt, ga, now) {
       groundAt = ga || groundAt;
       if (cutQ.length && !heldAt && waiting < 0) {   // paced by the clock since the scene arrived (not by frames), so every screen shows the same line
@@ -458,12 +466,14 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       if (barkT > 0) { barkT -= dt; if (barkT <= 0) $('.sc-bark').style.opacity = 0; }
       if (focusT > 0) { focusT -= dt; if (focusT <= 0) $('.sc-focus').style.display = 'none'; }
       for (const o of markerObjs.values()) { const u = o.userData; u.ring.rotation.z += dt * 0.8; if (u.core) u.core.rotation.y += dt * 1.5; u.pillar.material.opacity = 0.12 + Math.sin(now * 3) * 0.05; }
-      const bm = S && S.beam;   // the Goy-Beam: a thin pulsing warning line while it charges, then a thick blinding beam
-      if (bm) {
-        const len = bm.len, w = bm.warn ? 0.06 + (1 - Math.min(1, bm.t / 2)) * 0.12 : bm.w * 2, y = groundAt(bm.x, bm.z) + 2.6;
+      const bm = S && S.beam;   // the boss's beam: the outline of the hiding spot on the floor and a thin line at eye height while it charges, then the whole shape
+      beamShape.tick(bm && W ? bm : null, W, now);
+      if (bm && bm.warn) {
+        const len = bm.d, w = 0.06 + (1 - Math.min(1, bm.t / 2)) * 0.12, y = (bm.y != null ? bm.y : groundAt(bm.x, bm.z)) + 2.6;
         beam.visible = true; beam.scale.set(w, w, len); beam.position.set(bm.x + bm.dx * len / 2, y, bm.z + bm.dz * len / 2); beam.rotation.set(0, Math.atan2(bm.dx, bm.dz), 0);
-        beamMat.opacity = bm.warn ? 0.35 + Math.sin(now * 30) * 0.25 : 0.95; beamMat.color.set(bm.warn ? 0xff2020 : 0xfff0f0);
+        beamMat.opacity = 0.35 + Math.sin(now * 30) * 0.25;
       } else beam.visible = false;
+      if (hide) hide.tick(dt, now);
       const tl = (S && S.tele) || [];   // boss telegraphs: red where it's about to hit, brighter as it gets close
       while (teles.length > tl.length) grp.remove(teles.pop().m);
       tl.forEach((t, i) => {
@@ -481,6 +491,6 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       while (balls.length < bl.length) { const m = new THREE.Mesh(ballGeo, ballMat); grp.add(m); balls.push(m); }
       balls.forEach((m, i) => { m.visible = i < bl.length; if (m.visible) m.position.set(bl[i][0], bl[i][1], bl[i][2]); });
     },
-    dispose() { vision(''); if (music) music.stop(); document.body.classList.remove('sc-cutting'); removeEventListener('keydown', onKey); scene.remove(grp); ui.remove(); css.remove(); },
+    dispose() { beamShape.dispose(); if (hide) hide.dispose(); vision(''); if (music) music.stop(); document.body.classList.remove('sc-cutting'); removeEventListener('keydown', onKey); scene.remove(grp); ui.remove(); css.remove(); },
   };
 }
