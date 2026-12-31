@@ -5,7 +5,7 @@
 // a texture that never got its picture, or an error from the renderer (shaders). Writes <out>/checks_summary.json and a
 // contact sheet per group (checks_maps.png, checks_people.png, checks_guns.png; failed tiles framed red).
 // Run from the picture rig's folder (it loads the game through the rig's stand-ins for a page):
-//   cd /home/claude/harness && KYSGO_ROOT=<game folder> timeout 1800 xvfb-run -a node <repo>/tools/checks/render_all.mjs [out dir]
+//   cd <picture rig folder, the one with glenv.mjs> && KYSGO_ROOT=<game folder> timeout 1800 xvfb-run -a node <repo>/tools/checks/render_all.mjs [out dir]
 //   env ONLY=maps,people,guns  TIERS=potato,ultra  PICK=dust,a_t_gamer,ak47 (only these ids)
 // Each tier and group runs in its own process (a tier's model quality and the soldier files it loads stay its own); one
 // renderer per process, drawn into small frames. Rig limits: WebGL 1, no post effects and no dynamic shadows (the

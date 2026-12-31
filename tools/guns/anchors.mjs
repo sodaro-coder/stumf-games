@@ -2,7 +2,7 @@
 // the FULL model files and written into models/manifest.json (anchors, keyed by the built gun's grip). Both the full file
 // (first person) and the light file (soldiers) then take the same points. Run after a model file changes, from the picture
 // rig's folder (it loads the files through the rig's stand-ins for a page):
-//   cd /home/claude/harness && KYSGO_ROOT=<game folder> xvfb-run -a node <repo>/tools/guns/anchors.mjs
+//   cd <picture rig folder, the one with glenv.mjs> && KYSGO_ROOT=<game folder> xvfb-run -a node <repo>/tools/guns/anchors.mjs
 import { readFileSync, writeFileSync } from 'node:fs'; import { join } from 'node:path'; import { pathToFileURL } from 'node:url';
 const { ROOT, settle } = await import(pathToFileURL(join(process.cwd(), 'glenv.mjs')).href);
 globalThis.__NO_STORED_ANCHORS = true;   // measure, do not read back

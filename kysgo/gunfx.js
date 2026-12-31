@@ -42,7 +42,7 @@ function quads(n, names) {   // n quads; names: per-vertex attributes [name, ite
 
 // scene: where the effects are drawn; ground(x, z, y) -> floor height under a point; top(x, z) -> wall height there;
 // onBounce(x, y, z, hull, wall): a case touched something for the first time (the sound hook); density(): fxDensity
-export function createGunFx({ scene, ground = () => 0, top = null, onBounce = null, density = () => 1, hq = true }) {
+export function createGunFx({ scene, ground = () => 0, top = null, onBounce = null, density = () => 1, hq = true, casings = null }) {   // casings(): how many spent cases may lie at once (graphics.js profile `casings`, already scaled by the effects density); none given: 28 (10 plain)
   const root = new THREE.Group(); root.name = 'gunfx'; scene.add(root);
   const dens = () => { const d = +density(); return Number.isFinite(d) ? Math.max(0, Math.min(2, d)) : 1; };
 
@@ -75,7 +75,7 @@ export function createGunFx({ scene, ground = () => 0, top = null, onBounce = nu
   const pools = [false, true].map((hull) => ({ hull, mesh: mkCases(hull), S: new Float32Array(SH_MAX * 15), n: 0, head: 0, dirty: false }));
   function eject(px, py, pz, dx, dy, dz, speed, cal, ivx = 0, ivz = 0) {
     if (!cal || cal.noEject) return;
-    const d = dens(), cap = Math.min(SH_MAX, Math.round((hq ? 28 : 10) * d)); if (cap <= 0) return;
+    const d = dens(), cn = casings ? +casings() : NaN, cap = Math.min(SH_MAX, Math.round(Number.isFinite(cn) ? cn : (hq ? 28 : 10) * d)); if (cap <= 0) return;
     const P = pools[cal.metal === 'shell' ? 1 : 0], S = P.S; let i;
     if (P.n < cap) i = P.n++; else { i = P.head % P.n; P.head = (P.head + 1) % P.n; }   // full: the oldest one on the ground is picked up
     const o = i * 15, k = speed * (0.8 + Math.random() * 0.4), j = 0.35;

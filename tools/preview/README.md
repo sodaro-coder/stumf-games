@@ -17,7 +17,7 @@ Before (once, read-only):
 **The one command** (run from the top of this tree):
 
 ```
-node tools/preview/make.mjs --out /home/claude/preview-out --place /tmp/site-main --push
+node tools/preview/make.mjs --out <work folder>/preview-out --place /tmp/site-main --push
 ```
 
 It builds the folder, reads it back against every rule, compares it with what the clone already serves for keys and
@@ -31,7 +31,7 @@ commit would touch a path outside the folder. Leave `--push` off to stop after t
 It prints the address (`https://<site>/next-xxxxxxxx/`) and **the check to run afterwards**:
 
 ```
-node tools/preview/check.mjs --site https://stumf-games.org --built /home/claude/preview-out/next-xxxxxxxx --repo /tmp/site-main
+node tools/preview/check.mjs --site https://stumf-games.org --built <work folder>/preview-out/next-xxxxxxxx --repo /tmp/site-main
 ```
 
 The check waits until the site serves this build (up to 15 minutes), then reads it back: all code and settings and

@@ -8,7 +8,7 @@
 //   guard: a magazine, a vertical grip), nearest to 27 cm in front of the grip.
 // Run (no screen needed), then tools/guns/anchors.mjs to re-measure the handguard sections from the new points:
 //   node tools/guns/holds.mjs [--draw out.png] [--only id,id] [--dry]
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'; import { join } from 'node:path'; import { pathToFileURL } from 'node:url';
 const K = new URL('../../kysgo/', import.meta.url), arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] || '1' : null; };
 await import(new URL('../../tests/kysgo/env.mjs', import.meta.url));
 globalThis.fetch = async (u) => { try { const f = new URL(String(u), K); if (!existsSync(f)) return { ok: false }; const b = readFileSync(f); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
@@ -95,7 +95,7 @@ function analyse(tris, old, w, fix) {
   out.gmid = [base[0] + a[0] * 0.035 + nrm[0] * out.T / 2, base[1] + a[1] * 0.035 + nrm[1] * out.T / 2];   // the grip's middle (the socket)
   return out;
 }
-if (arg('--draw')) { const { createCanvas } = await import(arg('--canvas') || '/home/claude/harness/node_modules/@napi-rs/canvas/index.js'); const GR = !!arg('--grid'), SC = GR ? 3 : 2, pad = 26, cols = GR ? 1 : 2, cw = GR ? 2400 : 980, rowsH = []; let x = 0, yy = 0, rh = 0; const pos = [];
+if (arg('--draw')) { const { createCanvas } = await import(arg('--canvas') || process.env.KYSGO_CANVAS || pathToFileURL(join(process.cwd(), 'node_modules/@napi-rs/canvas/index.js')).href); const GR = !!arg('--grid'), SC = GR ? 3 : 2, pad = 26, cols = GR ? 1 : 2, cw = GR ? 2400 : 980, rowsH = []; let x = 0, yy = 0, rh = 0; const pos = [];
   res.forEach((o, i) => { const h = o.ny * SC + pad; pos.push([(i % cols) * cw, yy]); rh = Math.max(rh, h); if (i % cols === cols - 1 || i === res.length - 1) { yy += rh; rh = 0; } });
   const cv = createCanvas(cols * cw, yy), c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cols * cw, yy);
   res.forEach((o, i) => { const [ox, oy0] = pos[i], oy = oy0 + pad, px = (z) => ox + (z - o.z0) / CELL * SC, py = (y) => oy + (o.ny - (y - o.y0) / CELL) * SC; c.fillStyle = '#000'; c.font = '15px sans-serif'; c.fillText(o.id + ' (' + o.cat + ') ' + (o.err || '') + (o.noFore || ''), ox + 6, oy0 + 17);
