@@ -3,6 +3,7 @@
 // and shutters, wooden roof beams, drain pipes and AC units, and sand drifts pile against wall bases. Everything here
 // is looks only (players, bullets and bots use the grid), placed from a seeded hash so every client sees the same.
 import * as THREE from '../sdk/three.module.min.js';
+import { dressInterior, dressTracks, dressFurniture } from './interior.js';
 
 const hash = (a, b, c = 0) => { let h = (a * 374761393 + b * 668265263 + c * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const RAISE = new Set(['sandwall', 'plaster', 'brick', 'concrete', 'rock', 'yellow', 'green']);
@@ -28,7 +29,8 @@ export function mergeGeos(list) {
 }
 
 // faces: [{dirx, dirz, a, s0, s1, bot, top, m}] wall faces from the mesh builder; add(material, geometry); ts(material) = 1/tile size
-export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail = 1, place = null }) {
+export function dressWorld({ B, hr, mat, flag, faces, matName, add: add0, ts, detail = 1, place = null }) {
+  let add = add0;
   const { w, d } = B;
   const idx = (x, z) => (x < 0 || z < 0 || x >= w || z >= d ? -1 : z * w + x);
   const HR = (x, z) => { const i = idx(x, z); return i < 0 ? B.wallH : hr[i]; };
@@ -63,7 +65,7 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
     if (!RAISE.has(M) || hgt < 2.4) continue;
     const seed = f.a * 131 + f.s0 * 17 + (f.dirx + 2) * 7 + (f.dirz + 2) * 3;
     // windows: a dark recess with a stone frame, a sill and wooden shutters (above head height)
-    if (hgt >= 4.4 && len >= 3) {
+    if (hgt >= 4.4 && len >= 3 && !(B.interior && indoor(f))) {   // (in a dressed room interior.js puts its own, under the ceiling: these hung half above it)
       const floors = hgt >= 8 ? [f.bot + 3.1, f.bot + 6.2] : [f.bot + 3.1];
       for (let s = f.s0 + 1.6; s <= f.s1 - 1.6; s += 3.5 + hash(seed, Math.floor(s), 1) * 3) {
         if (hash(seed, Math.floor(s), 2) < 0.35) continue;
@@ -200,14 +202,14 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
     if (!WALLY.has(M) || hgt < 2.4 || len < 2) continue;
     const seed = f.a * 977 + f.s0 * 31 + (f.dirx + 2) * 13 + (f.dirz + 2) * 5;
     // pilasters: shallow columns with a base and a capital, every few metres on long walls
-    if (len >= 6 && hash(seed, 1, 101) < 0.4) for (let sp = f.s0 + 2; sp <= f.s1 - 2; sp += 4 + Math.floor(hash(seed, sp, 102) * 3)) {
+    if (len >= 6 && hash(seed, 1, 101) < 0.4 && !(B.interior && indoor(f))) for (let sp = f.s0 + 2; sp <= f.s1 - 2; sp += 4 + Math.floor(hash(seed, sp, 102) * 3)) {
       const [x, , z] = local(f, sp, 0.08, 0), ph = Math.min(hgt - 0.3, 4.2);
       put(M, new THREE.BoxGeometry(0.42, ph, 0.16), x, f.bot + ph / 2, z, 0, ry);
       put('trim', new THREE.BoxGeometry(0.56, 0.18, 0.26), x, f.bot + 0.09, z, 0, ry);
       put('trim', new THREE.CylinderGeometry(0.3, 0.24, 0.16, 4), x, f.bot + ph + 0.02, z, 0, ry + Math.PI / 4, 0, 1, 1, 0.55);
     }
     // a blind arch: a recessed panel under a half-round stone arch
-    if (len >= 4 && (M === 'sandwall' || M === 'plaster' || M === 'brick') && hash(seed, 2, 103) < 0.3) {
+    if (len >= 4 && (M === 'sandwall' || M === 'plaster' || M === 'brick') && hash(seed, 2, 103) < 0.3 && !(B.interior && indoor(f))) {   // (not in a dressed room: there it read as a black door into nothing)
       const sp = f.s0 + 1.2 + hash(seed, 2, 104) * (len - 2.4), [x, , z] = local(f, sp, 0.03, 0), wR = 0.55 + hash(seed, 2, 105) * 0.3;
       put('glassdark', new THREE.PlaneGeometry(wR * 2 - 0.1, 1.5), x, f.bot + 0.75, z, 0, ry);
       put('trim', new THREE.TorusGeometry(wR, 0.07, 4, 12, Math.PI), x, f.bot + 1.5, z, 0, ry);
@@ -233,7 +235,7 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
       put('metal', new THREE.CylinderGeometry(0.07, 0.09, 0.12, 6), x0, y + 0.18, z0, Math.PI / 2, ry);
     }
     // electrical conduit along the wall with junction boxes, dropping into a meter box
-    if (len >= 5 && hash(seed, 5, 110) < 0.22) {
+    if (len >= 5 && hash(seed, 5, 110) < 0.22 && !(B.interior && indoor(f) && (B.interior.kit === 'home' || B.interior.kit === 'hospital'))) {   // (no surface conduit across a house's or a ward's walls and windows)
       const y = f.bot + 2.2 + hash(seed, 5, 111) * 0.6, s0 = f.s0 + 0.4, s1 = f.s1 - 0.4;
       const [ax, , az] = local(f, s0, 0.05, 0), [bx, , bz] = local(f, s1, 0.05, 0); cyl('metal', ax, y, az, bx, y, bz, 0.025, 6);
       for (let sp = s0 + 1.5; sp < s1; sp += 2.5 + hash(seed, sp, 112) * 2) { const [x, , z] = local(f, sp, 0.06, 0); put('metal', new THREE.BoxGeometry(0.12, 0.12, 0.06), x, y, z, 0, ry); }
@@ -263,7 +265,7 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
   // things people leave against walls: a cluster per spot, chosen by the street it's in
   const KIND = ['barrel', 'tyres', 'sandbags', 'pallet', 'blocks', 'bin', 'pot', 'bags', 'jerry', 'crates'];
   for (let z = 1; z < d - 1; z++) for (let x = 1; x < w - 1; x++) {
-    const i = z * w + x; if (flag[i] !== 2 || hash(x, z, 130) > 0.11) continue;
+    const i = z * w + x; if (flag[i] !== 2 || hash(x, z, 130) > 0.11 || (B.interior && roofG[i] > hr[i] + 1.2)) continue;   // (a dressed room keeps its own things: interior.js; sandbags and tyres turned up in the hospital corridor)
     let wx = 0, wz = 0; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (HR(x + dx, z + dz) > hr[i] + 1.5) { wx = dx; wz = dz; break; }
     if (!wx && !wz) continue;
     const fl = hr[i], cx = x + 0.5 + wx * 0.22, cz = z + 0.5 + wz * 0.22, yaw = Math.atan2(wx, wz), r = hash(x, z, 131), kind = KIND[Math.floor(hash(x, z, 132) * KIND.length)];
@@ -323,4 +325,10 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add, ts, detail =
       cyl(m, cx, f.bot, cz, cx, f.top, cz, r, 6);
     }
   }
+  // (tests: B._dressLog collects the box of every piece the passes below add, to check it stays off the playable space)
+  if (B._dressLog) add = (k, g) => { g.computeBoundingBox(); B._dressLog.push([k, g.boundingBox.clone()]); add0(k, g); };
+  if (B.tracks) dressTracks({ B, hr, flag, add, ts, idx });
+  if (B.furnish) dressFurniture({ B, hr, add, ts, box, cyl, idx });
+  if (B.interior) dressInterior({ B, hr, flag, faces, matName, add, ts, box, cyl, at, yawOf, indoor, HR, idx, roofG, detail });
+
 }
