@@ -199,10 +199,16 @@ const FAST_VS = `varying vec2 vUv; varying vec3 vWP; varying vec3 vWN;
 #ifdef EDGE
 attribute vec2 edge; varying vec2 vEdge;   // walls carry [4 - metres below their top edge, 4 - metres above their foot]; everything else 0
 #endif
+#ifdef VLAMP
+attribute vec3 vlamp; varying vec3 vLampV;   // the Performance tiers: the map's lamp light averaged over each face, carried by its corners (no texture read)
+#endif
 #include <common>
 #include <fog_pars_vertex>
 void main() {
   vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz; vWN = normalize(mat3(modelMatrix) * normal);
+  #ifdef VLAMP
+  vLampV = vlamp;
+  #endif
   #ifdef EDGE
   vEdge = vec2(4.0) - edge;
   #endif
@@ -226,6 +232,9 @@ varying vec2 vEdge;
 #endif
 #ifdef LAMPS
 uniform sampler2D lampTex;
+#endif
+#ifdef VLAMP
+varying vec3 vLampV;
 #endif
 #ifdef DSHADOW
 uniform sampler2D dsTex0; uniform sampler2D dsTex1; uniform mat4 dsMat0; uniform mat4 dsMat1; uniform vec4 dsInfo; uniform vec4 dsDyn;
@@ -418,6 +427,9 @@ void main() {
   { vec4 lp = texture2D(lampTex, (vWP.xz + vWN.xz * 0.3) * shInfo.xy); float lh = vWP.y - floorY, top = lp.a * 16.0;   // (alpha: how high above the floor this light reaches: a room's ceiling, 7 m round a street lamp)
     light += lp.rgb * 4.0 * (0.72 + 0.28 * N.y) * (1.0 - smoothstep(top - 0.02, top + 0.12, lh)) * (1.0 - 0.6 * smoothstep(2.5, 7.0, lh)) * mix(1.0, ao, 0.6) * bakeOn; }
   #endif
+  #ifdef VLAMP
+  light += vLampV * 4.0 * (0.72 + 0.28 * N.y) * mix(1.0, ao, 0.6) * bakeOn;   // (its height cut-off is in the corners' values)
+  #endif
   vec3 col = alb * light;
   #ifdef NMAP
   {   // sheen: sun glints (normalised Blinn-Phong) and the sky reflected in smooth surfaces, both with Fresnel
@@ -441,7 +453,7 @@ void main() {
 }`;
 let whiteT = null, flatN = null;
 const _wc = new THREE.Color(), wornCol = (c) => { _wc.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); return new THREE.Vector4(_wc.r, _wc.g, _wc.b, c[3]); };
-export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null, stoch = false, wear = null, worn = null, lamps = false, relief = 0 } = {}) {
+export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null, stoch = false, wear = null, worn = null, lamps = false, vlamp = false, relief = 0 } = {}) {
   if (!map) { if (!whiteT) { whiteT = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); whiteT.needsUpdate = true; } map = whiteT; }
   const m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsLib.fog, map: { value: map }, bumpMap: { value: bump }, tint: { value: new THREE.Color(color) }, shTex: LIGHT.shTex, shInfo: LIGHT.shInfo, macroTex: LIGHT.macro, bakeOn: LIGHT.bake,
@@ -452,6 +464,7 @@ export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null
   });
   if (bump) m.defines.BUMP = ''; if (macro) m.defines.MACRO = ''; if (shadows) m.defines.DSHADOW = ''; if (weather && macro && nmap) m.defines.WEATHER = m.defines.EDGE = '';   // (needs the variation layer and the roughness path)
   if (nmap) { m.defines.NMAP = ''; if (detail) m.defines.DETAIL = ''; if (stoch && macro) m.defines.STOCH = ''; else if (relief > 0) m.defines.RELIEF = ''; if (lamps) m.defines.LAMPS = ''; }
+  if (vlamp && !m.defines.LAMPS) m.defines.VLAMP = '';
   if (bump || nmap) m.extensions = { derivatives: true };
   return m;
 }
@@ -755,19 +768,23 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // was), on the tiers that draw weathering (Performance tiers keep their three texture reads): street lamps once
   // the map is dark (dusk and night), and in a map whose rooms are lit (B.indoor from 0.2) a lamp every seven metres
   // under each ceiling, B.lampColor or warm tungsten. Baked once here (lightbake.js bakeLamps); `fixtures` are drawn below.
-  let lampT = null; const fixtures = [];
+  let lampT = null, lampV = null; const fixtures = [];   // lampV: the same bake kept on the CPU for the Performance tiers (corner values, see vLamp below)
   const lumOf = (hex, k) => { _wc.set(hex ?? 0xffffff); return (_wc.r * 0.2126 + _wc.g * 0.7152 + _wc.b * 0.0722) * k; }, bright = lumOf(B.sunColor, (B.sunI || 2.4) / Math.PI) * 0.6 + lumOf((B.amb || [])[0], 1.45 * (B.ambI || 1.1) / Math.PI);   // how bright this map's light is (about 0.9 at noon, 0.4 at night)
-  if (!headless && B.lamps && (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75) && opt.lamps !== false) {
+  // the Performance tiers read no lamp texture (their two or three reads per pixel are the budget), so there the same bake is
+  // laid on the corners of each face instead: without it a night map's lit rooms were black at Potato
+  const lampTier = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);
+  if (!headless && B.lamps && opt.lamps !== false) {
     const dark = bright < 0.62;
     const lights = [], seenL = new Set(), lc = B.lampColor || [1, 0.78, 0.5], ik = 0.55 + (B.indoor || 0);
     if (dark) for (const q of B.props) if (q.type === 'lamp') lights.push([q.x, topR(q.x, q.z) + 3.8, q.z, 1.9, 1.34, 0.76, 11]);
-    if ((B.indoor || 0) >= 0.2) for (const [x0, z0, x1, z1, rh] of B.roofs || []) {
+    if ((B.indoor || 0) >= 0.2) for (const [x0, z0, x1, z1, rh] of B.roomLamps || B.roofs || []) {   // (B.roomLamps: only these rooms are lit)
       const nx = Math.max(1, Math.round((x1 - x0) / 7)), nz = Math.max(1, Math.round((z1 - z0) / 7));
       for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + (i + 0.5) * (x1 - x0) / nx, z = z0 + (j + 0.5) * (z1 - z0) / nz, fl = topR(x, z);
-        const lk = Math.round(x * 4) + ':' + Math.round(z * 4); if (rh - fl < 2 || rh - fl > 9 || Math.abs(roofAt(x, z) - rh) > 0.01 || seenL.has(lk)) continue;   // a wall or a taller room stands here; a house lists its roof twice
+        const lk = Math.round(x * 4) + ':' + Math.round(z * 4); if (rh - fl < 1.9 || rh - fl > 9 || Math.abs(roofAt(x, z) - rh) > 0.01 || seenL.has(lk)) continue;   // a wall or a taller room stands here; a house lists its roof twice
         seenL.add(lk); lights.push([x, rh - 0.25, z, lc[0] * ik * 1.25, lc[1] * ik * 1.25, lc[2] * ik * 1.25, 8.5]); fixtures.push([x, rh - 0.04, z]); }
     }
-    if (lights.length) { const lb = bakeLamps({ w, d, topR, roofAt }, lights); lampT = new THREE.DataTexture(lb.data, lb.LW, lb.LD, THREE.RGBAFormat, THREE.UnsignedByteType); lampT.magFilter = lampT.minFilter = THREE.LinearFilter; lampT.needsUpdate = true; }
+    if (lights.length && !lampTier) lampV = bakeLamps({ w, d, topR, roofAt }, lights);
+    else if (lights.length) { const lb = bakeLamps({ w, d, topR, roofAt }, lights); lampT = new THREE.DataTexture(lb.data, lb.LW, lb.LD, THREE.RGBAFormat, THREE.UnsignedByteType); lampT.magFilter = lampT.minFilter = THREE.LinearFilter; lampT.needsUpdate = true; }
   }
   const lampOff = grey1(); lampOff.image.data.set([0, 0, 0, 255]);
   let bakeTex = new THREE.DataTexture(bake, TW, TD, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -892,13 +909,29 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     if (headless) return new THREE.MeshBasicMaterial();   // simulations without a browser: geometry only
     const M = MATS[k], t = matTex(k);
     if (M.glow) { const m = new THREE.MeshBasicMaterial({ map: t.map }); photo(m, k, alt); return m; }
-    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null, stoch: !!M.st, wear: WY[k], worn: WC[k], lamps: !!lampT,
+    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null, stoch: !!M.st, wear: WY[k], worn: WC[k], lamps: !!lampT, vlamp: !!lampV,
       relief: (opt.relief ?? quality >= 2) && RELIEF_M[k] && setOf(k, alt).startsWith('sc_') ? RELIEF_M[k] / ((alt && PH[alt] ? PH[alt][1] : tileOf2(k)) || 2) : 0 });
     if (nmOn) m.uniforms.nOn.value = 0;
     photo(m, k, alt);
     return m;
   };
-  const matCache = new Map(), matFor = (k) => { if (!matCache.has(k)) matCache.set(k, k === 'glassdark' ? fastMat({ color: 0x1c2328, macro: false }) : worldMat(k)); return matCache.get(k); };
+  const vLamp = (pos, nv) => {
+    const L = lampV, LW = L.LW, LD = L.LD, G = LW / w, out = new Uint8Array(pos.length), A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), Nn = new THREE.Vector3(), acc = [0, 0, 0];
+    const read = (x, z) => { const tx = Math.min(LW - 1, Math.max(0, Math.floor(x * G))), tz = Math.min(LD - 1, Math.max(0, Math.floor(z * G))), k = (tz * LW + tx) * 4; return k; };
+    for (let q = 0; q + nv * 3 <= pos.length; q += nv * 3) {
+      A.fromArray(pos, q); Bv.fromArray(pos, q + 3).sub(A); C.fromArray(pos, q + (nv - 1) * 3).sub(A); Nn.crossVectors(Bv, C); if (Nn.lengthSq() < 1e-12) continue; Nn.normalize();
+      const nb = Math.min(12, Math.max(1, Math.round(Bv.length()))), nc = Math.min(12, Math.max(1, Math.round(C.length()))); acc[0] = acc[1] = acc[2] = 0; let n = 0, top = 0;
+      for (let i = 0; i < nb; i++) for (let j = 0; j < nc; j++) { const u = (i + 0.5) / nb, v = (j + 0.5) / nc, x = A.x + Bv.x * u + C.x * v + Nn.x * 0.3, z = A.z + Bv.z * u + C.z * v + Nn.z * 0.3, k = read(x, z);
+        acc[0] += L.data[k]; acc[1] += L.data[k + 1]; acc[2] += L.data[k + 2]; top += L.data[k + 3]; n++; }
+      top = top / n / 255 * 16;
+      for (let v = 0; v < nv; v++) { const o = q + v * 3, x = pos[o], y = pos[o + 1], z = pos[o + 2], lh = y - topR(x + Nn.x * 0.3, z + Nn.z * 0.3), cut = lh > top + 0.1 ? 0 : 1 - 0.6 * Math.min(1, Math.max(0, (lh - 2.5) / 4.5));
+        for (let c = 0; c < 3; c++) out[o + c] = Math.round(acc[c] / n * cut); }
+    }
+    return new THREE.BufferAttribute(out, 3, true);
+  };
+  const matCache = new Map(), matFor = (k) => { if (!matCache.has(k)) matCache.set(k, k === 'glassdark' ? fastMat({ color: 0x1c2328, macro: false }) : k === 'glasswarm' || k === 'glasssky' ? glowGlass(k) : k.includes(':') ? worldMat(...k.split(':')) : worldMat(k)); return matCache.get(k); };   // 'snow:slush': a surface drawn with the map's B.photos.slush (its own tint), behaving as snow
+  // interior.js windows: lit from inside after dark (the room's lamp colour, seen from out of doors), or the day's sky seen from inside
+  const glowGlass = (k) => { const lc = B.lampColor || [1, 0.78, 0.5], c = k === 'glasswarm' ? new THREE.Color(lc[0] * 0.9, lc[1] * 0.75, lc[2] * 0.6) : new THREE.Color(B.fog ?? 0xc8d4e0).multiplyScalar(0.95); const m = new THREE.MeshBasicMaterial({ color: c }); own.push(m); return m; };
   const chunks = [];
   const addChunk = (bg, k) => { bg.computeBoundingSphere(); bg.computeBoundingBox(); const mesh = new THREE.Mesh(bg, matFor(k)); mesh.matrixAutoUpdate = false; group.add(mesh); chunks.push(mesh); };
   for (const g of geo.values()) {
@@ -907,9 +940,10 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     bg.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
     if (wxOn && !headless) bg.setAttribute('edge', new THREE.Float32BufferAttribute(g.edge, 2));
     bg.setIndex(g.idx); bg.computeVertexNormals();
+    if (lampV) bg.setAttribute('vlamp', vLamp(g.pos, 4));
     addChunk(bg, MAT_LIST[g.m]);
   }
-  for (const [key, list] of extra) { addChunk(mergeGeos(list), key.split('|')[0]); list.forEach((g) => g.dispose()); }
+  for (const [key, list] of extra) { const mg = mergeGeos(list); if (lampV) mg.setAttribute('vlamp', vLamp(mg.attributes.position.array, 3)); addChunk(mg, key.split('|')[0]); list.forEach((g) => g.dispose()); }
   // near chunks first (call every frame with the camera): cheap, and it lets the GPU skip pixels hidden behind them
   const sortChunks = (cam) => { const p = cam.position; for (const c of chunks) { const s2 = c.geometry.boundingSphere; c.renderOrder = Math.floor(Math.max(0, Math.hypot(s2.center.x - p.x, s2.center.z - p.z) - s2.radius) / 4); } };
   // roofs over buildings (look only: walls are too tall to climb)
@@ -924,6 +958,13 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     if (!headless) { const plain = !rm || rm === 'roof'; slotOf(plain ? 'roof' : setOf(rm, '^' + rm)).area += rw * rd; if (plain && ceilM) slotOf(setOf('plaster', '^plaster')).area += rw * rd; }
     if ((!rm || rm === 'roof') && ceilM) { rg.clearGroups(); rg.addGroup(0, 18, 0); rg.addGroup(18, 6, 1); rg.addGroup(24, 12, 0); r.material = [roofM, ceilM]; }   // +x -x +y | -y | +z -z
     r.position.set((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2); group.add(r);
+    if (lampV) {   // Performance tiers: the ceiling takes its room's lamp light (it was a black lid over every lit room)
+      const L = lampV, G = L.LW / w, acc = [0, 0, 0]; let n = 0;
+      for (let z = z0 + 0.5; z < z1; z += 1) for (let x = x0 + 0.5; x < x1; x += 1) { const k = (Math.min(L.LD - 1, Math.floor(z * G)) * L.LW + Math.min(L.LW - 1, Math.floor(x * G))) * 4; acc[0] += L.data[k]; acc[1] += L.data[k + 1]; acc[2] += L.data[k + 2]; n++; }
+      const ps = rg.attributes.position, nr = rg.attributes.normal, va = new Uint8Array(ps.count * 3);
+      for (let i = 0; i < ps.count; i++) if (nr.getY(i) < -0.5) for (let c = 0; c < 3; c++) va[i * 3 + c] = Math.round(acc[c] / Math.max(1, n) * 0.7);
+      rg.setAttribute('vlamp', new THREE.BufferAttribute(va, 3, true));
+    }
   }
 
   // the lamps in lit rooms: a flat shade under the ceiling, brighter than white so it glows in the composite

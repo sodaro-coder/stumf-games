@@ -11,7 +11,7 @@ export const graspStats = { built: 0, ms: 0, solves: 0 };
 const BUDGET = 2; let tick = 0, inTick = 0;
 // the gun's surface as a distance grid (gun space in metres: x right, y up, z back), from the grip and handguard sockets. Built a few
 // milliseconds a frame (a gun's 5 to 17 thousand triangles take 30 to 80 ms in all): until it is ready the caller folds the hand the old way.
-let SLICE = 3; export function graspSync(on) { SLICE = on ? 1e9 : 3; }   // (tests and tools build it at once)
+let SLICE = 3, SYNC = false; export function graspSync(on) { SLICE = on ? 1e9 : 3; SYNC = !!on; }   // (tests and tools build it at once, and solve every hand every frame: the per-frame budget below goes by the clock, so with it a measure depended on how fast the machine ran)
 const jobs = new Map(), clock = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 export function gunField(gm) {
   const ud = gm.userData, c0 = ud._gf; if (c0 && c0.real === ud.real && c0.n === gm.children.length) { if (c0.f) return c0.f; } else ud._gf = null;
@@ -162,7 +162,7 @@ export function graspHand(r, side, gm, o = {}) {
   hand.updateWorldMatrix(true, false); _gi.copy(hand.matrixWorld).invert(); gm.updateWorldMatrix(true, false);
   _a.setFromMatrixPosition(gm.matrixWorld).applyMatrix4(_gi).multiplyScalar(_v.setFromMatrixColumn(hand.matrixWorld, 0).length()); _b.setFromMatrixColumn(gm.matrixWorld, 2).transformDirection(_gi); _c.setFromMatrixColumn(gm.matrixWorld, 1).transformDirection(_gi);
   const now = typeof performance !== 'undefined' ? performance.now() : 0; if (now - tick > 12) { tick = now; inTick = 0; }
-  const fit = C.ok && C.f === f && _a.distanceToSquared(C.p) < 6.25e-6 && _b.dot(C.d) > 0.9994 && _c.dot(C.u) > 0.9994 && C.no === (o.obs ? o.obs.length : 0), same = fit || (C.ok && C.f === f && inTick >= BUDGET && !o.now);   // (many soldiers changing hold at once: two hands are solved per frame, the rest keep their last fold a frame or two longer)
+  const fit = C.ok && C.f === f && _a.distanceToSquared(C.p) < 6.25e-6 && _b.dot(C.d) > 0.9994 && _c.dot(C.u) > 0.9994 && C.no === (o.obs ? o.obs.length : 0), same = fit || (C.ok && C.f === f && inTick >= BUDGET && !o.now && !SYNC);   // (many soldiers changing hold at once: two hands are solved per frame, the rest keep their last fold a frame or two longer)
   if (!same) { inTick++;
     graspStats.solves++; C.p.copy(_a); C.d.copy(_b); C.u.copy(_c); C.f = f; C.no = o.obs ? o.obs.length : 0;
     for (const nm of ALL) { const b = B[side + 'Hand' + nm]; if (b && b.userData.q0) b.quaternion.copy(b.userData.q0); } hand.updateMatrixWorld(true);

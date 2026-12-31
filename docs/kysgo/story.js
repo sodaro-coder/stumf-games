@@ -119,11 +119,17 @@ export const BOSS_LOOK = { person: { n: 'boss', skinTint: '#c9a27e', stubble: 0.
 BOSS.barks = WORDS.missions.m25.boss;   // what he shouts: beam, beamCancel, dunk, minions, gas (one at random), and a line as each phase starts (phase2, phase3)
 // people only the story needs (looks for the character models: same fields as the agents' looks)
 export const STORY_LOOKS = {
-  wiener_young: { body: '#d0583a', legs: '#e8b868', head: '#d0583a', hat: 'bun', hatColor: '#ecc070' },
-  wiener_little: { body: '#e06a48', legs: '#f0c47a', head: '#e06a48', hat: 'bun', hatColor: '#f2cc84' },
-  father: { body: '#9a3426', legs: '#5a4a3a', head: '#9a3426', hat: 'bun', hatColor: '#b88a4a', belly: true },
-  reaper: { body: '#0e0e10', legs: '#0e0e10', head: '#d6d2c6', hat: 'none' },
-  doctor: { person: { n: 'man_polo', skin: 'middleage_darkskinned_male_diffuse', tint: { top: '#e8eef2', legs: '#7a90a8', shoes: '#e4e4e0', hair: '#141010', brows: '#141010' } }, body: '#e8eef2', legs: '#7a90a8', head: '#8a5a3a', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#141010', beard: 'none' } },
+  // the two children (w4: Frank at eleven, his little brother Danny) are stylised figures, never a person body made small and never a realistic
+  // child's body (figure.js, the party children's style): a big round head, two dark eyes, short limbs, plain clothes in the Wieners' red and bun
+  // yellow, the family's brown hair (the plain colours are for the moment before the character file is in)
+  wiener_young: { figure: { child: true, top: '#c8442e', legs: '#d8b26a', skin: '#e2b896', hair: '#4a2e1a', shoes: '#3a3028' }, body: '#c8442e', legs: '#d8b26a', head: '#e2b896', hat: 'none' },
+  wiener_little: { figure: { child: true, top: '#e06a48', legs: '#f0c47a', skin: '#e6bc9a', hair: '#5a3820', shoes: '#e8e8e4', head: 0.17 }, body: '#e06a48', legs: '#f0c47a', head: '#e6bc9a', hat: 'none' },
+  // Frank's father (w4): his own body, Wiener's face a generation on, a few days' growth; a plain dark red long-sleeved top, brown wool trousers (he wore the family's bun as a hat when he was a cartoon)
+  father: { person: { n: 'father', stubble: 1.0, tint: { top: '#7a2a22', legs: '#4a3c30', shoes: '#2a2420', hair: '#5a4a3e', brows: '#4a3a2e' } }, body: '#7a2a22', legs: '#4a3c30', head: '#d0a080', hat: 'none', shoes: '#2a2420', belly: true, face: { hair: 'short', hairColor: '#5a4a3e', beard: 'stubble', beardColor: '#5a4a3e' } },
+  // Death (o1): very tall, a black hooded robe to the floor, black gloves; the face stays in the hood's dark (people.js: look.veil)
+  reaper: { person: { n: 'reaper', veil: 1, tint: { dress: '#141416', gloves: '#101012', shoes: '#101012', brows: '#141210' } }, body: '#0e0e10', legs: '#0e0e10', head: '#d6d2c6', hat: 'none' },
+  // Dr. Adebayo: hospital scrubs, top and trousers in one teal (a white top over blue-grey trousers read as a man in a sweater and jeans), white shoes
+  doctor: { person: { n: 'man_polo', skin: 'middleage_darkskinned_male_diffuse', tint: { top: '#3f7f86', legs: '#3f7f86', shoes: '#e4e4e0', hair: '#141010', brows: '#141010' } }, body: '#3f7f86', legs: '#3f7f86', head: '#8a5a3a', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#141010', beard: 'none' } },
   security: { person: { n: 'man_polo', skin: 'young_darkskinned_male_diffuse', stubble: 0.5, tint: { top: '#34425e', legs: '#24242c', shoes: '#141414', hair: '#141010', brows: '#141010' } }, face: { hair: 'short', hairColor: '#141010', beard: 'none' }, body: '#34425e', legs: '#24242c', head: '#8a5a3a', hat: 'cap', hatColor: '#24304a', shoes: '#141414' },   // a guard in a navy shirt and cap
   suit: { person: { n: 'man_suit', skin: 'young_darkskinned_male_diffuse', tint: { hair: '#1a1410', brows: '#1a1410' } }, body: '#1c1c20', legs: '#1c1c20', head: '#b8875e', hat: 'none', shoes: '#0e0e10', face: { hair: 'buzz', hairColor: '#1a1410', beard: 'none' } },
   winter_a: { person: { n: 'man_op', skin: 'young_lightskinned_male_diffuse', tint: { hood: '#e4e8e4', top: '#d6dad6', legs: '#c4c8c4', gloves: '#d0d4d0', shoes: '#3a3a36', brows: '#5a4a3a' } }, gear: 'snow', body: '#d6dad6', legs: '#c4c8c4', head: '#d8b896', hat: 'helmet', hatColor: '#dcdedc' },   // snow troops: whites over a balaclava, a white helmet and carrier
@@ -147,10 +153,10 @@ export const STORY_LOOKS = {
   dancer_b: { body: '#7a4e36', legs: '#7a4e36', head: '#7a4e36', bikini: '#30e0ff', hat: 'bob', hatColor: '#1a1210', bombvest: true },
   dancer_c: { body: '#f0c8a8', legs: '#f0c8a8', head: '#f0c8a8', bikini: '#ffd23a', hat: 'bob', hatColor: '#c8301e', bombvest: true },
   headliner: { body: '#c08a66', legs: '#c08a66', head: '#c08a66', bikini: '#b040ff', hat: 'bob', hatColor: '#f4f4f4', bombvest: true },
-  // Zombies mode: grey-green rot, filthy rags
-  zombie_a: { body: '#4f5a3c', legs: '#3b3328', head: '#8a9a6e', hat: 'none', short: true },
-  zombie_b: { body: '#6a4a3a', legs: '#2e3a2a', head: '#7c8c62', hat: 'none', short: true },
-  zombie_c: { body: '#3a4450', legs: '#4a3c30', head: '#93a07a', hat: 'none', short: true, belly: true },
+  // Zombies mode: people gone grey and pale (their own skin drained of colour: people.js look.pallor; no wound is drawn), in dirty, ripped tees and trousers (pattern 'rags'). The built body's grey-green rot stays for the weak tiers
+  zombie_a: { person: { n: 'zombie_a', pallor: 0.85, skinTint: '#e2e6da', pattern: { top: 'rags', legs: 'rags' }, stubble: 0.7, tint: { eyes: '#d8cfa4', top: '#5a5e48', legs: '#4a4232', shoes: '#2e2a24', hair: '#3a3228', brows: '#3a3228' } }, body: '#4f5a3c', legs: '#3b3328', head: '#8a9a6e', hat: 'none', short: true },
+  zombie_b: { person: { n: 'zombie_b', pallor: 0.85, skinTint: '#dfe4da', pattern: { top: 'rags', legs: 'rags' }, tint: { eyes: '#d8cfa4', top: '#6a5a4c', legs: '#2e3a3a', shoes: '#2a2622', hair: '#4a3a2a', brows: '#4a3a2a' } }, body: '#6a4a3a', legs: '#2e3a2a', head: '#7c8c62', hat: 'none', short: true },
+  zombie_c: { person: { n: 'zombie_c', pallor: 0.8, skinTint: '#e4e6dc', pattern: { top: 'rags', legs: 'rags' }, stubble: 0.9, tint: { eyes: '#d8cfa4', top: '#4a5260', legs: '#4a3c30', shoes: '#2a2622', hair: '#2a2420', brows: '#2a2420' } }, body: '#3a4450', legs: '#4a3c30', head: '#93a07a', hat: 'none', short: true, belly: true },
 };
 
 // ---- the campaign: 12 chapters, 37 levels ---------------------------------------------------------------------------------

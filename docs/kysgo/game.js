@@ -1071,6 +1071,7 @@ export default function start({ cfg, E, N, smoke }) {
     // the entry on the side facing the shooter, the exit out the back. A shotgun leaves a spread of pellet holes
     const WBONE = { head: ['Head'], chest: ['Spine2', 'Spine1'], stomach: ['Spine', 'Spine1'], legs: ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'] };
     function bodyWound(r, group, dir, wid, dist) {
+      if (r.child) return;   // the story's children (figure.js) take no wounds
       if (!cfx || !cfx.wound || !r.bones) return; const G = goreOf(wid, dist); if (G.cls === 'none') return;
       const names = WBONE[group] || WBONE.chest, bone = r.bones[names[(Math.random() * names.length) | 0]] || r.bones.Spine2 || r.bones.Spine1; if (!bone) return;   // (the T file has no Spine2)
       const c = new THREE.Vector3(); bone.getWorldPosition(c); if (group === 'head') c.y += 0.06;
@@ -1085,6 +1086,7 @@ export default function start({ cfg, E, N, smoke }) {
     function goreKill(r, vp, data, W2, dir, dist) {
       const g = S.gore ?? 2, at = (bone, fy) => { const b = r.bones && r.bones[bone]; if (b) { const v = new THREE.Vector3(); b.getWorldPosition(v); return v; } return new THREE.Vector3(vp.x, vp.y + fy, vp.z); };
       const cap = (parent, child, rad) => { const c = r.bones && cfx.stumpCap(r.bones[parent], r.bones[child], rad); if (c) (r.caps || (r.caps = [])).push(c); };
+      if (r.child) return;   // a child's body (figure.js) falls whole, with no blood, at every Gore setting
       if (g <= 0) return;
       const wid = String(data.weapon || ''), bd = r.rag && r.rag.blastD;
       if (FIRE.test(wid)) return;   // burned: the body falls whole (a fire bottle used to blow people to pieces)
