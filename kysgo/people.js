@@ -119,13 +119,21 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
     vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;'); }
   if (o.soft) map += 'diffuseColor.a = clamp(diffuseColor.a * ' + o.soft.toFixed(1) + ', 0.0, 1.0);';   // a brow hair is a few faint texels: full strength at its middle
   if (kind === 'cloth' && o.fold) {   // a top hangs in folds: pulled in a fan from each armpit across the chest and the back, gathered in rolls at the waist, creased over the shoulder. A height in the garment's own space (centimetres), so the folds stay in the cloth as the body moves; it tips the shading and darkens the valleys
-    U.pFold = { value: new THREE.Vector4(...o.fold) }; pars += `uniform vec4 pFold; varying vec3 vRest; float pFh = 0.0;
+    U.pFold = { value: new THREE.Vector4(...o.fold.slice(0, 4)) }; U.pFold2 = { value: new THREE.Vector4(...o.fold.slice(4, 8)) }; pars += `uniform vec4 pFold; uniform vec4 pFold2; varying vec3 vRest; float pFh = 0.0;
 float pFoldH(vec3 p) {
-	float ax = abs(p.x); vec2 d = vec2(pFold.x - ax + 0.6 * abs(p.y), p.z - pFold.y); float r = length(d) + 0.001, ph = atan(d.y, d.x);
-	float h = sin(ph * 7.0 + 1.3 * sin(r * 0.35)) * exp(-r / 13.0) * smoothstep(1.5, 6.0, r) * 0.55;
-	h += sin(p.z * 1.05 + 2.4 * sin(p.x * 0.19 + p.y * 0.23 + 1.0)) * exp(-pow((p.z - pFold.z) / 8.0, 2.0)) * (0.35 + 0.65 * smoothstep(6.0, 15.0, ax)) * 0.45;
-	h += sin(p.z * 1.6 + ax * 1.1 - p.y * 0.5) * exp(-pow((p.z - (pFold.y + 11.0)) / 5.0, 2.0)) * smoothstep(pFold.x - 9.0, pFold.x - 2.0, ax) * 0.3;
-	return h * pFold.w;
+	float ax = abs(p.x), h = 0.0, wa = atan(p.y, p.x);   // (wa only ever times a whole number: no seam where the angle wraps)
+	if (pFold.w > 0.0) { vec2 d = vec2(pFold.x - ax + 0.6 * abs(p.y), p.z - pFold.y); float r = length(d) + 0.001, ph = atan(d.y, d.x);
+		h = sin(ph * 7.0 + 1.3 * sin(r * 0.35)) * exp(-r / 13.0) * smoothstep(1.5, 6.0, r) * 0.55;
+		float wr = sin(p.z * 0.8 + 2.6 * sin(wa * 2.0 + 0.7) + 1.3 * sin(wa * 5.0 + p.z * 0.21)) * (0.55 + 0.45 * sin(wa * 3.0 + 2.1)) + 0.5 * sin(p.z * 1.9 + 3.1 * sin(wa * 3.0 - 0.4)) * max(0.0, sin(wa * 2.0 - 1.0));   // rolls at the waist that run a way round the body, fork and die out (they were even rings, one under the other)
+		h += wr * exp(-pow((p.z - pFold.z) / 7.0, 2.0)) * (0.35 + 0.65 * smoothstep(6.0, 15.0, ax)) * 0.42;
+		h += sin(p.z * 1.6 + ax * 1.1 - p.y * 0.5) * exp(-pow((p.z - (pFold.y + 11.0)) / 5.0, 2.0)) * smoothstep(pFold.x - 9.0, pFold.x - 2.0, ax) * 0.3; h *= pFold.w; }
+	if (pFold2.w > 0.5 && pFold2.w < 1.5) {   // trousers: pulled from the crotch out to the hips and down the thigh, creased round the knee, stacked on the shoe
+		vec2 d = vec2(ax, p.z - pFold2.x); float r = length(d) + 0.001, ph = atan(d.y, d.x);
+		h += sin(ph * 8.0 + 1.1 * sin(r * 0.4 + p.y * 0.2)) * exp(-r / 11.0) * smoothstep(1.5, 5.0, r) * (pFold.w > 0.0 ? 1.0 - smoothstep(pFold2.x + 5.0, pFold2.x + 11.0, p.z) : 1.0) * 0.45;   // (under a jacket the pull stops at its hem)
+		if (pFold2.y > 0.5) { h += sin(p.z * 1.25 + 2.0 * sin(wa * 2.0 + p.z * 0.3)) * exp(-pow((p.z - pFold2.y) / 5.5, 2.0)) * (0.6 + 0.4 * sin(wa * 3.0 + 0.5)) * 0.42;
+			h += sin(p.z * 1.7 + 1.6 * sin(wa * 3.0 - p.z * 0.4)) * exp(-pow((p.z - pFold2.z - 3.5) / 4.5, 2.0)) * 0.5; } }
+	if (pFold2.w > 1.5) h += sin(wa * 13.0 + 1.4 * sin(p.z * 0.13 + wa * 2.0)) * (0.55 + 0.35 * sin(wa * 5.0 + 1.0)) * (1.0 - smoothstep(pFold2.x - 14.0, pFold2.x, p.z)) * 0.85;   // a skirt: gathers that hang from the waist and deepen toward the hem
+	return h;
 }
 `;
     map += 'pFh = pFoldH(vRest); diffuseColor.rgb *= 1.0 - 0.2 * clamp(-pFh * 2.0, 0.0, 1.0);';
@@ -154,12 +162,16 @@ function geometry(P, lv, part) {
 }
 // look: { stubble: 0..1 a day's beard growth on the skin (top tiers), skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour }, pattern: { top: 'stripes' | 'bands' } }
 // where a top's folds go, from the garment as it was modelled (centimetres, arms out): [the armpit's distance from the middle, its height, the waist's height, depth of fold]
-function foldOf(P, part) {
-  if (part._fold !== undefined) return part._fold; part._fold = null;
+function foldOf(P, part) {   // [top: half width at the chest, armpit height, waist height, strength | below: crotch, knee, hem heights, kind (0 none, 1 trousers, 2 skirt)] in the garment's own centimetres; null: no folds (tight cloth, shoes, gloves)
+  if (part._fold !== undefined) return part._fold; part._fold = null; const nm = part.name; if (!/^(top|legs|suit|dress)$/.test(nm) || part.fab === 'lycra') return null;
   for (let lv = 0; lv < P.bins.length; lv++) { const b = P.bins[lv], q = b && (P.meta.lod ? P.meta.lod[lv].parts : P.meta.parts).find((x) => x.name === part.name); if (!q) continue;
-    const a = new Float32Array(b, q.pos, q.n * 3); let z0 = 1e9, z1 = -1e9; for (let i = 2; i < a.length; i += 3) { if (a[i] < z0) z0 = a[i]; if (a[i] > z1) z1 = a[i]; }
-    let wT = 0; for (let i = 0; i < a.length; i += 3) if (a[i + 2] < z0 + 0.4 * (z1 - z0)) wT = Math.max(wT, Math.abs(a[i])); let zA = 1e9; for (let i = 0; i < a.length; i += 3) { const ax = Math.abs(a[i]); if (ax > wT + 2 && ax < wT + 7 && a[i + 2] < zA) zA = a[i + 2]; }
-    if (zA > 1e8 || zA < z0 + 0.45 * (z1 - z0)) zA = z1 - 17; part._fold = [wT - 1, zA, z0 + Math.min(12, 0.22 * (z1 - z0)), 1]; break; }
+    const a = new Float32Array(b, q.pos, q.n * 3); let zb = 1e9, z1 = -1e9, zc = 1e9; for (let i = 0; i < a.length; i += 3) { const z = a[i + 2]; if (z < zb) zb = z; if (z > z1) z1 = z; if (Math.abs(a[i]) < 1.2 && z < zc) zc = z; }
+    const T = [0, 0, 0, 0], L = [0, 0, 0, 0]; let z0 = zb;
+    if (nm === 'legs' || nm === 'suit') { if (zc > 1e8 || zc < zb + 4) zc = zb + 0.55 * (z1 - zb); const long = zc - zb > 45; L[0] = zc; L[1] = long ? zb + 0.52 * (zc - zb) + 3 : 0; L[2] = zb; L[3] = 1; z0 = zc - 4; }   // (the lowest point on the middle line is the crotch seam; the jacket of a suit ends about there)
+    if (nm === 'dress') { let wz = zb + 0.6 * (z1 - zb), wm = 1e9; for (let k = 0; k < 12; k++) { const za = zb + (0.45 + 0.03 * k) * (z1 - zb); let w = 0; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i + 2] - za) < 1.5 && Math.abs(a[i]) < 30) w = Math.max(w, Math.abs(a[i])); if (w > 0 && w < wm) { wm = w; wz = za; } } L[0] = wz; L[3] = 2; z0 = wz - 4; }   // (a dress is narrowest at its waist)
+    if (nm !== 'legs') { let wT = 0; for (let i = 0; i < a.length; i += 3) if (a[i + 2] > z0 && a[i + 2] < z0 + 0.4 * (z1 - z0)) wT = Math.max(wT, Math.abs(a[i])); let zA = 1e9; for (let i = 0; i < a.length; i += 3) { const ax = Math.abs(a[i]); if (a[i + 2] > z0 && ax > wT + 2 && ax < wT + 7 && a[i + 2] < zA) zA = a[i + 2]; }
+      if (zA > 1e8 || zA < z0 + 0.45 * (z1 - z0)) zA = z1 - 17; T[0] = wT - 1; T[1] = zA; T[2] = z0 + Math.min(12, 0.22 * (z1 - z0)); T[3] = nm === 'dress' ? 0.7 : 1; }
+    part._fold = [...T, ...L]; break; }
   return part._fold;
 }
 function material(P, part, hq, look, fringe = false, far = false) {   // far: the lowest level of detail (its coarse face cannot carry stubble: the map smears over it)
@@ -183,7 +195,7 @@ function material(P, part, hq, look, fringe = false, far = false) {   // far: th
   const stub = part.kind === 'skin' && look && look.stubble && !far ? +look.stubble : 0;
   // (skin under hair drawn as hair: the lowest level only. Close up the hair is whole, and a value per point is too coarse for a hairline seen from a metre)
   let scalp = null; if (part.kind === 'skin' && part.sc !== undefined && hq && far) { const hp = P.meta.parts.find((q) => q.kind === 'hair' && !q.soft), hd = hp && look && look.tint && look.tint[hp.dye || hp.name], c = new THREE.Color(hd || 0x3a3028).multiplyScalar(0.42); scalp = [c.r + 0.012, c.g + 0.01, c.b + 0.009]; }
-  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, scalp, fold: fab && hq && part.name === 'top' ? foldOf(P, part) : null, key: (fab && hq && part.name === 'top' ? 'F' : '') + (scalp ? 'h' + scalp.map((x) => x.toFixed(3)).join() : '') + (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
+  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, scalp, fold: fab && hq ? foldOf(P, part) : null, key: (fab && hq && foldOf(P, part) ? 'F' + foldOf(P, part)[7] + (foldOf(P, part)[3] ? 't' : '') : '') + (scalp ? 'h' + scalp.map((x) => x.toFixed(3)).join() : '') + (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
   MATS.set(key, m); return m;
 }
 // ---- a person's own skeleton ----------------------------------------------------------------------------------------
