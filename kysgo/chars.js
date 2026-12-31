@@ -9,6 +9,7 @@ import { litPatch } from './world.js';
 import { glowMask, glowify, gunSurface } from './models.js';
 import { loadGLB, modelManifest, modelFile, texTierKey } from './glb.js';
 import { personReady, personMeshes, personClips, peopleTier, clothWeave } from './people.js';
+import { figureMeshes, figureClips } from './figure.js';
 import { tpRecoilStep } from './vmanim.js';
 import { graspHand, gunGap, levelHand, pastEdge } from './grasp.js';
 import { woundPose } from './hurt.js';
@@ -190,6 +191,7 @@ export const longSleeves = (L) => civLook(L) && !bareSkin(L) && !L.gown && !L.sh
 export function armColours(L, team) {
   const def = team === 'T' ? ['#5e5440', '#2c2824'] : ['#33445c', '#1e2126'];
   if (!L) return def;
+  if (L.figure) { const sk = L.figure.skin || '#e0b090'; return [sk, sk, true]; }   // a child figure: short sleeves, bare forearms and hands
   if (suitLook(L)) return [L.body, L.body];
   if (civLook(L)) { const sk = L.head || '#c89a74', long = longSleeves(L); return [long ? L.body : sk, L.gloves || sk, !long]; }   // third: the forearm is bare skin, not cloth
   return def;
@@ -547,8 +549,10 @@ export function makeSoldier(look, team, hq = true) {
   c.bones.forEach((b, i) => { if (b.p >= 0) bones[b.p].add(bones[i]); else root.add(bones[i]); });
   const tk = team === 'CT' ? 'CT' : 'T', MD = isHuman(L) && L.plain && hq ? (MODELS.hi[tk] || MODELS.lo[tk]) : null;   // the team's standard agent on Medium and up; bought agents and story looks keep their own costume until remodelled; phones keep the built soldier
   if (MD) return modelSoldier(MD, L, team, g, holder);
-  const human = isHuman(L) && D.meshes.some((m) => m.name.startsWith('human_')), civ = human && civLook(L), suit = human && suitLook(L), bareHead = (!!L.real && !suit) || civ, hatOn = bareHead || suit;
-  const mat = human ? null : material(team, tint, hq, L.glow ? { glow: L.glow, t: L.glowT || 'circuit' } : null, costumeOf(L));
+  // a stylised figure (the story's children: figure.js): its own mesh on these bones, no built body, no person, no hat
+  const fig = L.figure ? figureMeshes(L.figure, bones, root) : null;
+  const human = !fig && isHuman(L) && D.meshes.some((m) => m.name.startsWith('human_')), civ = human && civLook(L), suit = human && suitLook(L), bareHead = (!!L.real && !suit) || civ, hatOn = bareHead || suit;
+  const mat = human || fig ? null : material(team, tint, hq, L.glow ? { glow: L.glow, t: L.glowT || 'circuit' } : null, costumeOf(L));
   let humanHelm = null;
   // a realistic person (people.js: a sculpted body with photo skin, hair and clothes) where the look names one and it is loaded.
   // look.lod picks its level of detail (0 full, 1 mid, 2 low; the weak tiers' built-quality soldiers take the low one), from the levels that were loaded
@@ -563,7 +567,7 @@ export function makeSoldier(look, team, hq = true) {
     const hm = D.meshes.find((m) => m.name === 'human_helmet');
     if (hm) { const wear = L.hat === 'helmet', hs = new THREE.SkinnedMesh(hm.g, humanMat('human_helmet', L, team, hq)); hs.frustumCulled = false; root.add(hs); hs.bind(sm.skeleton, m0.bind); humanHelm = hs; hs.visible = wear; hs.userData.worn = wear; }
   }
-  if (L.model !== 'log' && !human) for (const m of D.meshes) {
+  if (L.model !== 'log' && !human && !fig) for (const m of D.meshes) {
     if (m.name.startsWith('human_') !== human) continue;
     const wear = HEADGEAR[m.name] ? HEADGEAR[m.name](L) : true;
     if (!wear && m.name !== 'human_helmet') continue;   // the helmet is kept (hidden) so a bought one can show
@@ -574,11 +578,12 @@ export function makeSoldier(look, team, hq = true) {
   const byName = Object.fromEntries(bones.map((b) => [b.name.replace('mixamorig', ''), b]));
   if (L.model === 'log') { g.updateMatrixWorld(true); logBody(byName, hq); }
   const mixer = new THREE.AnimationMixer(root), act = {};
-  for (const [k, clip] of Object.entries(person ? personClips(pn, D.clips) : D.clips)) { const a = mixer.clipAction(clip); a.setLoop(clip.loop ? THREE.LoopRepeat : THREE.LoopOnce); if (!clip.loop) a.clampWhenFinished = true; act[k] = a; }
+  for (const [k, clip] of Object.entries(person ? personClips(pn, D.clips) : fig ? figureClips(D.clips, fig.hipsOff) : D.clips)) { const a = mixer.clipAction(clip); a.setLoop(clip.loop ? THREE.LoopRepeat : THREE.LoopOnce); if (!clip.loop) a.clampWhenFinished = true; act[k] = a; }
   act.idle.play();
   const tpGun = new THREE.Group(); g.add(tpGun);
   const head = new THREE.Group(); g.add(head);
-  if (!human) hat(head, L);
+  if (fig) { /* the figure's hair is its own */ }
+  else if (!human) hat(head, L);
   else if (person && L.person.noHat) { /* their hair is their own now (the mullet and the bob were hats) */ }
   else if ((hatOn || person) && !HUMAN_HATS.has(L.hat)) {   // the hats were modelled for the small built head, whose middle is 5 cm above the head bone; the human skull's middle is 17 cm above it and 3 cm further back (measured on the rest pose), so their own hat is lifted to sit on the skull, not over the eyes
     const hg = new THREE.Group(); if (person) { const f = (L.hat === 'headset' ? PHAT0 : phatOf(L)) || PHAT0; hg.position.set(0, f[0], f[1]); hg.scale.set(f[2], f[3] ?? f[2], f[4] ?? f[2]); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true, !!person);
@@ -597,6 +602,7 @@ export function makeSoldier(look, team, hq = true) {
   const headCol = L.hat === 'balaclava' || (human && !bareHead && !L.hat) ? (L.hatColor || '#22231f') : L.hat === 'helmet' ? (L.hatColor || '#2a3646') : L.head || '#c89a74', armCol = L.arms || L.body || (team === 'CT' ? '#3c4e66' : '#7a6a4a');   // what a severed piece looks like (gore)
   const r = { soldier: true, carrier, headCol, armCol, human, humanHelm, ownHat: hatOn && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, chain, tpKey: '', over: null, t: 0, dieDone: false };
   if (person) { r.person = { n: pn, bones, root, opts: pOpts, meshes: person }; r.personLod = person[0].userData.lod; }   // (personLevel changes the level in place)
+  if (fig) { r.figure = true; r.child = !!L.figure.child; }   // a child's body is never cut or wounded (game.js goreKill, bodyWound)
   // where the head and hand sit relative to their bones at rest: lets props follow the animated bones
   g.updateMatrixWorld(true);
   r.headCorr = byName.Head.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(g.getWorldQuaternion(new THREE.Quaternion()));

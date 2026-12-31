@@ -133,3 +133,25 @@ export const HAIR = {
 export const OPAQUE = new Set(['namuhekam_male_polo_shirt']);
 // what each garment is made of (people.js FAB: roughness, weave, sheen). Anything not listed is cotton.
 export const FABRIC = { 'male_casualsuit04:legs': 'denim', 'male_casualsuit02:top': 'knit', toigo_fisherman_sweater: 'wool', toigo_wool_pants: 'wool', male_elegantsuit01: 'wool', cortu_jeans_shorts: 'denim', cortu_cargo_pants: 'canvas', male_worksuit01: 'canvas', toigo_ankle_boots_male: 'leather', toigo_ankle_boots_female: 'leather', shoes02: 'leather', toigo_gloves_short: 'leather', namuhekam_male_polo_shirt: 'knit' };
+
+// ---- the story's other roles (kysgo/story.js STORY_LOOKS): Frank's father, Death, the three zombies. Packs' own CC0 items only ----
+// the robe: a monk's robe with its hood up, to the floor (suits02, CC0 by its own files); dyed black by the game. The zombies' frayed tees and cargo
+// trousers are the ragged 'crude' pieces the ordinary people gave up: torn cloth is right here. No pack zombie skin is used (both paint open wounds
+// and organs on the body): a zombie is a person's own skin made pale and grey by the game (look.person.skinTint), nothing more
+const ROBE = [{ item: 'donitz_monk_robe', as: 'dress', neutral: true }, { item: 'donitz_monk_robe_hood', as: 'cowl', dye: 'dress', neutral: true }], RAG = top('elvs_crude_t-shirt_male', 0.35), CARGO = legs('cortu_cargo_pants');
+PEOPLE.push(
+  // Dad (w4): Wiener's own face a generation on, heavier and slack; a plain long-sleeved top over wool trousers, boots (the tucked shirt's own jeans showed through the trousers as red patches; the fisherman sweater left a dark broken ring inside its collar on his heavy neck)
+  { name: 'father', shape: blend({ 'old-averagemuscle-maxweight': 0.4, 'young-maxmuscle-maxweight': 0.25, [O]: 0.35 }, { 'caucasian-old': 0.6, 'caucasian-young': 0.4 }), skin: 'old_caucasian_male', wear: [...face('blue', 'eyebrow002'), hair('short02'), LONG, legs('toigo_wool_pants'), shoes()] },
+  // Death (o1): very tall and narrow, the robe's hood up over a bald head, gloved hands; the game darkens the face in the hood
+  { name: 'reaper', bald: true, shape: blend({ 'young-minmuscle-minweight': 0.45, [Y]: 0.35, [O]: 0.2 }, { 'caucasian-young': 0.4, 'african-young': 0.3, 'asian-young': 0.3 }), skin: 'middleage_caucasian_male', wear: [...face('grey', 'eyebrow006'), ...ROBE, gloves(), shoes()] },
+  // Zombies mode: a thin man, a woman and a heavy man, in torn tees and trousers
+  { name: 'zombie_a', shape: blend({ 'young-minmuscle-minweight': 0.5, [O]: 0.5 }, { 'caucasian-young': 0.5, 'caucasian-old': 0.5 }), skin: 'young_caucasian_male', wear: [...face('grey', 'eyebrow004'), hair('short02'), RAG, CARGO, shoes()] },
+  { name: 'zombie_b', shape: blend({ 'young-minmuscle-averageweight': 0.6, [Y]: 0.4 }, { 'caucasian-young': 0.6, 'african-young': 0.4 }, 'female'), skin: 'young_caucasian_female', wear: [...face('grey', 'eyebrow009', 'eyelashes02'), hair('ponytail01'), RAG, JEANS, shoes('toigo_ankle_boots_female')] },
+  { name: 'zombie_c', shape: blend({ 'young-minmuscle-maxweight': 0.5, 'old-averagemuscle-maxweight': 0.5 }, { 'caucasian-young': 0.5, 'caucasian-old': 0.5 }), skin: 'middleage_caucasian_male', wear: [...face('grey', 'eyebrow003'), hair('short04'), RAG, legs('toigo_wool_pants'), shoes()] },
+);
+// their faces: Dad is Wiener's shapes with age (bags, slack cheeks, a heavier neck); Death a long, hollow face (seldom seen); the zombies hollow-cheeked and slack-mouthed
+FACES.father = [...FACES.wiener, ...F({ 'head/head-age-incr': 0.45, 'eyes/*-eye-bag-incr': 0.6, 'cheek/*-cheek-trans-down': 0.4, 'neck/neck-double-incr': 0.5, 'nose/nose-scale-vert-incr': 0.2, 'ears/*-ear-scale-incr': 0.25 })];
+FACES.reaper = F({ 'head/head-rectangular': 0.5, 'head/head-scale-vert-incr': 0.3, 'cheek/*-cheek-volume-decr': 0.6, 'cheek/*-cheek-bones-incr': 0.5, 'chin/chin-height-incr': 0.4, 'nose/nose-scale-vert-incr': 0.3, 'eyes/*-eye-bag-incr': 0.4 });
+FACES.zombie_a = F({ 'head/head-oval': 0.3, 'cheek/*-cheek-volume-decr': 0.6, 'eyes/*-eye-bag-incr': 0.6, 'mouth/mouth-angles-down': 0.5, 'chin/chin-jaw-drop-incr': 0.5, 'neck/neck-scale-horiz-decr': 0.4 });
+FACES.zombie_b = F({ 'head/head-oval': 0.4, 'cheek/*-cheek-volume-decr': 0.5, 'eyes/*-eye-bag-incr': 0.6, 'mouth/mouth-angles-down': 0.4, 'chin/chin-jaw-drop-incr': 0.4 });
+FACES.zombie_c = F({ 'head/head-round': 0.4, 'head/head-fat-incr': 0.3, 'eyes/*-eye-bag-incr': 0.6, 'cheek/*-cheek-trans-down': 0.5, 'mouth/mouth-angles-down': 0.5, 'chin/chin-jaw-drop-incr': 0.4, 'neck/neck-double-incr': 0.4 });
