@@ -30,13 +30,14 @@ import { releaseThumbs, setThumbPeople } from './thumbs.js';
 import { line, sfxFor, hasLine } from './voices.js';
 import { createCombatFx } from './fx2.js';
 import { Destruct, createDestructFx } from './destruct.js';
+import { Movables, createMovablesFx } from './movables.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
 import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, personLevel, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
-import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
+import { setModelTexTier, placeModels, releaseLoaded, model as propModel } from './glb.js';
 import { setPeopleTier, loadPerson, personReady, releasePeople } from './people.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
 import { HURT, EV as HEV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, hurtSounds, comfortOf, painVoice, shakeOf, voiceOf, woundStart, collapseStart, woundUndo } from './hurt.js';
@@ -765,6 +766,10 @@ export default function start({ cfg, E, N, smoke }) {
     // and plays the debris. brkOf: the state in force here; pendBrk: what a late joiner was sent before its map was up
     let dfx = null, brkOwn = null, pendBrk = null;
     const brkOf = () => (match && match.destruct && match.destruct.W === W ? match.destruct : brkOwn && brkOwn.W === W ? brkOwn : (brkOwn = new Destruct(W)));
+    // loose things with weight (movables.js): the same pattern. The host's match moves them; this machine runs the same steps between the host's two words on a thing
+    let mfx = null, movOwn = null, pendMov = null;
+    const movOf = () => (match && match.movables && match.movables.W === W ? match.movables : movOwn && movOwn.W === W ? movOwn : (movOwn = new Movables(W, mapId)));
+    const movSync = () => { if (!W || !mfx) return; const mv = movOf(); if (pendMov && pendMov.m === mapId) { mv.restore(pendMov.s); pendMov = null; } mfx.setWorld(mv); };
     const brkSync = () => { if (!W || !dfx) return; if (pendBrk && pendBrk.m === mapId) { brkOf().restore(pendBrk.s); pendBrk = null; } dfx.setWorld(W, brkOf, W.breakables); };
     let W = null, mode = opt.mode, mapId = opt.map, botLevel = opt.bot || 'normal', match = null, bots = null, ended = false, started = false;
     let weather = WEATHER[opt.weather] ? opt.weather : 'day', precip = null; const sprays = [], envFx = new EnvFx();
@@ -1016,7 +1021,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (!parts) parts = new Particles(scene, (x, z, y) => (W ? W.groundAt(x, z, (y ?? 60) - 0.3, 0.05) : 0));   // the floor under the particle itself (it used to be the highest thing within 40 cm: dust from a wall hit jumped onto the wall's top)
       if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !P.lite, ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
-      if (!dfx) dfx = createDestructFx({ scene, cfx, parts, audio, cam }); brkSync();   // glass, props and cover as they stand now
+      if (!dfx) dfx = createDestructFx({ scene, cfx, parts, audio, cam }); brkSync(); if (!mfx) mfx = createMovablesFx({ scene, audio, cam, parts, model: P.dress === false ? null : propModel }); movSync();   // glass, props and cover as they stand now
       cfx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); parts.light = cfx.lightAt; parts.view = cam;   // how much is thrown and how long marks stay (settings); debris takes the light of where it is
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
       hud.radarBase(W);
@@ -1513,7 +1518,8 @@ export default function start({ cfg, E, N, smoke }) {
         if (mode === 'story') { camp.info.set(peer, clean); const hp = camp.party.get(peer); if (hp) clean.char = hp.char; }
         match.add(peer, clean);
         send('lobby', { mode, map: mapId, bot: botLevel, started, ranked, weather, cmap: cmapOf(mapId) }, peer);
-        { const s = match.destruct ? match.destruct.snapshot() : []; if (s.length) send('ev', { type: 'brks', data: { m: mapId, s } }, peer); }   // joining late: what is already cracked or broken
+        { const s = match.destruct ? match.destruct.snapshot() : []; if (s.length) send('ev', { type: 'brks', data: { m: mapId, s } }, peer); }
+        { const s = match.movables ? match.movables.snapshot() : []; if (s.length) send('ev', { type: 'movs', data: { m: mapId, s } }, peer); }   // and where every loose thing that was moved lies now   // joining late: what is already cracked or broken
         if (mode === 'story' && started) campWelcome(peer);
         if (lobby) lobby.update({ players: [...match.players.values()].filter((q) => !q.bot).length });
         return;
@@ -1791,12 +1797,14 @@ export default function start({ cfg, E, N, smoke }) {
     }
     function onEvent({ type, data }) {
       if (type === 'brk') { if (W && dfx) { brkOf().apply(data); dfx.play(data); } return; }   // something cracked or broke: mirror the state (and cover's collision), play the pieces here
+      if (type === 'mov') { if (W && mfx) { movOf().apply(data); mfx.play(data); } return; }   // a loose thing was set moving, or came to rest: mirror it
+      if (type === 'movs') { if (data && Array.isArray(data.s)) { pendMov = { m: data.m, s: data.s }; movSync(); } return; }
       if (type === 'brks') { if (data && Array.isArray(data.s)) { pendBrk = { m: data.m, s: data.s }; brkSync(); } return; }
       if (type === 'round') {
         st.round = data.n; st.score = data.score;
         if (data.phase === 'freeze' && cfx && cfx.clearWounds) cfx.clearWounds();   // a new round: nobody carries wounds over
         if (data.phase === 'freeze' && !MODES[mode].kind) { for (const o of sprays.splice(0)) { scene.remove(o); o.material.map.dispose(); o.material.dispose(); o.geometry.dispose(); } }   // walls are cleaned between rounds
-        if (data.phase === 'freeze' && W && dfx) { if (!(match && match.destruct)) brkOf().reset(); dfx.sync(); }   // fresh glass, props and cover every round (the host's match has already reset its own)
+        if (data.phase === 'freeze' && W && dfx) { if (!(match && match.destruct)) brkOf().reset(); dfx.sync(); if (mfx) { if (!(match && match.movables)) movOf().reset(); mfx.sync(); } }   // fresh glass, props and cover every round (the host's match has already reset its own)
         const K = MODES[mode].kind;
         if (data.phase === 'freeze' && mode !== 'story' && !K) { hud.banner(`Round ${data.n}`, MODES[mode].bomb ? (me.team === 'T' ? 'Plant the bomb or eliminate the enemy' : 'Defend the bomb sites') : 'Eliminate the enemy', 2500); audio.play('round'); }
         else if (data.phase === 'freeze' && (K === 'dm' || K === 'arms' || K === 'kz') && data.n === 1) { hud.banner(MODES[mode].name, MODES[mode].about || '', 4000); audio.play('round'); }
@@ -2668,7 +2676,8 @@ export default function start({ cfg, E, N, smoke }) {
       } else if (vmArms) vmArms.root.visible = false;
       if (svmArms) { svmArms.root.visible = !!(spectating && svm && svm.visible); if (svmArms.root.visible) { svm.updateMatrixWorld(true); poseArms(svmArms, svm, svmKind); } }
       if (parts) parts.tick(dt);
-      stepCasings(dt); if (dfx) dfx.tick(dt); if (cfx) { cfx.tick(dt); if (me.alive) cfx.wade(me.x, me.y, me.z, speedOf(me)); }
+      stepCasings(dt); if (dfx) dfx.tick(dt); if (mfx && W) { const mv = movOf(); if (!(match && match.movables === mv)) mv.step(dt, false); mfx.tick(); }   // (the host's match has stepped its own)
+      if (cfx) { cfx.tick(dt); if (me.alive) cfx.wade(me.x, me.y, me.z, speedOf(me)); }
       if (W) {   // first-person arms catch the sun only when you stand in it (from the same baked shadows as the map)
         const sv = W.sunAt(cam.position.x, cam.position.y - 0.25, cam.position.z); vmSunK += (sv - vmSunK) * Math.min(1, dt * 8);
         W.probeAt(cam.position.x, cam.position.z, vmProbe); vmProbeK += ((vmProbe[0] + vmProbe[1] + vmProbe[2]) / 3 - vmProbeK) * Math.min(1, dt * 6);   // the light probes: arms darken deep indoors

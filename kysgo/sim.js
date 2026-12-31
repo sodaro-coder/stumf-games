@@ -1,6 +1,7 @@
 // The rules. Movement and shot tracing are shared by everyone (players predict locally, bots run on the host); the
 // Match runs only on the host (or alone in solo play): rounds, economy, the bomb, damage, grenades, drops, buying.
-import { calOf } from './ballistics.js';
+import { calOf, momentum } from './ballistics.js';
+import { Movables } from './movables.js';
 import { PHYS, ECON, BOMB, MODES, ARMS, W_BY_ID, G_BY_ID, GEAR_BY_ID, MAX_GRENADES, slotOf, forTeam, itemPrice, damageFor, U, LEAN } from './data.js';
 
 // ---- movement (classic ground accel/friction, air strafing, jumping, crouching, stepping up ledges) ---------------
@@ -108,11 +109,13 @@ export class Match {
     this.swapped = false; this.roundKills = new Map();
     this.kind = this.M.kind || 'rounds'; this.wave = 0; this.kz = new Map();
     this.destruct = new Destruct(W);   // glass, props and wooden cover: what is whole, damaged or broken is decided here, on the host
+    this.movables = new Movables(W, mapId);   // loose things with weight (movables.js): the host moves them, one 'mov' event when a thing starts and one when it rests
   }
   // ---- destruction (destruct.js): one small 'brk' event per thing that changed state; the debris is each machine's own ----
   brk(list) { for (let k = 0; k < list.length; k++) this.event('brk', list[k]); }
   // a shot's path (its two ends, as every machine gets them): what it went through or stopped in takes the gun's damage
-  shotPath(o, e, wid) { const w = W_BY_ID[wid]; if (!w || !o || !e || w.cat === 'knife' || w.cat === 'zeus') return; this.brk(this.destruct.shot(o, e, (w.dmg || 30) * (w.pellets > 1 ? w.pellets * 0.6 : 1))); }
+  mov(list) { for (let k = 0; k < list.length; k++) this.event('mov', list[k]); }
+  shotPath(o, e, wid) { const w = W_BY_ID[wid]; if (!w || !o || !e || w.cat === 'knife' || w.cat === 'zeus') return; this.mov(this.movables.shot(o, e, momentum(wid, Math.hypot(e[0] - o[0], e[1] - o[1], e[2] - o[2])))); this.brk(this.destruct.shot(o, e, (w.dmg || 30) * (w.pellets > 1 ? w.pellets * 0.6 : 1))); }
   get respawns() { return this.kind === 'dm' || this.kind === 'arms'; }
   // ---- roster ----
   add(id, info) {
@@ -329,7 +332,7 @@ export class Match {
       this.event('matchEnd', { winner: w, score: this.score, players: this.scoreboard() });
     }
   }
-  event(type, data) { if (type === 'round' && data && data.phase === 'freeze' && this.destruct) this.destruct.reset();   // a new round (or wave): glass, props and cover are whole again, here as on every screen
+  event(type, data) { if (type === 'round' && data && data.phase === 'freeze' && this.destruct) { this.destruct.reset(); if (this.movables) this.movables.reset(); }   // a new round (or wave): glass, props and cover are whole again, here as on every screen
     this.send('ev', { type, data }); this.onLocal('ev', { type, data }); }
   checkWin() {
     if (this.phase !== 'live' && this.phase !== 'planted') return;
@@ -373,7 +376,7 @@ export class Match {
         this._blast = { x: b.x, y: b.y, z: b.z };
         for (const p of this.players.values()) if (p.alive) { const dist = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z); if (dist < BOMB.radius) { const dmg = BOMB.dmg * Math.exp(-((dist / (BOMB.radius / 3)) ** 2)); this.damage(p, null, Math.round(dmg * (p.armor ? 0.5 : 1)), 'bomb', 'chest', false); } }
         this._blast = null;
-        this.event('explode', { x: b.x, y: b.y, z: b.z, r: BOMB.radius }); this.brk(this.destruct.blast(b.x, b.y + 0.3, b.z, 9, 900));
+        this.event('explode', { x: b.x, y: b.y, z: b.z, r: BOMB.radius }); this.brk(this.destruct.blast(b.x, b.y + 0.3, b.z, 9, 900)); this.mov(this.movables.blast(b.x, b.y + 0.3, b.z, 12, 140));
       }
     } else if (this.phase === 'end' && this.timer <= 0) this.newRound();
     else if (this.phase === 'over' && this.timer <= 0) { this.phase = 'done'; this.event('done', {}); }
@@ -410,6 +413,7 @@ export class Match {
       if (fire ? n.hit || n.age >= 8 : soft ? (down && (n.age >= G.fuse || (n.rest && n.age > 0.8))) || n.age >= G.fuse + 2.5 : n.age >= G.fuse) { this.nades.splice(i, 1); this.detonate(n); }
     }
     if (this.destruct.panes.length) this.brk(this.destruct.touch(this.players));   // a body through a pane
+    if (this.movables.n) { this.mov(this.movables.bump(this.players)); this.mov(this.movables.step(dt)); }   // loose things: kicked along by whoever runs into them, then a step
     for (let i = this.effects.length - 1; i >= 0; i--) { const e = this.effects[i]; e.t -= dt; if (e.t <= 0) { this.effects.splice(i, 1); this.send('fx', this.effects); this.onLocal('fx', this.effects); } }
     this.checkWin();
   }
@@ -451,7 +455,7 @@ export class Match {
           this.damage(p, owner, Math.round(dmg), 'he', 'chest', false, true);
         }
       }
-      this._blast = null; this.brk(this.destruct.blast(n.x, n.y + 0.3, n.z, G.radius * 0.6));   // glass, props and crates near it (a frag kills out to its radius; it breaks things in the inner 60%)
+      this._blast = null; this.brk(this.destruct.blast(n.x, n.y + 0.3, n.z, G.radius * 0.6)); this.mov(this.movables.blast(n.x, n.y + 0.2, n.z, G.radius * 0.7, 60));   // glass, props and crates near it (a frag kills out to its radius; it breaks things in the inner 60%)
     } else if (n.type === 'smoke') {
       n.y = this.W.groundAt(n.x, n.z, n.y + 0.3);
       this.effects.push({ type: 'smoke', x: n.x, y: n.y, z: n.z, r: G.radius, t: G.last });
