@@ -1854,14 +1854,14 @@ export default function start({ cfg, E, N, smoke }) {
             zone: data.head ? 'head' : (W2.cat === 'knife' || data.weapon === 'knife') ? 'knife' : (W2.pellets > 1 && L < 8) || (W2.dmg || 0) >= 80 ? 'heavy' : 'body',
             // the ragdoll's push: the round's momentum along the shot, at the part hit; a blast's by how close it was; fire
             // pushes nobody. How they were moving carries on, a jump or a fall included
-            imp: fire ? 0 : boom ? (bd != null ? 12 + 34 * Math.max(0, 1 - bd / 9) : 30) : momentum(data.weapon, L), dir, at: boom ? 'Hips' : part, vel: { x: vc(v0[0], 9), y: vc(v0[1], 22), z: vc(v0[2], 9) } };
+            imp: fire ? 0 : boom ? (bd != null ? 12 + 34 * Math.max(0, 1 - bd / 9) : 30) : momentum(data.weapon, L), dir, at: boom ? 'Hips' : part, blast: boom && data.at ? data.at : null, vel: { x: vc(v0[0], 9), y: vc(v0[1], 22), z: vc(v0[2], 9) } };
           // a body or leg hit that kills: the air leaves him, and in the story his knees give and he folds for under half a second
           // before the body goes limp from that pose (hurt.js). A head hit, a blast and fire stay instant; so does a body past the ragdoll cap
           r.collapse = 0; r.gruntT = 0;
           if (plainBody(data.vid) && data.vid !== myId && !data.head && !boom && !fire) {
             victimVoice('groan', vp.x, vp.y + 1.4, vp.z, 28);
             const RS = ragdollStats(), dur = HT().collapse;
-            if (dur > 0 && r.soldier && r.model && !r.dead && RS.active < RS.cap) { if (!r.wound || r.wound.t > 0.5) woundStart(r, data.group || 'chest', dir.x, dir.z, 1); if (collapseStart(r, dur)) { r.collapse = dur; r.rag.imp *= 0.7; } }   // part of the round's push has been seen by the time he is let go
+            if (dur > 0 && r.soldier && (r.model || r.bones) && !r.dead && RS.active < RS.cap) { if (!r.wound || r.wound.t > 0.5) woundStart(r, data.group || 'chest', dir.x, dir.z, 1); if (collapseStart(r, dur)) { r.collapse = dur; r.rag.imp *= 0.7; } }   // part of the round's push has been seen by the time he is let go
           }
           if (cfx) goreKill(r, vp, data, W2, { x: dir.x, y: 0, z: dir.z }, L); if (r.rd && r.lost) ragdollLose(r, r.lost); } }
         const fxd = data.fx && KILL_FX[data.fx], vp2 = data.vid === myId ? me : st.players.get(data.vid);
