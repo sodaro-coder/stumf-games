@@ -535,8 +535,9 @@ export function makeSoldier(look, team, hq = true) {
   const human = isHuman(L) && D.meshes.some((m) => m.name.startsWith('human_')), civ = human && civLook(L), suit = human && suitLook(L), bareHead = (!!L.real && !suit) || civ, hatOn = bareHead || suit;
   const mat = human ? null : material(team, tint, hq, L.glow ? { glow: L.glow, t: L.glowT || 'circuit' } : null, costumeOf(L));
   let humanHelm = null;
-  // a realistic person (people.js: a sculpted body with photo skin, hair and clothes) where the look names one and it is loaded
-  const pn = human && L.person ? (L.person.n || L.person) : null, person = pn && personReady(pn) ? personMeshes(pn, bones, { hq, look: typeof L.person === 'object' ? L.person : null, skip: (pt) => (pt.name === 'hair' && L.person.hair === false) }) : null;
+  // a realistic person (people.js: a sculpted body with photo skin, hair and clothes) where the look names one and it is loaded.
+  // look.lod picks its level of detail (0 full, 1 mid, 2 low; the weak tiers' built-quality soldiers take the low one), from the levels that were loaded
+  const pn = human && L.person ? (L.person.n || L.person) : null, person = pn && personReady(pn) ? personMeshes(pn, bones, { hq, lod: L.lod ?? (hq ? 0 : 2), look: typeof L.person === 'object' ? L.person : null, skip: (pt) => (pt.name === 'hair' && L.person.hair === false) }) : null;
   if (person) for (const m of person) root.add(m);
   else if (human) {   // one skinned mesh for the whole body (+ the helmet on its own, hidden until worn or bought)
     const sm = new THREE.SkinnedMesh(humanGeo(L.hat === 'shemagh', !!L.visor, bareHead, !!L.belly && (civ || suit), bareSkin(L) || (civ && !!L.gown) || suit, suit), humanBodyMat(L, team, hq)); sm.frustumCulled = false; root.add(sm);
