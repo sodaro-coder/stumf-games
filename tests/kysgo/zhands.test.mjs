@@ -2,6 +2,7 @@
 // guard, the other hand closed on the forend, the vertical grip or the firing hand; measured from the same solve the game runs
 // (grasp.js: each finger folded onto the gun's own surface). The person: man_tee, the body the Neon Soda Gamer wears.
 import { check } from './env.mjs';
+import { supportLook } from './gripmeasure.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 const K = new URL('../../kysgo/', import.meta.url);
 
@@ -27,7 +28,8 @@ export default async function () {
       for (let k = 0; k < 60; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, aim: 1 }); } sc.updateMatrixWorld(true);
       const g = p.grasp || {}, R = g.Right, L = g.Left, H = gm.userData.hand, s = gm.scale.x, mk = gm.worldToLocal(W(p.bones.RightHandMiddle1)), ix = gm.worldToLocal(W(p.bones.RightHandIndex1));
       const kn = L && !H.vert && H.fore ? ['Index1', 'Middle1', 'Ring1', 'Pinky1'].map((b) => G.gunGap(gm, W(p.bones['LeftHand' + b]))) : null;
-      rows.push({ id: w.id, cat: w.cat, wrist: !!H.wrist, R, L, wrapL: !!L, below: (H.trig[0] - mk.y) * s, idxUp: (ix.y - mk.y) * s, hold: p.holdErr, miss: R && R.trg ? R.trg.miss : 9, vert: !!H.vert, vertHeld: p.vertGap !== undefined && !!H.vert, knSpread: kn ? Math.max(...kn) - Math.min(...kn) : 0 });
+      const sl = H.fore && !H.vert && /rifle|smg|heavy|sniper/.test(w.cat) ? supportLook(THREE, G, p, gm) : null;   // (what the eye sees of the other hand on a handguard: gripmeasure.mjs)
+      rows.push({ sl, id: w.id, cat: w.cat, wrist: !!H.wrist, R, L, wrapL: !!L, below: (H.trig[0] - mk.y) * s, idxUp: (ix.y - mk.y) * s, hold: p.holdErr, miss: R && R.trg ? R.trg.miss : 9, vert: !!H.vert, vertHeld: p.vertGap !== undefined && !!H.vert, knSpread: kn ? Math.max(...kn) - Math.min(...kn) : 0 });
       sc.remove(p.g); }
     check('every real gun loads here and both hands are folded on its surface', !noModel.length && rows.every((r) => r.R && r.L), noModel.length ? 'not loaded: ' + noModel.join(' ') : `${rows.length} guns`);
     const worst = (f) => { let b = null; for (const r of rows) { const v = f(r); if (v !== null && (!b || v > b.v)) b = { v, id: r.id }; } return b || { v: 0, id: '-' }; }, fmt = (b) => `${mm(b.v)} mm (${b.id})`;
@@ -53,6 +55,11 @@ export default async function () {
       check('a vertical grip is held as a grip (M4A4, SCAR-20, MP7, MP9, AUG): the hand on it within 1.5 cm, index, middle and ring pads on it', vg.length >= 5 && !vn.length, `${vg.length} guns` + (vn.length ? ', not held: ' + vn.join(' ') : ''));
       const ix = vg.filter((r) => r.L.ang.Index && r.L.ang.Index[0] < 0.3).map((r) => r.id);
       check('on a vertical grip the index wraps it under the rail (its root joint bent 17 degrees or more), not pointing forward along the gun', !ix.length, ix.length ? 'pointing: ' + ix.join(' ') : 'all wrapped'); }
+    // ---- per gun, the other hand on a handguard as a viewer sees it (measured on the posed skin, gripmeasure.mjs): each finger's flesh against the gun's top line where it
+    // is (mm, + above it), the fan between neighbouring fingers seen from the gun's side (degrees), the flesh gap between neighbours (mm), each fingertip's side of the gun
+    // (mm across, + the far side) and the thumb's. Before this work every pad lay on the gun within ~1 mm, yet the fingers stood up the far side fanned 50 to 90 degrees apart.
+    for (const r of rows.filter((x) => x.sl)) { const F = r.sl.fingers, f0 = (x) => (x * 1000).toFixed(0), fn = ['Index', 'Middle', 'Ring', 'Pinky'];
+      check(`${r.id}: the other hand on the handguard as seen`, true, `rise ${fn.map((k) => f0(F[k].rise)).join('/')} mm, fan seen from the side ${r.sl.side.map((x) => x.toFixed(0)).join('/')} deg (3d ${r.sl.spread.map((x) => x.toFixed(0)).join('/')}), gaps ${r.sl.gap.map(f0).join('/')} mm, tips across ${fn.map((k) => f0(F[k].side)).join('/')} mm, thumb ${f0(F.Thumb.side)} mm`); }
     // ---- firing: the trigger finger's pad gets to the trigger
     { const t = rows.filter((r) => r.miss > 0.015).map((r) => r.id + ' ' + mm(r.miss));
       check('firing, the index finger\'s pad comes within 1.5 cm of the trigger on most guns (a stock\'s wrist or a whole-hand guard keeps it further on a few)', t.length <= 9, `${rows.length - t.length} of ${rows.length}; further: ${t.join(', ') || 'none'}`); }
