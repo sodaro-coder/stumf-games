@@ -84,6 +84,20 @@ export default async function () {
       check('the brim stays above the brows in front of the eyes: Ricky\'s turned cap over 22.6 cm, the boss\'s over 22.5 (the brows at 22.4 and 22.3)', rkL > 0.226 && bsL > 0.225 && rkL < 0.25 && bsL < 0.25, [rkL, bsL].map((x) => x.toFixed(4)).join(' '));
       const src = readFileSync(new URL('chars.js', K), 'utf8');
       check('its length runs to nothing at both ends (a crescent into the band, no 4 mm stub with a 3 cm drop) and its fall is in proportion to its reach', /Lb = \(b\) => \{ const t = Math\.min\(1, Math\.abs\(b\) \/ BW\), q = 1 - t \* t; return 0\.072 \* Math\.pow\(q, 1\.25\)/.test(src) && /- L \* v \* \(0\.11 \+ 0\.3 \* t \* t\)/.test(src) && !/0\.03 \* \(b \/ BW\) \*\* 2/.test(src)); }
+    // the tee under a shouldered gun (brims, Dec 31): its weights round each armpit are spread along the cloth (build.mjs pit), so the cloth stretches across
+    // where the body pinches instead of folding over itself into dark slits. Fold = a triangle that turned over against the triangles round it (it faced with
+    // them at rest). Measured on the boss's tee in the aim pose: 41 cm2 of folded cloth before (the slits), 2 now
+    { const bs = C.makeSoldier(L.boss, 'T', true), sc2 = new THREE.Scene(); sc2.add(bs.g); for (let s2 = 0; s2 < 60; s2++) { sc2.updateMatrixWorld(true); C.poseSoldier(bs, { dt: 1 / 60, yaw: 0, aim: 1, air: false }); } sc2.updateMatrixWorld(true);
+      const top = bs.person.meshes.find((m) => m.userData.part.name === 'top'); top.skeleton.update(); const P = top.geometry.attributes.position, ix = top.geometry.index.array, nt = ix.length / 3, pp = new Float32Array(P.count * 3), v = new THREE.Vector3();
+      for (let i = 0; i < P.count; i++) { top.getVertexPosition(i, v); v.applyMatrix4(top.matrixWorld); pp[i * 3] = v.x; pp[i * 3 + 1] = v.y; pp[i * 3 + 2] = v.z; }
+      const tn = (arr, t) => { const a = ix[t * 3], b = ix[t * 3 + 1], c = ix[t * 3 + 2], e1 = [arr[b * 3] - arr[a * 3], arr[b * 3 + 1] - arr[a * 3 + 1], arr[b * 3 + 2] - arr[a * 3 + 2]], e2 = [arr[c * 3] - arr[a * 3], arr[c * 3 + 1] - arr[a * 3 + 1], arr[c * 3 + 2] - arr[a * 3 + 2]]; return [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; };
+      const key = (i) => Math.round(P.getX(i) * 2000) + '_' + Math.round(P.getY(i) * 2000) + '_' + Math.round(P.getZ(i) * 2000), at = new Map();   // (uv seams split points: neighbours found by place)
+      for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) { const kk = key(ix[t * 3 + k]); (at.get(kk) || at.set(kk, []).get(kk)).push(t); }
+      const rest = P.array, un = (n) => { const l = Math.hypot(...n) || 1; return n.map((x) => x / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; let area = 0;
+      for (let t = 0; t < nt; t++) { const nb = new Set(); for (let k = 0; k < 3; k++) for (const u of at.get(key(ix[t * 3 + k]))) if (u !== t) nb.add(u); if (!nb.size) continue;
+        let r0 = [0, 0, 0], p0 = [0, 0, 0]; for (const u of nb) { const a = un(tn(rest, u)), b = un(tn(pp, u)); for (let k = 0; k < 3; k++) { r0[k] += a[k]; p0[k] += b[k]; } }
+        const nr = tn(rest, t), np = tn(pp, t); if (dot(un(nr), un(r0)) < 0.5) continue; if (dot(un(np), un(p0)) < -0.2) area += Math.hypot(...np) / 2; }
+      check('the boss\'s tee does not fold over itself under the arms in the aim pose (folded cloth under 10 cm2; 41 before the armpit weights were spread)', area * 1e4 < 10 && /pit: \{\}/.test(readFileSync(new URL('../../tools/people/people.mjs', import.meta.url), 'utf8')), (area * 1e4).toFixed(1) + ' cm2'); }
     check('Igor\'s fur hat sits on his head, not round it like a tray: a band from the brows up, 11 to 12.5 cm a side, a crown to 36 to 38 cm', u.min.y > 0.25 && u.min.y < 0.28 && u.max.x > 0.105 && u.max.x < 0.125 && u.max.y > 0.36 && u.max.y < 0.38, [u.min.y, u.max.x, u.max.y].map((x) => x.toFixed(3)).join(' '));
     check('Wiener has his bun; Cancer wears no hat', bun.max.x > 0.15 && bun.max.y > 0.3 && hatBox(dl).isEmpty());
     const cb = new THREE.Box3(); rk.chain.geometry.computeBoundingBox(); cb.copy(rk.chain.geometry.boundingBox);

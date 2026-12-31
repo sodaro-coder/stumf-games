@@ -10,7 +10,7 @@ const hair = (item) => ({ item, alpha: true, kind: 'hair', as: 'hair', neutral: 
 const top = (item, puff = 0.5) => ({ item, as: 'top', neutral: true, puff }), legs = (item) => ({ item, as: 'legs', neutral: true }), shoes = (item = 'toigo_ankle_boots_male') => ({ item, as: 'shoes', neutral: true }), gloves = () => ({ item: 'toigo_gloves_short', as: 'gloves', neutral: true });
 // a plain tee and jeans: the two pieces of one MakeHuman outfit, each dyed by itself (its chest logo is painted out of the texture). They replace
 // the frayed 'crude' tee (ragged hem by design, cut-outs) and the 392-triangle cargo trousers, which opened at a bent knee
-const OUTFIT = { item: 'male_casualsuit04', split: true, neutral: true, patch: [[0.49, 0.09, 0.635, 0.245]] }, TEE = { ...OUTFIT, only: 'top' }, JEANS = { ...OUTFIT, only: 'legs' };
+const OUTFIT = { item: 'male_casualsuit04', split: true, neutral: true, pit: {}, patch: [[0.49, 0.09, 0.635, 0.245]] }, TEE = { ...OUTFIT, only: 'top' }, JEANS = { ...OUTFIT, only: 'legs' };
 // a plain long-sleeved top (the same maker's outfit 02, logo painted out). It replaces the polo shirt, whose mesh is a low-count sculpt of creases that read as torn flaps
 const LONG = { item: 'male_casualsuit02', split: true, only: 'top', neutral: true, patch: [[0.49, 0.09, 0.635, 0.245]] };
 export const SKINS = ['young_caucasian_male', 'young_caucasian_male2', 'middleage_caucasian_male', 'old_caucasian_male', 'young_african_male', 'middleage_african_male', 'old_african_male', 'young_asian_male', 'middleage_asian_male', 'young_caucasian_female', 'middleage_caucasian_female', 'old_caucasian_female', 'young_african_female', 'young_asian_female'];
