@@ -5,7 +5,7 @@ import { check } from './env.mjs';
 import { readFileSync } from 'node:fs';
 const K = new URL('../../kysgo/', import.meta.url);
 const H = await import(new URL('hurt.js', K));
-const { HURT, EV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, comfortOf, painVoice, shakeOf, voiceOf, hurtSounds, woundStart, collapseStart, woundPose, WOUND_T, FALL } = H;
+const { HURT, EV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, comfortOf, painVoice, shakeOf, voiceOf, hurtSounds, woundStart, collapseStart, woundPose, woundUndo, WOUND_T, FALL } = H;
 const DT = 1 / 60, deg = (r) => (r * 180 / Math.PI).toFixed(2) + ' deg';
 const OUT = ['yaw', 'pitch', 'roll', 'dip', 'swayX', 'swayY', 'spread', 'muffle', 'ring', 'thin', 'duck', 'tunnel', 'desat', 'handX', 'handY', 'handR'];
 // run t seconds, keep the largest size each output reached and when it last was above `eps`
@@ -23,7 +23,7 @@ export default async function () {
     const w = worst(T), m = w.max;
     check(`${name}: under the worst that can happen (head shots, blasts and kills 20 times a second) nothing leaves its ceiling`,
       m.yaw <= T.jolt + 1e-9 && m.pitch <= T.jolt + 1e-9 && m.roll <= T.roll + 1e-9 && m.dip <= T.dip + 1e-9 && Math.hypot(m.swayX, m.swayY) <= T.aim * 1.42 && m.spread <= T.aim + 1e-9 && m.muffle <= T.muffle + 1e-9 && m.ring <= Math.min(RING_CAP, T.ring) + 1e-9
-      && m.tunnel <= 1 && m.desat <= T.desat + 1e-9 && m.duck <= 0.9 && m.thin <= T.kill.thin + 1e-9 && Object.values(m).every(Number.isFinite),
+      && m.tunnel <= Math.min(0.9, T.tunnel + T.pulse) + 1e-9 && m.desat <= T.desat + 1e-9 && m.duck <= 0.9 && m.thin <= T.kill.thin + 1e-9 && Object.values(m).every(Number.isFinite),
       `turn ${deg(m.yaw)}, roll ${deg(m.roll)}, dip ${(m.dip * 100).toFixed(1)} cm, sway ${deg(Math.max(m.swayX, m.swayY))}, muffle ${m.muffle.toFixed(2)}, ring ${m.ring.toFixed(3)}, tunnel ${m.tunnel.toFixed(2)}`);
     // one hard hit at full health, then left alone: when is each thing gone
     const h = makeHurt(); hurtHit(h, T, 90, 'chest', 1.2); hurtBlast(h, T, 1); hurtKill(h, T, 1, true); const r = run(h, T, 40), L = r.last;
@@ -145,7 +145,7 @@ async function bodies() {
   if (!C.charsReady()) { check('the character file loads without a screen (hit reactions on a body)', false, 'not ready'); return; }
   const sc = new THREE.Scene(), po = { dt: DT, yaw: 0, aim: 1, air: false }, at = (p, b) => p.bones[b].getWorldPosition(new THREE.Vector3());
   const mk = () => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); for (let k = 0; k < 40; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, po); } sc.updateMatrixWorld(true); return p; };
-  const step = (p, n) => { for (let k = 0; k < n; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, po); } sc.updateMatrixWorld(true); };
+  const step = (p, n) => { for (let k = 0; k < n; k++) { sc.updateMatrixWorld(true); woundUndo(p, false); C.poseSoldier(p, po); } sc.updateMatrixWorld(true); };   // as the game does it: the last frame's extra turns come off, then the pose
   const low = (p) => Math.min(...Object.values(p.bones).filter((b) => b && b.isBone).map((b) => b.getWorldPosition(new THREE.Vector3()).y));
   const spot = { chest: (p) => at(p, p.bones.Spine2 ? 'Spine2' : 'Spine1'), stomach: (p) => at(p, 'Spine') };
   // a round he lives through
@@ -173,13 +173,28 @@ async function bodies() {
     check(`the round that kills (story): in ${T.collapse} s the hips sink, never rising on the way, the feet stay put, nothing goes under the floor`, good && T.collapse <= 0.6, out.join('; '));
     const p = mk(); woundStart(p, 'chest', 0, 1, 1); collapseStart(p, T.collapse); step(p, 40); const hipEnd = at(p, 'Hips').y; step(p, 30);
     check('at the end of it he holds still until the game lets the body go (no drift)', Math.abs(at(p, 'Hips').y - hipEnd) < 0.002);
-    const q = mk(); woundStart(q, 'chest', 0, 1, 1); collapseStart(q, T.collapse); step(q, 10); q.dead = true; const before = at(q, 'Hips'); woundPose(q, DT, () => { throw new Error('posed a dead body'); }, () => { throw new Error('posed a dead body'); });
-    check('a body gone limp is left alone', q.wound.fd === 0 && at(q, 'Hips').distanceTo(before) === 0);
+    const q = mk(); woundStart(q, 'chest', 0, 1, 1); collapseStart(q, T.collapse); step(q, 10); const sq = q.bones.Spine.quaternion.clone(); woundUndo(q, true); const kept = q.bones.Spine.quaternion.equals(sq) && !q.wound.dirty;
+    q.dead = true; const before = at(q, 'Hips'); woundPose(q, DT, () => { throw new Error('posed a dead body'); }, () => { throw new Error('posed a dead body'); });
+    check('the frame the body is let go it keeps the pose it went down in, and a body gone limp is left alone', kept && q.wound.fd === 0 && at(q, 'Hips').distanceTo(before) === 0);
     check('online there is no collapse', HURT.online.collapse === 0 && !collapseStart(mk(), HURT.online.collapse));
+    // the same on a body that is crouched, and on one walking: clips that hold a bone still are not written again by the
+    // mixer, so a turn added every frame piles up (a crouched body rolled onto its side before this was held)
+    let poses = [], fine = true;
+    for (const [name, o] of [['crouched', { crouch: 1 }], ['walking', { vz: -1.3 }], ['walking back', { vz: 1.3 }], ['strafing', { vx: 1.3 }]]) { const P2 = { ...po, ...o }, st2 = (p2, n, P3 = P2) => { for (let k = 0; k < n; k++) { sc.updateMatrixWorld(true); woundUndo(p2, false); C.poseSoldier(p2, P3); } sc.updateMatrixWorld(true); };
+      const a = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false), b = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(a.g); sc.add(b.g); st2(a, 40); st2(b, 40);
+      woundStart(a, 'stomach', 0.25, 1, 1); st2(a, 27); st2(b, 27); const reach = at(a, 'LeftHand').distanceTo(at(b, 'LeftHand')); st2(a, 70); st2(b, 70);
+      const back = Math.max(at(a, 'LeftHand').distanceTo(at(b, 'LeftHand')), at(a, 'Head').distanceTo(at(b, 'Head')), at(a, 'RightHand').distanceTo(at(b, 'RightHand')));
+      const head0 = at(a, 'Head'), hip0 = at(a, 'Hips'); st2(a, 20, { ...po, crouch: o.crouch || 0 }); const head1 = at(a, 'Head'); woundStart(a, 'chest', 0.25, 1, 1); collapseStart(a, T.collapse); st2(a, 27, { ...po, crouch: o.crouch || 0 }); const h1 = at(a, 'Head'); st2(a, 30, { ...po, crouch: o.crouch || 0 }); const h2 = at(a, 'Head'), tilt = Math.atan2(Math.hypot(h2.x - at(a, 'Hips').x, 0), h2.y - at(a, 'Hips').y);
+      if (!(reach > 0.1) || !(back < 0.01) || !(h2.distanceTo(h1) < 0.03) || !(tilt < 0.6) || !(h2.y > 0.45) || !(h2.y < head1.y - 0.04) || low(a) < -0.03) fine = false; void head0;
+      poses.push(`${name}: back to ${(back * 1000).toFixed(1)} mm of an unhit twin; going down the head ends ${(h2.y * 100).toFixed(0)} cm up, leaning ${(tilt * 57.3).toFixed(0)} deg, moving ${(h2.distanceTo(h1) * 1000).toFixed(0)} mm in the half second after`); void hip0; }
+    check('crouched, walking, backing off, strafing: the hand goes and comes back, and the collapse ends folded and upright over the feet, not rolled over', fine, poses.join('; '));
+    { const a = mk(), b = mk(); woundStart(a, 'chest', 0, 1, 1); collapseStart(a, T.collapse); step(a, 12); a.wound.fd = 0; a.wound.t = 9; step(a, 1); step(b, 13);
+      check('a collapse called off (he is alive again) leaves the body as it was', at(a, 'Hips').distanceTo(at(b, 'Hips')) < 0.005 && at(a, 'Head').distanceTo(at(b, 'Head')) < 0.01, `hips ${(at(a, 'Hips').distanceTo(at(b, 'Hips')) * 1000).toFixed(1)} mm, head ${(at(a, 'Head').distanceTo(at(b, 'Head')) * 1000).toFixed(1)} mm from an unhit twin`); }
   }
   const src = readFileSync(new URL('game.js', K), 'utf8'), ch = readFileSync(new URL('chars.js', K), 'utf8'), body = String(woundPose) + String(woundStart).replace(/r\.wound = \{[^}]*\}/, '') + String(collapseStart);
+  check('prone and kneeling over the bomb are left alone', (() => { const a = mk(); woundStart(a, 'chest', 0, 1, 1); a.kneel = 1; const q = a.bones.LeftArm.quaternion.clone(); woundPose(a, DT, () => { throw new Error('posed'); }, () => { throw new Error('posed'); }); return a.bones.LeftArm.quaternion.equals(q) && a.wound.t > 0; })());
   check('posing a hit body makes no objects (scratch vectors only)', !/\bnew \w|=> |\{ \w+: /.test(body));
-  check('chars.js calls it once, after its own posing', (ch.match(/woundPose\(/g) || []).length === 1 && ch.indexOf('woundPose(r, dt, ik2, turnWorld, rotateWorld)') > ch.indexOf('last word on the head'));
+  check('chars.js calls it once, after its own posing; the game takes the extra turns off before it poses the body again', (ch.match(/woundPose\(/g) || []).length === 1 && ch.indexOf('woundPose(r, dt, ik2, turnWorld, rotateWorld)') > ch.indexOf('last word on the head') && /if \(r\.wound\) woundUndo\(r, po\.dead\);[^\n]*\n\s*poseSoldier\(r, po\); \}/.test(src));
   check('a boss and the club level get none of it; a head hit, a blast and fire kill at once as before', /const plainBody = \(id\) => hurtOn\(\) && !\(st\.roster\.get\(id\) \|\| \{\}\)\.boss/.test(src) && /hurtOn = \(\) => mapId !== 'club'/.test(src) && /plainBody\(data\.vid\) && data\.vid !== myId && !data\.head && !boom && !fire/.test(src));
   check('the body is let go only when the collapse is over, and only where a ragdoll is free to take it', /dead: r\.dieT && r\.dieT >= \(r\.collapse \|\| 0\) \? 1 : 0/.test(src) && /RS\.active < RS\.cap/.test(src));
   check('voices of the hit: one at a time, none under reduced violence or with Hit effects off', /if \(!painVoice\(S\) \|\| now - voiceAt < 140\) return/.test(src));

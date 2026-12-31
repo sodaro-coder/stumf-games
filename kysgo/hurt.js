@@ -107,7 +107,7 @@ export function hurtTick(h, T, dt, hp = 100, alive = true, comfort = 2) {
   // sight: the edges close in and the colour drains as health goes; a hit darkens the edges a little more. Rate-limited
   // both ways (full in a third of a second at the fastest, back over seconds), so a burst holds it instead of flickering
   h.pulse = Math.max(0, h.pulse - dt * 2.2); const hold = 0.45 + 0.55 * rec, down = alive ? 0.6 : 3;
-  h.tun += clamp((alive ? Math.min(1, T.tunnel * low * hold + T.pulse * h.pulse) : 0) - h.tun, -dt * down, dt * 3); h.des += clamp((alive ? T.desat * low * hold : 0) - h.des, -dt * down, dt * 3);
+  h.tun += clamp((alive ? Math.min(0.9, T.tunnel * low * hold + T.pulse * h.pulse) : 0) - h.tun, -dt * down, dt * 3); h.des += clamp((alive ? T.desat * low * hold : 0) - h.des, -dt * down, dt * 3);
   o.tunnel = h.tun * C_EYE[c]; o.desat = h.des * C_EYE[c];
   // after a kill up close: the music drops and the world thins for a moment, then both come back over the last half second
   h.duckT = Math.max(0, h.duckT - dt); h.thinT = Math.max(0, h.thinT - dt); if (h.duckT <= 0) h.duckK = 0; if (h.thinT <= 0) h.thinK = 0;
@@ -154,26 +154,38 @@ export const WOUND_T = { head: 0.5, chest: 0.9, stomach: 1, legs: 1.1 };   // ho
 export const FALL = { drop: 0.24, legDrop: 0.3, back: 0.07 };              // the collapse: how far the hips sink (m; a leg hit more) and go with the round
 export function woundStart(r, group, dx, dz, k = 1) {
   if (!r || !r.soldier || r.dead) return;
-  const w = r.wound || (r.wound = { t: 9, d: 0, zone: 'chest', x: 0, z: -1, k: 1, fall: 0, fd: 0, side: 1 }), l = Math.hypot(dx, dz) || 1, z = WOUND_T[group] ? group : 'chest';
+  const w = r.wound || (r.wound = { t: 9, d: 0, zone: 'chest', x: 0, z: -1, k: 1, fall: 0, fd: 0, side: 1, dirty: false, bones: TOUCHED.map((n) => (r.bones && r.bones[n]) || null), q: TOUCHED.map(() => new THREE.Quaternion()) }), l = Math.hypot(dx, dz) || 1, z = WOUND_T[group] ? group : 'chest';
   w.t = w.t < w.d && w.zone === z ? Math.min(w.t, 0.16) : 0;   // a second round in the same place: the hand is already there and stays
   w.d = WOUND_T[z]; w.zone = z; w.x = dx / l; w.z = dz / l; w.k = clamp(k, 0.5, 1.5); w.side = -w.side; w.fd = 0; w.fall = 0;
 }
 // the round that kills: dur seconds of giving way before the body is let go. False when there is nothing to pose (a head hit, no body)
 export function collapseStart(r, dur) { const w = r && r.wound; if (!w || !r.soldier || !(dur > 0) || w.zone === 'head') return false; w.fall = 0; w.fd = dur; return true; }
+// Every bone woundPose turns is put back, before the game poses the body again, to what it was before the turn. A clip
+// that holds a bone still (a crouched man not moving) is not written again by the mixer, so without this each frame's turn
+// was added to the last one's: a crouched body hit in the stomach stayed folded, one going down rolled onto its side.
+// dead: the body is being let go this frame: it keeps the pose it went down in, for the ragdoll to take
+const TOUCHED = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Head', 'RightArm', 'RightForeArm', 'LeftArm', 'LeftForeArm', 'LeftHand', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'];
+export function woundUndo(r, dead = false) {
+  const w = r && r.wound; if (!w || !w.dirty) return; w.dirty = false; if (dead || r.rd) return;
+  for (let i = 0; i < w.bones.length; i++) if (w.bones[i]) w.bones[i].quaternion.copy(w.q[i]);
+}
 function keepFoot(foot, q) { foot.parent.getWorldQuaternion(_q1).invert(); foot.quaternion.copy(_q1.multiply(q)); foot.updateMatrixWorld(true); }
 export function woundPose(r, dt, ik2, turnWorld, rotateWorld) {
   const w = r.wound, B = r.bones; if (!w || !B || !B.Hips) return;
-  if (r.dead || r.rd) { w.t = 9; w.fd = 0; return; }   // limp: the ragdoll (or the death clip) owns the bones now
+  if (r.dead || r.rd) { w.t = 9; w.fd = 0; w.dirty = false; return; }   // limp: the ragdoll (or the death clip) owns the bones now
+  if (Math.abs(r.g.rotation.x) > 0.3 || (r.kneel || 0) > 0.5) { w.t += dt; if (w.fd > 0) w.fall = Math.min(w.fd, w.fall + dt); return; }   // lying prone, or both hands on the bomb: the clock runs, the pose is left alone
   w.t += dt; const falling = w.fd > 0; if (falling) w.fall = Math.min(w.fd, w.fall + dt);
   const u = falling ? w.fall / w.fd : 0, e = 1 - (1 - u) * (1 - u);   // quick at first, almost still at the end: he hangs there for an instant before he goes
   const hw = w.zone === 'head' ? 0 : sm(w.t / 0.16) * (falling ? 1 : sm((w.d - w.t) / 0.3)), z = w.zone;
   if (hw <= 0 && !falling) return;
+  for (let i = 0; i < w.bones.length; i++) if (w.bones[i]) w.q[i].copy(w.bones[i].quaternion); w.dirty = true;   // as they are now: woundUndo puts them back
   r.g.getWorldQuaternion(_q0); _rt.set(1, 0, 0).applyQuaternion(_q0); _fw.set(0, 0, -1).applyQuaternion(_q0);
   const lat = clamp(-(w.x * _rt.x + w.z * _rt.z), -1, 1), side = z === 'legs' ? (lat > 0.15 ? 1 : lat < -0.15 ? -1 : w.side) : w.side;   // lat: which side of him the round came in on (+ his right)
   const hand = B.RightHand, tg = r.tpGun, carry = hand && tg && tg.visible && tg.children.length; if (carry) { tg.updateMatrixWorld(true); hand.updateWorldMatrix(true, false); _m0.copy(hand.matrixWorld).invert(); }
   if (falling && B.LeftUpLeg && B.LeftLeg && B.LeftFoot && B.RightUpLeg && B.RightLeg && B.RightFoot) {   // the knees give: the hips sink and go with the round, the feet stay where they stood
     B.LeftFoot.getWorldPosition(_fl); B.RightFoot.getWorldPosition(_fr); B.LeftFoot.getWorldQuaternion(_ql); B.RightFoot.getWorldQuaternion(_qr);
-    B.Hips.getWorldPosition(_p); _p.y -= (z === 'legs' ? FALL.legDrop : FALL.drop) * e; _p.x += (w.x * FALL.back + _rt.x * side * 0.04) * e; _p.z += (w.z * FALL.back + _rt.z * side * 0.04) * e;
+    B.Hips.getWorldPosition(_p); _p.y -= Math.min(z === 'legs' ? FALL.legDrop : FALL.drop, Math.max(0, _p.y - Math.min(_fl.y, _fr.y) - 0.3) * 0.6) * e;   // (already crouched: there is less way to go)
+    _p.x += (w.x * FALL.back + _rt.x * side * 0.04) * e; _p.z += (w.z * FALL.back + _rt.z * side * 0.04) * e;
     B.Hips.parent.worldToLocal(_p); B.Hips.position.copy(_p); B.Hips.updateMatrixWorld(true); turnWorld(B.Hips, _fw, -side * 0.1 * e);   // the hip over the leg that went drops
     B.LeftLeg.getWorldPosition(_pole).addScaledVector(_fw, 0.6).addScaledVector(_rt, side < 0 ? 0.12 : -0.05); ik2(B.LeftUpLeg, B.LeftLeg, B.LeftFoot, _fl, _pole); keepFoot(B.LeftFoot, _ql);
     B.RightLeg.getWorldPosition(_pole).addScaledVector(_fw, 0.6).addScaledVector(_rt, side > 0 ? -0.12 : 0.05); ik2(B.RightUpLeg, B.RightLeg, B.RightFoot, _fr, _pole); keepFoot(B.RightFoot, _qr);

@@ -38,7 +38,7 @@ import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
-import { HURT, EV as HEV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, hurtSounds, comfortOf, painVoice, shakeOf, voiceOf, woundStart, collapseStart } from './hurt.js';
+import { HURT, EV as HEV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, hurtSounds, comfortOf, painVoice, shakeOf, voiceOf, woundStart, collapseStart, woundUndo } from './hurt.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
 import { createGunFx, portOf } from './gunfx.js';
 import { budgetCache } from './lru.js';
@@ -2449,7 +2449,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (!p.alive) r.wasDead = true; else if (r.wasDead) { r.wasDead = false; if (cfx && cfx.clearWounds) cfx.clearWounds(r.g); }   // a new life starts without the last one's bullet wounds
         if (p.alive && (r.lost || r.gibbed || r.caps)) { if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(1); r.lost = null; r.gibbed = false; if (r.caps) { for (const c of r.caps) if (c.parent) c.parent.remove(c); r.caps = null; } }   // back in one piece on respawn
         if (!p.alive && r.dieT == null) r.dieT = 0.001;
-        if (p.alive) { r.dieT = null; r.collapse = 0; } else r.dieT += dt;
+        if (p.alive) { r.dieT = null; if (r.collapse) { r.collapse = 0; if (r.wound) { r.wound.fd = 0; r.wound.t = 9; } } } else r.dieT += dt;   // alive again before the collapse ended: it is called off
         if (r.gruntCd > 0) r.gruntCd -= dt; if (r.gruntT > 0 && (r.gruntT -= dt) <= 0 && p.alive) { r.gruntCd = 0.8; victimVoice('grunt', p.x, p.y + 1.4, p.z, 24); }
         const sp = Math.hypot(p.x - r.x, p.z - r.z) / Math.max(dt, 1e-3), kv = Math.min(1, dt * 10);
         r.vx = (r.vx || 0) + ((p.x - r.x) / Math.max(dt, 1e-3) - (r.vx || 0)) * kv; r.vz = (r.vz || 0) + ((p.z - r.z) / Math.max(dt, 1e-3) - (r.vz || 0)) * kv; r.vy = (r.vy || 0) + ((p.y - (r.y || p.y)) / Math.max(dt, 1e-3) - (r.vy || 0)) * kv;
@@ -2468,6 +2468,7 @@ export default function start({ cfg, E, N, smoke }) {
           r.plantK = p.planting || 0; r.defuseK = dfz;
           const po = { dt, vx: Math.abs(r.vx) < 12 ? r.vx : 0, vz: Math.abs(r.vz) < 12 ? r.vz : 0, vy: r.vy, yaw: p.yaw, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT && r.dieT >= (r.collapse || 0) ? 1 : 0, emote: r.emote, lean: p.lean || 0, prone: p.prone || 0, plant: p.planting || 0, defuse: dfz, near: dCam < 14, air: p.alive ? p.y > W.groundAt(p.x, p.z, p.y) + 0.15 : false };
           if (window.__rigPin && window.__rigPin[p.id]) Object.assign(po, window.__rigPin[p.id]);   // (test films: a move held on one soldier)
+          if (r.wound) woundUndo(r, po.dead);   // a hit body's extra turns come off before it is posed again (hurt.js), unless it is being let go this frame
           poseSoldier(r, po); }
         if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off
