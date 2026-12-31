@@ -79,8 +79,8 @@ export const BOSS = {
   hp: 9000,   // x STORY_DIFF.bossHp, and +35% per extra player
   phases: [
     { at: 1.0, name: 'Warm-up', attacks: ['dunk', 'rocket_ball', 'minions'] },
-    { at: 0.66, name: 'Full Court Press', attacks: ['dunk', 'rocket_ball', 'goy_beam', 'minions'] },
-    { at: 0.33, name: 'Overtime', attacks: ['goy_beam', 'triple_ball', 'fart_bomb', 'minions'], speed: 1.25 },
+    { at: 0.66, name: 'Full Court Press', attacks: ['dunk', 'rocket_ball', 'hide_beam', 'minions'] },
+    { at: 0.33, name: 'Overtime', attacks: ['hide_beam', 'triple_ball', 'fart_bomb', 'minions'], speed: 1.25 },
   ],
   attacks: {
     dunk: { name: 'Slam Dunk', desc: 'Leaps at the furthest player and slams the ground: a shockwave ring. Jump it.', dmg: 35, radius: 6, cd: 9 },
@@ -88,10 +88,14 @@ export const BOSS = {
     triple_ball: { name: 'And-One', desc: 'Three rocket balls at once, fanned out.', dmg: 40, radius: 3, cd: 8 },
     fart_bomb: { name: 'Gas Station', desc: 'Squats, strains, releases. A green cloud spreads from him; stay out.', dps: 12, radius: 7, dur: 6, cd: 18 },
     minions: { name: 'Call the Bench', desc: 'Whistles; foot soldiers run in from the edges.', count: 4, cd: 22 },
-    // the signature move. Sweeps a 2-second red warning laser along a line from his eyes, then fires: anyone in front
-    // of it loses HALF OF THEIR FULL HEALTH. Easy to escape: the warning is long and the beam only covers a narrow
-    // strip, so a sidestep or any cover saves you. Hitting him in the face while he charges staggers him and cancels it.
-    goy_beam: { name: 'Goy-Beam', desc: 'A 2 s red warning laser, then a beam that takes half of your full health. Sidestep or get behind cover.', warn: 2.0, width: 1.4, length: 60, dmgFrac: 0.5, cd: 14, cancelOnHeadDmg: 600 },
+    // the signature move, the "Saddam Hussein Hiding Spot Beam". For the length of the warning a red outline lies on the
+    // floor: our own drawing of a hiding spot seen from the side (hideout.js): a narrow way in running from him to his
+    // target, and a low room off its foot, to one side. Then the whole outline fires: anyone inside it that he can see
+    // loses HALF OF THEIR FULL HEALTH. Easy to escape: the warning is long, the way in is as narrow as the straight line
+    // this replaced, and three of the four ways out of the room are a step or two. Hitting him in the face while he
+    // charges staggers him and cancels it.
+    // shaft: half width of the way in; room: how deep the low room is along his aim; reach: how far it runs sideways
+    hide_beam: { name: 'Saddam Hussein Hiding Spot Beam', desc: 'A 2 s red outline on the floor, shaped like the hiding spot seen from the side: a narrow way in from him to you and a low room off its foot. Then the whole outline fires and takes half of your full health. Step out of the outline or get behind cover.', warn: 2.0, shaft: 1.4, room: 4, reach: 8.5, minLen: 9, maxLen: 60, dmgFrac: 0.5, cd: 14, cancelOnHeadDmg: 600 },
   },
 };
 

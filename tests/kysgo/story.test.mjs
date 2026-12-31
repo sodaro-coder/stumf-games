@@ -207,7 +207,7 @@ export async function words() {
   const spokenLines = lines.filter((l) => !/^\(.*\)$|^\*.*\*$/.test(String(l[1]).trim()) && l[0] !== 'credits'), rec = spokenLines.filter((l) => idx[l[0] + '|' + spoken(l[1])]);
   const g = readFileSync(new URL('game.js', K), 'utf8');
   check('a line is voiced from a recording only when speaker and text match it exactly; the rest fall back to the browser voice', /const id = VO && VO\[\(o\.who \|\| 'announcer:classic'\) \+ '\|' \+ text\]; if \(!id \|\| !ensure\(\)\) return false;/.test(g) && rec.length < spokenLines.length, `${spokenLines.length} spoken lines in the new slots, ${rec.length} have a recording with the same words, ${spokenLines.length - rec.length} need recording`);
-  check('no old recording was deleted', Object.keys(idx).length >= 767 && Object.values(idx).every((id) => { try { readFileSync(new URL('vo/' + id + '.mp3', K)); return true; } catch (e) { return false; } }), Object.keys(idx).length + ' recordings');
+  check('no old recording was deleted', Object.keys(idx).length >= 766 && Object.values(idx).every((id) => { try { readFileSync(new URL('vo/' + id + '.mp3', K)); return true; } catch (e) { return false; } }), Object.keys(idx).length + ' recordings');   // (766: the boss's old beam shout is no longer listed, so it can never play; its file stays: boss.test.mjs)
   check('fight shouts, the low-health shouts and Wiener\'s line come from the same file', ST.BARKS === WORDS.barks && ST.LOW_HEALTH === WORDS.lowHealth && ST.FIRST_KILL[1] === 'Huh. That\'s one of our hats.' && Object.values(WORDS.lowHealth).every((l) => l.length === 3));
 }
 

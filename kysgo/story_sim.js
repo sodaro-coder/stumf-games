@@ -6,6 +6,7 @@ import { Match, moveStep } from './sim.js';
 import { W_BY_ID, MODES, PHYS } from './data.js';
 import { lineTime } from './story_time.js';
 import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS, LOW_HEALTH, FIRST_KILL, BEATS, cast } from './story.js';
+import { beamFoot, beamHit } from './hideout.js';
 
 const ENEMY_GUNS = [['glock', 'mac10'], ['mac10', 'galil'], ['galil', 'ak47', 'mp9'], ['ak47', 'galil', 'p90'], ['ak47', 'm4a4', 'p90'], ['ak47', 'm4a4', 'ssg08'], ['ak47', 'awp', 'm4a1s']];
 const ENEMY_NAMES = ['Brother Dribbles', 'Crossover Carl', 'Airball Ahmed', 'Benchwarmer Bob', 'Free Throw Frank', 'Layup Larry', 'Turnover Tony', 'Brick Brian', 'Double Dribble Dave', 'Technical Foul Ted', 'Shot Clock Steve', 'Rebound Ron'];
@@ -555,7 +556,7 @@ export class StoryMatch extends Match {
     }
     const n = Math.max(1, this.humans().length), hp = Math.round(BOSS.hp * this.diff.bossHp * (1 + 0.35 * (n - 1)));
     const b = this.enemy(at, { name: BOSS.name, hp: hp / this.diff.enemyHp, wid: 'negev' });
-    b.boss = true; b.scale = BOSS.model.scale; b.maxHp = hp; b.hp = hp; b.armor = 100; this.boss = b; this.broadcastRoster(); b.cd = { dunk: 6, rocket_ball: 3, triple_ball: 8, fart_bomb: 14, minions: 10, goy_beam: 8 };
+    b.boss = true; b.scale = BOSS.model.scale; b.maxHp = hp; b.hp = hp; b.armor = 100; this.boss = b; this.broadcastRoster(); b.cd = { dunk: 6, rocket_ball: 3, triple_ball: 8, fart_bomb: 14, minions: 10, hide_beam: 8 };
     this.event('boss', { id: b.id, name: BOSS.name, hp, max: hp });
   }
   bossTick(dt) {
@@ -567,26 +568,27 @@ export class StoryMatch extends Match {
     for (const k of Object.keys(b.cd)) b.cd[k] -= dt * speed;
     const targets = this.humans().concat([...this.players.values()].filter((p) => p.squad && p.bot && p.alive)); if (!targets.length) return;
     const far = targets.slice().sort((a, c) => Math.hypot(c.x - b.x, c.z - b.z) - Math.hypot(a.x - b.x, a.z - b.z))[0];
-    // the Goy-Beam: a 2 s red warning line toward a player, then the beam: half of full health to anyone in front
+    // the Saddam Hussein Hiding Spot Beam (hideout.js): the outline lies on the floor for the warning, a way in from him to
+    // the furthest player and a low room off its foot; then the whole shape fires: half of full health to anyone inside
+    // it that he can see
     if (b.beam) {
       const bm = b.beam; bm.t -= dt;
-      if (bm.stagger >= A.goy_beam.cancelOnHeadDmg) { this.event('bark', { who: 'boss', name: 'Ballin', text: 'MY EYES! MY BEAUTIFUL EYES!' }); b.beam = null; this.push(true); return; }
+      if (bm.stagger >= A.hide_beam.cancelOnHeadDmg) { this.bossBark('beamCancel'); b.beam = null; this.push(true); return; }
       if (bm.t <= 0 && bm.charge) {
         bm.charge = false; bm.t = 0.35; bm.fire = true;
         for (const p of this.players.values()) {
           if (!p.alive || p.team === 'T') continue;
-          const dx = p.x - bm.x, dz = p.z - bm.z, along = dx * bm.dx + dz * bm.dz, across = Math.abs(dx * bm.dz - dz * bm.dx);
-          if (along > 0 && along < A.goy_beam.length && across < A.goy_beam.width && this.W.los({ x: bm.x, y: b.y + 2.6, z: bm.z }, { x: p.x, y: p.y + 1.2, z: p.z })) this.damage(p, b, (p.maxHp || 100) * A.goy_beam.dmgFrac / (this.diff.enemyDmg || 1), 'goy_beam', 'chest', false);
+          if (beamHit(A.hide_beam, bm, p.x, p.z) && this.W.los({ x: bm.x, y: bm.y + 2.6, z: bm.z }, { x: p.x, y: p.y + 1.2, z: p.z })) this.damage(p, b, (p.maxHp || 100) * A.hide_beam.dmgFrac / (this.diff.enemyDmg || 1), 'hide_beam', 'chest', false);
         }
         this.push(true);
       } else if (bm.t <= 0) { b.beam = null; this.push(true); }
       return;
     }
-    if (ph.attacks.includes('goy_beam') && b.cd.goy_beam <= 0) {
+    if (ph.attacks.includes('hide_beam') && b.cd.hide_beam <= 0) {
       const d = Math.hypot(far.x - b.x, far.z - b.z) || 1;
-      b.beam = { x: b.x, z: b.z, dx: (far.x - b.x) / d, dz: (far.z - b.z) / d, t: this.diff.beamWarn, charge: true, stagger: 0 }; b.cd.goy_beam = A.goy_beam.cd;
+      b.beam = { x: b.x, y: b.y, z: b.z, dx: (far.x - b.x) / d, dz: (far.z - b.z) / d, d: beamFoot(A.hide_beam, d), s: this.rng() < 0.5 ? 1 : -1, t: this.diff.beamWarn, charge: true, stagger: 0 }; b.cd.hide_beam = A.hide_beam.cd;
       b.yaw = Math.atan2(-(far.x - b.x), -(far.z - b.z));
-      this.event('bark', { who: 'boss', name: 'Ballin', text: 'Feel the GOY-BEAM!' }); this.push(true); return;
+      this.bossBark('beam'); this.push(true); return;
     }
     if (ph.attacks.includes('minions') && b.cd.minions <= 0) { b.cd.minions = A.minions.cd; this.spawnWave(Math.round(A.minions.count * this.diff.minions)); this.bossBark('minions'); }
     if (ph.attacks.includes('dunk') && b.cd.dunk <= 0) {   // leap at the furthest player: a shockwave ring (jump it)
@@ -905,7 +907,7 @@ export class StoryMatch extends Match {
       next: st && st.puzzle ? st.next : 0,
       markers: this.markers.map((m) => ({ id: m.id, x: +m.x.toFixed(2), z: +m.z.toFixed(2), kind: m.kind, label: m.label, done: !!m.done, prog: +(m.prog || 0).toFixed(2) })),
       boss: b ? { id: b.id, hp: Math.max(0, Math.round(b.hp)), max: b.maxHp, name: b.bossKey && BOSSES[b.bossKey] ? BOSSES[b.bossKey].name : BOSS.name } : null,
-      beam: bm ? { x: bm.x, z: bm.z, dx: bm.dx, dz: bm.dz, len: BOSS.attacks.goy_beam.length, w: BOSS.attacks.goy_beam.width, warn: !!bm.charge, t: +bm.t.toFixed(2) } : null,
+      beam: bm ? { x: bm.x, y: +bm.y.toFixed(2), z: bm.z, dx: bm.dx, dz: bm.dz, d: bm.d, s: bm.s, warn: !!bm.charge, t: +bm.t.toFixed(2) } : null,
       balls: this.balls.map((n) => [+n.x.toFixed(1), +n.y.toFixed(1), +n.z.toFixed(1)]),
       chars: [...this.players.values()].filter((p) => p.squad && !p.spectator).map((p) => ({ id: p.id, char: p.char, name: (this.mission.names || {})[p.char] || undefined, hp: Math.round(p.hp), max: p.maxHp, alive: p.alive, bot: p.bot, cd: Math.max(0, Math.round((this.abilityT.get(p.id) || 0) - (this.clock || 0))), nade: !this.nadeUsed.has(p.id + '|' + this.obj) || (this.state && this.state.kind === 'boss'), lock: !this.unlocked(p.char), speed: p.speedMul || 1, scale: p.scale || 1, down: !!p.downed })),
       featured: this.featured ? { char: this.featured, id: this.featuredId } : null, actors: [...this.players.values()].filter((p) => p.actorId).map((p) => ({ id: p.id, who: p.actorId })), vision: this.vision, music: this.music,
