@@ -1,12 +1,16 @@
 // Builds the game's realistic people from MakeHuman's free (CC0) body, shapes, skins, hair and clothes.
 //   node tools/people/build.mjs --mpfb <mpfb2/src/mpfb/data> --assets <folder of unpacked asset packs> --game kysgo --out kysgo/models/people [--only name]
-// Each person is fitted to the game's own skeleton (kysgo/chars.json): the body keeps its sculpted pose and gets its
-// own bind matrices, so the game's animations move it with no retargeting at run time. Needs @napi-rs/canvas (dev
+// Each person keeps its own human proportions: the game's skeleton (kysgo/chars.json: the same bones, the same rest
+// turns, so every clip and every procedural pose moves it as it is) takes THIS body's joint places, at one overall size
+// (every person stands as tall as the game's soldier, soles on the ground). The rig's own bone lengths are not a
+// person's (chest 0.61x, upper arm 0.84x, neck 0.73x of this body's, shoulders 5 cm too high: --measure prints them),
+// and stretching the body onto them gave the thick neck and barrel chest. Helper bones (people.js drives them) carry
+// the skin round the shoulders, hips, elbows and knees half-way and the forearm's twist in two steps. Needs @napi-rs/canvas (dev
 // only, for resizing textures), resolved from the folder the tool is run in.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, statSync } from 'node:fs'; import { join, basename } from 'node:path'; import { createRequire } from 'node:module';
-import { M, V, loadObj, loadTarget, applyTarget, loadMhmat, loadMhclo, fit } from './mh.mjs'; import { PEOPLE, SKINS } from './people.mjs';
+import { M, V, loadObj, loadTarget, applyTarget, loadMhmat, loadMhclo, fit } from './mh.mjs'; import { decimate } from './decimate.mjs'; import { PEOPLE, SKINS } from './people.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
-const MPFB = arg('mpfb'), ASSETS = arg('assets'), GAME = arg('game', 'kysgo'), OUT = arg('out', join(GAME, 'models/people')), ONLY = arg('only', '');
+const MPFB = arg('mpfb'), ASSETS = arg('assets'), GAME = arg('game', 'kysgo'), OUT = arg('out', join(GAME, 'models/people')), ONLY = arg('only', ''), MEASURE = process.argv.includes('--measure');
 const { createCanvas, loadImage } = createRequire(process.cwd() + '/')('@napi-rs/canvas');
 mkdirSync(OUT, { recursive: true });
 
@@ -16,6 +20,27 @@ const ref = chars.meshes.find((m) => m.name === 'human_shirt'), BONES = chars.bo
 const A = Float64Array.from(ref.bindMatrix), Ai = M.inv(A), INV = new Array(NB), GJ = new Array(NB);
 { const f = new Float32Array(cab, ref.inverses, ref.joints.length * 16); ref.joints.forEach((j, k) => { INV[j] = Float64Array.from(f.subarray(k * 16, k * 16 + 16)); const G = M.inv(INV[j]); GJ[j] = M.pt(Ai, [G[12], G[13], G[14]]); }); }
 const bi = (n) => BONES.indexOf(n);
+// the rig at rest, bone by bone (mesh space is the rig root's own space: the bind matrix is the identity)
+const quatM = (q, t = [0, 0, 0]) => { const [x, y, z, w] = q; return new Float64Array([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0, 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0, 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0, t[0], t[1], t[2], 1]); };
+const mQuat = (m) => { const m00 = m[0], m10 = m[1], m20 = m[2], m01 = m[4], m11 = m[5], m21 = m[6], m02 = m[8], m12 = m[9], m22 = m[10], tr = m00 + m11 + m22; let x, y, z, w;   // rotation part -> [x, y, z, w]
+  if (tr > 0) { const s = 0.5 / Math.sqrt(tr + 1); w = 0.25 / s; x = (m21 - m12) * s; y = (m02 - m20) * s; z = (m10 - m01) * s; } else if (m00 > m11 && m00 > m22) { const s = 2 * Math.sqrt(1 + m00 - m11 - m22); w = (m21 - m12) / s; x = 0.25 * s; y = (m01 + m10) / s; z = (m02 + m20) / s; }
+  else if (m11 > m22) { const s = 2 * Math.sqrt(1 + m11 - m00 - m22); w = (m02 - m20) / s; x = (m01 + m10) / s; y = 0.25 * s; z = (m12 + m21) / s; } else { const s = 2 * Math.sqrt(1 + m22 - m00 - m11); w = (m10 - m01) / s; x = (m02 + m20) / s; y = (m12 + m21) / s; z = 0.25 * s; }
+  return [x, y, z, w]; };
+const RQ = chars.bones.map((b) => b.q), WR = new Array(NB); for (let i = 0; i < NB; i++) { const L = quatM(RQ[i], chars.bones[i].t); WR[i] = PARENT[i] >= 0 ? M.mul(WR[PARENT[i]], L) : L; }
+{ let worst = 0; for (let i = 0; i < NB; i++) { const G = M.inv(INV[i]); for (let k = 0; k < 16; k++) worst = Math.max(worst, Math.abs(G[k] - WR[i][k])); } if (worst > 0.05) throw new Error('the rig\'s rest pose is not its bind pose (' + worst.toFixed(3) + '): the fit below assumes it is'); }
+const STATURE = (() => { let top = 0; for (const m of chars.meshes) if (/^human_(skin|shirt|pants|boot)/.test(m.name)) { const p = new Float32Array(cab, m.position, m.count * 3); for (let i = 2; i < p.length; i += 3) top = Math.max(top, p[i]); } return top; })();   // the game's own human, soles to the top of the head (cm): what the hitboxes and the camera were set for
+// helper bones (people.js drives them): 'k' turns half-way from the body's sculpted pose to where its limb points, with
+// none of the limb's twist; 'lt' is the limb with only a share of its twist about its own length (a pose may twist an
+// upper arm 160 degrees, measured in the crouch: spread from the shoulder to the elbow it is a turned sleeve, all at the
+// shoulder it tore the cloth); 'tw' takes a share of the hand's twist about the forearm
+const HELPERS = []; for (const s of ['Left', 'Right']) { for (const [limb, par, low] of [['Arm', s + 'Shoulder', 'ForeArm'], ['UpLeg', 'Hips', 'Leg']]) { HELPERS.push({ n: s + limb + 'Half', p: par, of: s + limb, k: 0.5 }); for (let q = 0; q < 3; q++) HELPERS.push({ n: s + limb + 'Tw' + q, p: par, of: s + limb, lt: q / 3 }); HELPERS.push({ n: s + low + 'Half', p: s + limb, of: s + low, k: 0.5 }); }
+  HELPERS.push({ n: s + 'ForeArmTwist1', p: s + 'ForeArm', of: s + 'Hand', tw: 0.5 }, { n: s + 'ForeArmTwist2', p: s + 'ForeArm', of: s + 'Hand', tw: 1 }); }
+const SMOOTH = +(process.env.SMOOTH ?? 3);
+// lighter levels: per part name or kind, [share of the triangles kept, cap]. Lashes go at the mid level, brows at the low one (under 12 triangles: left out)
+const LEVELS = [null, { skin: [0.36, 6500], hair: [0.4, 1400], cloth: [0.6, 2400], shoes: [0.25, 1000], gloves: [0.35, 700], eye: [1, 400], brows: [1, 200], lashes: [0, 0] },
+  { skin: [0.1, 1900], hair: [0.14, 480], cloth: [0.25, 650], shoes: [0.07, 280], gloves: [0.1, 200], eye: [0.5, 100], brows: [0, 0], lashes: [0, 0] }];
+const NH = HELPERS.length, hi = (n) => NB + HELPERS.findIndex((h) => h.n === n), BN = [...BONES, ...HELPERS.map((h) => h.n)];
+const below = (root) => { const out = new Set([bi(root)]); for (let i = 0; i < NB; i++) { let k = i; while (k >= 0 && !out.has(k)) k = PARENT[k]; if (k >= 0) out.add(i); } return out; };
 // the bone each bone points along (its main child)
 const CHILD = {}; for (const [a, b] of [['Hips', 'Spine'], ['Spine', 'Spine1'], ['Spine1', 'Spine2'], ['Spine2', 'Neck'], ['Neck', 'Head']]) CHILD[a] = b;
 for (const s of ['Left', 'Right']) { for (const [a, b] of [['Shoulder', 'Arm'], ['Arm', 'ForeArm'], ['ForeArm', 'Hand'], ['Hand', 'HandMiddle1'], ['UpLeg', 'Leg'], ['Leg', 'Foot'], ['Foot', 'ToeBase']]) CHILD[s + a] = s + b;
@@ -44,6 +69,31 @@ const SKIN = (() => { const per = Array.from({ length: NV }, () => new Map()), u
     if (best >= 0) per[i] = per[best]; }
   console.log('points with no weights of their own:', bare, 'of', NV);
   return per; })();
+// ---- smoother weights round the big joints, then the helper bones' shares --------------------------------------------
+{ for (let i = 0; i < NV; i++) { const m = new Map(SKIN[i]); let t = 0; for (const w of m.values()) t += w; if (t > 0) for (const [b, w] of m) m.set(b, w / t); SKIN[i] = m; }
+  const nbr = Array.from({ length: NV }, () => new Set()); for (const f of base.faces) for (let k = 0; k < f.c.length; k++) { const a = f.c[k][0], b = f.c[(k + 1) % f.c.length][0]; nbr[a].add(b); nbr[b].add(a); }
+  const J0 = (n) => jointAt(rig['mixamorig:' + n].head, base.v), near = new Uint8Array(NV), d2 = (i, c) => (base.v[i * 3] - c[0]) ** 2 + (base.v[i * 3 + 1] - c[1]) ** 2 + (base.v[i * 3 + 2] - c[2]) ** 2;
+  // (the rig's own weights change over 2-3 cm at the shoulder and the hip: a crease when the limb turns far. Spread over the neighbours, a few passes, within reach of the joint: dm)
+  for (const s of ['Left', 'Right']) for (const [n, r] of [['Arm', 1.5], ['ForeArm', 0.9], ['UpLeg', 1.7], ['Leg', 1.0]]) { const c = J0(s + n); for (let i = 0; i < NV; i++) if (d2(i, c) < r * r) near[i] = 1; }
+  for (let pass = 0; pass < SMOOTH; pass++) { const next = new Map(); for (let i = 0; i < NV; i++) if (near[i] && nbr[i].size) { const m = new Map(); for (const [b, w] of SKIN[i]) m.set(b, w * 0.5); const k = 0.5 / nbr[i].size; for (const j of nbr[i]) for (const [b, w] of SKIN[j]) m.set(b, (m.get(b) || 0) + w * k); next.set(i, m); } for (const [i, m] of next) SKIN[i] = m; }
+  // a point shared by a limb and what it hangs from: the shared part (t from each side) goes to the helper, which turns half-way, so the joint keeps its thickness instead of folding flat
+  const split = (helper, child, parent) => { for (let i = 0; i < NV; i++) { const m = SKIN[i]; let a = 0, b = 0; for (const [bn, w] of m) { if (child.has(bn)) a += w; else if (parent.has(bn)) b += w; } const t = Math.min(a, b); if (t < 1e-4) continue;
+    const ka = (a - t) / a, kb = (b - t) / b; for (const [bn, w] of m) { if (child.has(bn)) m.set(bn, w * ka); else if (parent.has(bn)) m.set(bn, w * kb); } m.set(helper, (m.get(helper) || 0) + 2 * t); } };
+  const trunk = new Set(['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder'].map(bi));
+  if (!process.env.NO_HELPERS) {
+  for (const s of ['Left', 'Right']) { split(hi(s + 'ArmHalf'), below(s + 'Arm'), trunk); split(hi(s + 'UpLegHalf'), below(s + 'UpLeg'), trunk); }
+  for (const s of ['Left', 'Right']) { split(hi(s + 'ForeArmHalf'), below(s + 'ForeArm'), new Set([bi(s + 'Arm')])); split(hi(s + 'LegHalf'), below(s + 'Leg'), new Set([bi(s + 'UpLeg')])); }
+  // an upper arm's or a thigh's own points take the limb's twist by how far along it they are: none at the shoulder or hip, all of it at the elbow or knee
+  for (const s of ['Left', 'Right']) for (const [limb, low] of [['Arm', 'ForeArm'], ['UpLeg', 'Leg']]) { const f = bi(s + limb), h = J0(s + limb), ax = V.sub(J0(s + low), h), l2 = V.dot(ax, ax), tb = [0, 1, 2].map((q) => hi(s + limb + 'Tw' + q)).concat(f);
+    for (let i = 0; i < NV; i++) { const m = SKIN[i], w = m.get(f); if (!w) continue; const u = Math.max(0, Math.min(2.999, (V.dot(V.sub([base.v[i * 3], base.v[i * 3 + 1], base.v[i * 3 + 2]], h), ax) / l2 - 0.1) / 0.8 * 3)), k = Math.floor(u), fr = u - k;
+      m.delete(f); for (const [b, x] of [[tb[k], w * (1 - fr)], [tb[k + 1], w * fr]]) if (x > 0) m.set(b, (m.get(b) || 0) + x); } }
+  // the forearm turns with the hand a little at the elbow and wholly at the wrist: its points go to the two twist helpers by how far along it they are
+  for (const s of ['Left', 'Right']) { const f = bi(s + 'ForeArm'), e = J0(s + 'ForeArm'), wst = J0(s + 'Hand'), ax = V.sub(wst, e), l2 = V.dot(ax, ax), t1 = hi(s + 'ForeArmTwist1'), t2 = hi(s + 'ForeArmTwist2');
+    for (let i = 0; i < NV; i++) { const m = SKIN[i], w = m.get(f); if (!w) continue; const u0 = V.dot(V.sub([base.v[i * 3], base.v[i * 3 + 1], base.v[i * 3 + 2]], e), ax) / l2, u = Math.max(0, Math.min(1, (u0 - 0.12) / 0.8));
+      const a = u < 0.5 ? 1 - 2 * u : 0, c = u < 0.5 ? 0 : 2 * u - 1, b = 1 - a - c; m.set(f, w * a); if (b > 0) m.set(t1, (m.get(t1) || 0) + w * b); if (c > 0) m.set(t2, (m.get(t2) || 0) + w * c); } }
+  }
+  for (let i = 0; i < NV; i++) for (const [b, w] of SKIN[i]) if (w < 1e-5) SKIN[i].delete(b);
+}
 const top4 = (m) => { let a = [...m].sort((x, y) => y[1] - x[1]).slice(0, 4); const t0 = a.reduce((t, x) => t + x[1], 0) || 1; a = a.filter((x, k) => k === 0 || x[1] / t0 >= 0.05); const s = a.reduce((t, x) => t + x[1], 0) || 1; /* a stray 1-4% pull from a far bone makes spikes */ while (a.length < 4) a.push([a[0] ? a[0][0] : 0, 0]); return a.map(([b, w]) => [b, w / s]); };
 
 // ---- finding things in the unpacked packs ----
@@ -55,13 +105,21 @@ const find = (name, mat) => { const p = index.get(name + (mat ? '.mat' : '')); i
 
 // ---- textures: resized and written once ----
 const texDone = new Map();
-async function texture(src, key, size, neutral = false) {   // neutral: the cloth's weave and folds in light grey, for the game to dye any colour
+async function texture(src, key, size, neutral = false, patch = null, opaque = false) {   // patch: [[u0, v0, u1, v1], ...] of the picture (from its top left) painted over with the cloth around them: a maker's logo is not this game's
+  if (patch) key += '_p';   // neutral: the cloth's weave and folds in light grey, for the game to dye any colour
   if (neutral) key += '_n';   // -> [file name, has see-through parts]. WebP: small, and it keeps the cut-outs (hair, lashes, belt loops, frayed hems)
   if (texDone.has(key)) return texDone.get(key);
   const img = await loadImage(src), k = Math.min(1, size / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k), c = createCanvas(w, h), g = c.getContext('2d');
   g.drawImage(img, 0, 0, w, h); const id = g.getImageData(0, 0, w, h), d = id.data; let clear = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 128) clear++;
+  // cloth that is not meant to have cut-outs is opaque: the picture's empty parts take the colour of the cloth next to them, so a uv seam never samples black or see-through (the specks on the polo)
+  if (opaque && clear) { const solid = new Uint8Array(w * h); let sum = [0, 0, 0], n = 0; for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] >= 128) { solid[i] = 1; sum[0] += d[i * 4]; sum[1] += d[i * 4 + 1]; sum[2] += d[i * 4 + 2]; n++; }
+    for (let pass = 0; pass < 24; pass++) { const got = []; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (solid[i]) continue; let c = [0, 0, 0], k = 0; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) if (j >= 0 && solid[j]) { c[0] += d[j * 4]; c[1] += d[j * 4 + 1]; c[2] += d[j * 4 + 2]; k++; } if (k) got.push(i, c[0] / k, c[1] / k, c[2] / k); }
+      for (let q = 0; q < got.length; q += 4) { const i = got[q]; d[i * 4] = got[q + 1]; d[i * 4 + 1] = got[q + 2]; d[i * 4 + 2] = got[q + 3]; solid[i] = 1; } if (!got.length) break; }
+    for (let i = 0; i < w * h; i++) { if (!solid[i]) { d[i * 4] = sum[0] / (n || 1); d[i * 4 + 1] = sum[1] / (n || 1); d[i * 4 + 2] = sum[2] / (n || 1); } d[i * 4 + 3] = 255; } g.putImageData(id, 0, 0); clear = 0; }
   if (neutral) { let sum = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] >= 128) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; } const k2 = 200 / Math.max(20, sum / Math.max(1, n));
     for (let i = 0; i < d.length; i += 4) { const l = Math.min(255, (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) * k2); d[i] = d[i + 1] = d[i + 2] = l; } g.putImageData(id, 0, 0); }
+  if (patch) { for (const [u0, v0, u1, v1] of patch) { const x0 = Math.round(u0 * w), y0 = Math.round(v0 * h), x1 = Math.round(u1 * w), y1 = Math.round(v1 * h), px = (x, y, k) => d[(y * w + x) * 4 + k];
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const fx = (x - x0) / (x1 - x0), fy = (y - y0) / (y1 - y0); for (let k = 0; k < 3; k++) d[(y * w + x) * 4 + k] = px(x0, y, k) * (1 - fx) + px(x1, y, k) * fx; } } /* (filled from the cloth to its left and right: above it is the collar) */ g.putImageData(id, 0, 0); }
   const alpha = clear > w * h * 0.004, name = key + '.webp';
   if (!alpha) { const c2 = createCanvas(w, h), g2 = c2.getContext('2d'); g2.fillStyle = '#808080'; g2.fillRect(0, 0, w, h); g2.drawImage(c, 0, 0, w, h); writeFileSync(join(OUT, name), c2.toBuffer('image/webp', 84)); }
   else writeFileSync(join(OUT, name), c.toBuffer('image/webp', 88));
@@ -76,7 +134,7 @@ function part(obj, pos, skin, keep, puff = 0) {
     const e1 = [pos[b * 3] - pos[a * 3], pos[b * 3 + 1] - pos[a * 3 + 1], pos[b * 3 + 2] - pos[a * 3 + 2]], e2 = [pos[c * 3] - pos[a * 3], pos[c * 3 + 1] - pos[a * 3 + 1], pos[c * 3 + 2] - pos[a * 3 + 2]], n = V.cross(e1, e2);
     for (const i of [a, b, c]) { nrm[i * 3] += n[0]; nrm[i * 3 + 1] += n[1]; nrm[i * 3 + 2] += n[2]; }
     for (const cn of [f.c[0], f.c[k], f.c[k + 1]]) { const id = cn[0] + '/' + cn[1]; let j = key.get(id); if (j === undefined) { j = outV.length; key.set(id, j); outV.push(cn); } tris.push(j); } }
-  if (puff) { const q = Float64Array.from(pos); for (let i = 0; i < nv; i++) { const l = Math.hypot(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]) || 1; for (let k = 0; k < 3; k++) q[i * 3 + k] += nrm[i * 3 + k] / l * puff; } pos = q; }
+  if (puff) { const q = Float64Array.from(pos), pf = typeof puff === 'function' ? puff : () => puff; for (let i = 0; i < nv; i++) { const l = Math.hypot(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]) || 1, e = pf(i); for (let k = 0; k < 3; k++) q[i * 3 + k] += nrm[i * 3 + k] / l * e; } pos = q; }
   const n = outV.length, P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), SI = new Uint8Array(n * 4), SW = new Uint8Array(n * 4);
   outV.forEach(([vi, ti], j) => { P[j * 3] = pos[vi * 3]; P[j * 3 + 1] = pos[vi * 3 + 1]; P[j * 3 + 2] = pos[vi * 3 + 2]; const l = Math.hypot(nrm[vi * 3], nrm[vi * 3 + 1], nrm[vi * 3 + 2]) || 1; N[j * 3] = nrm[vi * 3] / l; N[j * 3 + 1] = nrm[vi * 3 + 1] / l; N[j * 3 + 2] = nrm[vi * 3 + 2] / l;
     if (ti >= 0) { U[j * 2] = obj.vt[ti * 2]; U[j * 2 + 1] = obj.vt[ti * 2 + 1]; }
@@ -94,66 +152,113 @@ async function build(spec) {
   const gv = new Float64Array(v.length); for (let i = 0; i < NV; i++) toGame(v, gv, i);
   // 2. its joints, and for each game bone the matrix that carries this body's bone onto the game's bone at rest
   const J = {}; for (const [name, b] of Object.entries(rig)) { const n = name.replace('mixamorig:', ''), h = jointAt(b.head, v), t = jointAt(b.tail, v), o = new Float64Array(6); toGame(Float64Array.from([...h, ...t]), o, 0); toGame(Float64Array.from([...h, ...t]), o, 1); J[n] = { head: [o[0], o[1], o[2]], tail: [o[3], o[4], o[5]] }; }
-  const scale = GJ[bi('Hips')][2] / J.Hips.head[2];   // overall size: the hips at the game rig's hip height
-  // the game's rig stands in thick-soled boots: its ankle is higher off the ground than a bare foot's. The foot keeps its
-  // own shape flat on the ground (its ankle that much lower, the shin reaching down to it) rather than being tipped onto its toes
-  const GT = GJ.map((p) => [...p]); for (const s of ['Left', 'Right']) { const f = bi(s + 'Foot'), t = bi(s + 'ToeBase'); GT[f][2] = J[s + 'Foot'].head[2] * scale; GT[t][2] = J[s + 'ToeBase'].head[2] * scale; }
-  // each bone's turn from this body's pose to the game rig's rest pose: its parent's turn, then the smallest turn that
-  // lines the bone up (so an arm swings up from an A-pose to the rig's T-pose and the hand and fingers follow without
-  // twisting); its length is stretched to the rig's bone, its thickness only by the overall size
+  // each bone's turn from this body's sculpted pose to the rig's rest pose: its parent's turn, then the smallest turn that
+  // lines the bone up with the rig's (an arm swings up from an A-pose to the rig's T-pose, a leg comes in under its hip, the
+  // hand and fingers follow without twisting). The spine, the neck, the head and the collar bones are not turned at all:
+  // the body keeps its own posture (the rig's chest leans 24 degrees further back than a person's, its shoulders shrug).
+  // A foot takes the rig's heading and keeps its own slope, flat on its sole. Nothing is stretched.
   const arc = (a, b) => { const v = V.cross(a, b), c = V.dot(a, b), k = 1 / (1 + Math.max(-0.9999, c)), [x, y, z] = v;   // 3x3 rotation taking unit a onto unit b (rows)
     return [[c + k * x * x, k * x * y - z, k * x * z + y], [k * y * x + z, c + k * y * y, k * y * z - x], [k * z * x - y, k * z * y + x, c + k * z * z]]; };
-  const m3 = (A2, B2) => A2.map((r) => [0, 1, 2].map((cI) => r[0] * B2[0][cI] + r[1] * B2[1][cI] + r[2] * B2[2][cI])), m3v = (A2, p) => A2.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2]);
-  const Mb = new Array(NB), Rb = new Array(NB), I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const m3 = (A2, B2) => A2.map((r) => [0, 1, 2].map((cI) => r[0] * B2[0][cI] + r[1] * B2[1][cI] + r[2] * B2[2][cI])), m3v = (A2, p) => A2.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2]), m3t = (A2) => [0, 1, 2].map((r) => [0, 1, 2].map((cI) => A2[cI][r]));
+  const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], OWN = new Set(['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder']);
   const order = BONES.map((_, i) => i).sort((a, b) => { const d = (i) => { let k = 0; while (PARENT[i] >= 0) { i = PARENT[i]; k++; } return k; }; return d(a) - d(b); });
-  for (const i of order) { const n = BONES[i], c = CHILD[n], Rp = PARENT[i] >= 0 ? Rb[PARENT[i]] : I3; let R = Rp, L3 = [[scale, 0, 0], [0, scale, 0], [0, 0, scale]];
-    if (c) { const d = V.norm(V.sub(J[c].head, J[n].head)), dg = V.norm(V.sub(GT[bi(c)], GT[i])), lg = V.len(V.sub(GT[bi(c)], GT[i])), lm = V.len(V.sub(J[c].head, J[n].head));
-      R = m3(arc(V.norm(m3v(Rp, d)), dg), Rp); const e = lg / lm - scale; L3 = [0, 1, 2].map((r) => [0, 1, 2].map((cI) => (r === cI ? scale : 0) + e * d[r] * d[cI])); }
-    const RL = m3(R, L3), h = m3v(RL, J[n].head), o = M.id(); for (let r = 0; r < 3; r++) for (let cI = 0; cI < 3; cI++) o[cI * 4 + r] = RL[r][cI]; o[12] = GT[i][0] - h[0]; o[13] = GT[i][1] - h[1]; o[14] = GT[i][2] - h[2];
-    Mb[i] = o; Rb[i] = R; }
-  const inv = new Float32Array(NB * 16); for (let i = 0; i < NB; i++) inv.set(M.mul(M.mul(M.mul(INV[i], A), Mb[i]), Ai), i * 16);
+  const Rb = new Array(NB); for (const i of order) { const n = BONES[i], c = CHILD[n], Rp = PARENT[i] >= 0 ? Rb[PARENT[i]] : I3; let R = Rp;
+    if (c && !OWN.has(n)) { const d = V.norm(V.sub(J[c].head, J[n].head)); let dg = V.norm(V.sub(GJ[bi(c)], GJ[i]));
+      if (/Foot$/.test(n)) { const h = Math.hypot(dg[0], dg[1]), dh = Math.hypot(d[0], d[1]); dg = V.norm([dg[0] / h * dh, dg[1] / h * dh, d[2]]); }
+      R = m3(arc(V.norm(m3v(Rp, d)), dg), Rp); }
+    Rb[i] = R; }
+  // where the joints come to rest (cm), at size k with the hips at h: each joint rides on its parent
+  const place = (k, h) => { const P = new Array(NB), Mb = new Array(NB); for (const i of order) { const n = BONES[i], p = PARENT[i]; P[i] = p >= 0 ? M.pt(Mb[p], J[n].head) : h; const R = Rb[i], o = M.id(), jh = J[n].head; for (let r = 0; r < 3; r++) for (let cI = 0; cI < 3; cI++) o[cI * 4 + r] = R[r][cI] * k; const q = m3v(R, jh); o[12] = P[i][0] - q[0] * k; o[13] = P[i][1] - q[1] * k; o[14] = P[i][2] - q[2] * k; Mb[i] = o; } return { P, Mb }; };
+  // overall size: as tall as the game's human from the soles (of its shoes, if it wears any) to the top of the head
+  const restZ = (Mb, pos, skin, lo) => { let z = lo ? 1e9 : -1e9; for (let i = 0; i < pos.length / 3; i++) { const m = skin(i); if (!m) continue; let acc = 0, t = 0; for (const [b, w] of m) if (b < NB) { acc += w * M.pt(Mb[b], [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]])[2]; t += w; } if (t > 0) z = lo ? Math.min(z, acc / t) : Math.max(z, acc / t); } return z; };
+  const bodySkin = (i) => (groupVerts.body.has(i) ? SKIN[i] : null), footSkin = (i) => { if (!groupVerts.body.has(i)) return null; const m = SKIN[i]; for (const b of m.keys()) if (b < NB && /Foot|Toe/.test(BONES[b])) return m; return null; };
+  const shoe = spec.wear.map((x) => (typeof x === 'string' ? { item: x } : x)).find((x) => x.as === 'shoes' && x.item), shoeFit = shoe ? (() => { const clo = loadMhclo(find(shoe.item)), p = fit(clo, v), gp = new Float64Array(p.length); for (let i = 0; i < p.length / 3; i++) toGame(p, gp, i); return { gp, skin: (vi) => { const r = clo.verts[vi], m = new Map(); for (let k = 0; k < 3; k++) for (const [b, w] of SKIN[r[k]]) m.set(b, (m.get(b) || 0) + w * Math.max(0, r[3 + k])); return m; } }; })() : null;
+  const P1 = place(1, J.Hips.head), top1 = restZ(P1.Mb, gv, bodySkin, false), sole1 = shoeFit ? restZ(P1.Mb, shoeFit.gp, shoeFit.skin, true) : restZ(P1.Mb, gv, footSkin, true);
+  const scale = STATURE * (spec.tall || 1) / (top1 - sole1), HIPS = [J.Hips.head[0] * scale, J.Hips.head[1] * scale, (J.Hips.head[2] - sole1) * scale], { P, Mb } = place(scale, HIPS);
+  // the rig's rest with this body's joints: the same turns, its own offsets
+  const REST = new Array(NB), WN = new Array(NB); for (const i of order) { const p = PARENT[i]; REST[i] = p >= 0 ? M.pt(M.inv(WN[p]), P[i]) : P[i]; const L = quatM(RQ[i], REST[i]); WN[i] = p >= 0 ? M.mul(WN[p], L) : L; }
+  const inv = new Float32Array((NB + NH) * 16); for (let i = 0; i < NB; i++) inv.set(M.mul(M.inv(WN[i]), Mb[i]), i * 16);
+  // helpers: where a bone is, in its parent, when the body is as it was sculpted (the helper's zero), and the helper's own bind
+  const rot3 = (m) => [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]], sculptQ = (i) => { const p = PARENT[i], Wp = rot3(WN[p]), rel = m3(Rb[i], m3t(Rb[p])), S = m3(m3(m3(m3t(Wp), m3t(rel)), Wp), rot3(quatM(RQ[i]))), o = M.id(); for (let r = 0; r < 3; r++) for (let cI = 0; cI < 3; cI++) o[cI * 4 + r] = S[r][cI]; return mQuat(o); };
+  const helpers = HELPERS.map((h, k) => { const p = bi(h.p), of = bi(h.of), q = sculptQ(of), r4 = (x) => +x.toFixed(5);
+    if (h.tw) { inv.set(M.mul(M.inv(WN[p]), Mb[p]), (NB + k) * 16); const a = V.norm(REST[of]); return { n: 'mixamorig' + h.n, p, of, tw: h.tw, q: q.map(r4), a: a.map(r4) }; }
+    inv.set(M.mul(M.inv(M.mul(WN[p], quatM(q, REST[of]))), Mb[p]), (NB + k) * 16); const a = V.norm(REST[bi(CHILD[h.of])]).map(r4);   // (a: the limb's own length, in its own frame)
+    return h.lt !== undefined ? { n: 'mixamorig' + h.n, p, of, lt: +h.lt.toFixed(4), q: q.map(r4), a } : { n: 'mixamorig' + h.n, p, of, k: h.k, q: q.map(r4), a }; });
+  if (MEASURE) { const row = []; for (const i of order) { const n = BONES[i], c = CHILD[n]; if (!c || /Hand(Thumb|Index|Middle|Ring|Pinky)/.test(n) || n.startsWith('Right')) continue; const lg = V.len(V.sub(GJ[bi(c)], GJ[i])), lm = V.len(V.sub(P[bi(c)], P[i])); row.push(n + ' ' + lm.toFixed(1) + ' (rig ' + lg.toFixed(1) + ', x' + (lg / lm).toFixed(2) + ')'); }
+    const H = STATURE * (spec.tall || 1), W2 = (a2, b2, Q) => Math.abs(Q[bi(a2)][0] - Q[bi(b2)][0]), fr = (x) => x.toFixed(1) + ' cm = ' + (x / H).toFixed(3) + ' H', d = (a2, b2, Q) => V.len(V.sub(Q[bi(a2)], Q[bi(b2)]));
+    console.log('MEASURE', spec.name, 'stature', H.toFixed(1), 'size x' + scale.toFixed(3), '\n bone lengths cm, this body (the rig\'s, and how far the old fit stretched it): ' + row.join('; '));
+    for (const [what, f, norm] of [['shoulder joint height', (Q) => Q[bi('LeftArm')][2], 0.818], ['hip joint height', (Q) => Q[bi('LeftUpLeg')][2], 0.530], ['knee height', (Q) => Q[bi('LeftLeg')][2], 0.285], ['ankle height', (Q) => Q[bi('LeftFoot')][2], 0.039], ['between shoulder joints', (Q) => W2('LeftArm', 'RightArm', Q), 0], ['between hip joints', (Q) => W2('LeftUpLeg', 'RightUpLeg', Q), 0], ['upper arm', (Q) => d('LeftArm', 'LeftForeArm', Q), 0.186], ['forearm', (Q) => d('LeftForeArm', 'LeftHand', Q), 0.146], ['thigh', (Q) => d('LeftUpLeg', 'LeftLeg', Q), 0.245], ['shank', (Q) => d('LeftLeg', 'LeftFoot', Q), 0.246], ['hips to neck base', (Q) => Q[bi('Neck')][2] - Q[bi('Hips')][2], 0], ['skull base height', (Q) => Q[bi('Head')][2], 0]])
+      console.log('  ' + what.padEnd(24), 'this body', fr(f(P)).padEnd(24), 'rig', fr(f(GJ)).padEnd(24), norm ? 'norm ' + norm.toFixed(3) + ' H' : ''); }
   // 3. the parts
-  const parts = [], chunks = []; let off = 0; const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), o = off; chunks.push(b); off += b.length; const pad = (4 - off % 4) % 4; if (pad) { chunks.push(Buffer.alloc(pad)); off += pad; } return o; };
-  const invOff = put(inv), hide = new Set(), under = new Set(), covered = new Set();
-  const worn = [];
+  // three levels of detail, each a file of its own (a weak tier or a far soldier never downloads the full one): the
+  // full mesh, a mid one and a low one, by edge collapse (decimate.mjs). Triangles kept: a share of the part, under a cap.
+  const bin = () => { const chunks = []; let off = 0; const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), o = off; chunks.push(b); off += b.length; const pad = (4 - off % 4) % 4; if (pad) { chunks.push(Buffer.alloc(pad)); off += pad; } return o; }; return { put, chunks, parts: [], inv: put(inv) }; };
+  const LV = [bin(), bin(), bin()], parts = LV[0].parts, hide = new Set();
+  const budget = (name, kind, lv) => { const [share, cap] = (LEVELS[lv][name] || LEVELS[lv][kind] || LEVELS[lv].cloth); return (tris) => Math.min(Math.round(tris * share), cap); };
+  const worn = [], tuck = new Float32Array(NV);
   for (const item of spec.wear) { const it = typeof item === 'string' ? { item } : item; if (it.make) continue; const clo = loadMhclo(find(it.item)), obj = loadObj(clo.obj), p = fit(clo, v), gp = new Float64Array(p.length); for (let i = 0; i < p.length / 3; i++) toGame(p, gp, i);
-    if (!it.keepBody) { for (const d of clo.del) hide.add(d); if (!it.kind) for (const r of clo.verts) for (let k = 0; k < 3; k++) under.add(r[k]); }   // skin the item says it covers, and skin its cloth hangs from
+    const p0 = fit({ ...clo, verts: clo.verts.map((r) => [r[0], r[1], r[2], r[3], r[4], r[5], 0, 0, 0]) }, v), gp0 = new Float64Array(p0.length); for (let i = 0; i < p0.length / 3; i++) toGame(p0, gp0, i);   // (the same points with no offset: on the skin itself)
     const skin = (vi) => { const r = clo.verts[vi], m = new Map(); for (let k = 0; k < 3; k++) for (const [b, w] of SKIN[r[k]]) m.set(b, (m.get(b) || 0) + w * Math.max(0, r[3 + k])); return m.size ? m : new Map([[bi('Hips'), 1]]); };
-    // skin that lies under the cloth: within 3 cm of a point of it that is not at an opening (a cuff, a collar or a hem)
-    if (!it.keepBody && !it.kind) { const nc = p.length / 3, edges = new Map(), nb = Array.from({ length: nc }, () => []);
-      for (const f of obj.faces) for (let k = 0; k < f.c.length; k++) { const a = f.c[k][0], b = f.c[(k + 1) % f.c.length][0], key = a < b ? a + '_' + b : b + '_' + a; edges.set(key, (edges.get(key) || 0) + 1); nb[a].push(b); nb[b].push(a); }
-      const rim = new Set(); for (const [key, n] of edges) if (n === 1) for (const x of key.split('_')) rim.add(+x); let ring = new Set(rim); for (let pass = 0; pass < 2; pass++) { const nx = new Set(ring); for (const x of ring) for (const y of nb[x]) nx.add(y); ring = nx; }
-      const cell = 0.3, grid = new Map(), ck = (x, y, z) => Math.floor(x / cell) + '|' + Math.floor(y / cell) + '|' + Math.floor(z / cell);
-      for (let i = 0; i < nc; i++) if (!ring.has(i)) { const k = ck(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
-      for (const bvI of groupVerts.body) { const x = v[bvI * 3], y = v[bvI * 3 + 1], z = v[bvI * 3 + 2]; let hit = false;
-        for (let dx = -1; dx <= 1 && !hit; dx++) for (let dy = -1; dy <= 1 && !hit; dy++) for (let dz = -1; dz <= 1 && !hit; dz++) { const l = grid.get(ck(x + dx * cell, y + dy * cell, z + dz * cell)); if (l) for (const i of l) if ((p[i * 3] - x) ** 2 + (p[i * 3 + 1] - y) ** 2 + (p[i * 3 + 2] - z) ** 2 < cell * cell) { hit = true; break; } }
-        if (hit) covered.add(bvI); } }
-    const mat = loadMhmat(it.material ? find(it.material, true) : clo.material); worn.push({ it, clo, obj, gp, skin, mat }); }
-  // (the outer ring of what a cloth hangs from stays: skin shows right up to a collar or a cuff)
-  { const edge = new Set(); for (const f of base.faces) if (f.g === 'body' && f.c.some((c) => !under.has(c[0]) && !hide.has(c[0]))) for (const c of f.c) edge.add(c[0]); for (const e of edge) under.delete(e); }
-  const bodyFaces = (f) => f.g === 'body' && !f.c.every((c) => under.has(c[0]) || hide.has(c[0]) || covered.has(c[0]));   // skin under clothes is not drawn (any corner covered: the stretched body must never show through a seam)
+    // Skin this item hides: what its own file says it covers, what its cloth hangs from, and what lies within 3 cm of it.
+    // But only where the cloth cannot come away from the skin: within `keep` cm of an opening (a cuff, a collar, a hem)
+    // the skin stays, because a sleeve gapes when the arm comes forward and a hem lifts, and what showed through was a
+    // hole. Skin that stays under cloth is drawn in (up to 15 mm, 3 cm in from the opening) so the cloth never dips below it.
+    // (a one-piece outfit worn in part, the tee without the jeans: only that piece hides anything)
+    let pieceOf = null; if (it.split) { const par = Array.from({ length: p.length / 3 }, (_, i) => i), root = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }; for (const f of obj.faces) for (let k = 1; k < f.c.length; k++) par[root(f.c[k][0])] = root(f.c[0][0]);
+      const zs = new Map(); for (let i = 0; i < p.length / 3; i++) { const r = root(i), e = zs.get(r) || zs.set(r, [0, 0]).get(r); e[0] += gp[i * 3 + 2]; e[1]++; } const mid = J.Hips.head[2] * 1.02; pieceOf = (vi) => { const e = zs.get(root(vi)); return e[0] / e[1] > mid ? 'top' : 'legs'; }; }
+    const used = (vi) => !pieceOf || !it.only || pieceOf(vi) === it.only;
+    if (!it.keepBody) { const hid = new Set(it.only ? [] : clo.del);
+      if (!it.kind) { clo.verts.forEach((r, vi) => { if (used(vi)) for (let k = 0; k < 3; k++) hid.add(r[k]); });
+        const nc = p.length / 3, edges = new Map(); for (const f of obj.faces) for (let k = 0; k < f.c.length; k++) { const a = f.c[k][0], b = f.c[(k + 1) % f.c.length][0], key = a < b ? a + '_' + b : b + '_' + a; edges.set(key, (edges.get(key) || 0) + 1); }
+        const rim = new Set(); for (const [key, n] of edges) if (n === 1) for (const x of key.split('_')) rim.add(+x);
+        const cell = 0.3, grid = new Map(), ck = (x, y, z) => Math.floor(x / cell) + '|' + Math.floor(y / cell) + '|' + Math.floor(z / cell); for (let i = 0; i < nc; i++) if (used(i)) { const k = ck(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
+        // an opening is a free edge with nothing of the same garment beyond it. A skirt's tier, a pocket, a belt or a lapel ends on more cloth: 2.5 cm past such an edge there is cloth within 3.5 cm, and the skin under it stays hidden
+        { const nbC = Array.from({ length: nc }, () => new Set()); for (const key of edges.keys()) { const [a, b] = key.split('_').map(Number); nbC[a].add(b); nbC[b].add(a); }
+          for (const i of [...rim]) { let c = [0, 0, 0], n = 0; for (const j of nbC[i]) if (!rim.has(j)) { c[0] += p[j * 3]; c[1] += p[j * 3 + 1]; c[2] += p[j * 3 + 2]; n++; } if (!n) continue; const dir = V.norm([p[i * 3] - c[0] / n, p[i * 3 + 1] - c[1] / n, p[i * 3 + 2] - c[2] / n]), q = [p[i * 3] + dir[0] * 0.25, p[i * 3 + 1] + dir[1] * 0.25, p[i * 3 + 2] + dir[2] * 0.25];
+            const nearI = new Set([i]); for (let ring = 0; ring < 3; ring++) for (const a of [...nearI]) for (const b of nbC[a]) nearI.add(b);
+            let over = false; for (let dx = -2; dx <= 2 && !over; dx++) for (let dy = -2; dy <= 2 && !over; dy++) for (let dz = -2; dz <= 2 && !over; dz++) { const l = grid.get(ck(q[0] + dx * cell, q[1] + dy * cell, q[2] + dz * cell)); if (l) for (const k of l) if (!nearI.has(k) && (p[k * 3] - q[0]) ** 2 + (p[k * 3 + 1] - q[1]) ** 2 + (p[k * 3 + 2] - q[2]) ** 2 < 0.35 * 0.35) { over = true; break; } }
+            if (over) rim.delete(i); } }
+        const keep = (it.keep ?? 6) / 10, kr = Math.ceil(keep / cell);
+        for (const bvI of groupVerts.body) { const x = v[bvI * 3], y = v[bvI * 3 + 1], z = v[bvI * 3 + 2]; let hit = false, dr = 1e9;
+          for (let dx = -kr; dx <= kr; dx++) for (let dy = -kr; dy <= kr; dy++) for (let dz = -kr; dz <= kr; dz++) { const l = grid.get(ck(x + dx * cell, y + dy * cell, z + dz * cell)); if (l) for (const i of l) { const d = (p[i * 3] - x) ** 2 + (p[i * 3 + 1] - y) ** 2 + (p[i * 3 + 2] - z) ** 2; if (d < cell * cell) hit = true; if (rim.has(i) && d < dr) dr = d; } }
+          if (hit) hid.add(bvI); dr = Math.sqrt(dr); if (dr < keep && hid.has(bvI)) { hid.delete(bvI); tuck[bvI] = Math.max(tuck[bvI], Math.min(1.5, Math.max(0, dr * 10 - 0.6) * 0.62)); } } }
+      for (const h of hid) hide.add(h); }
+    const mat = loadMhmat(it.material ? find(it.material, true) : clo.material);
+    if (it.split) {   // a one-piece outfit (a tee and jeans in one file): its separate pieces are worn as a top and as trousers, each dyed by itself
+      for (const as of ['top', 'legs']) if (!it.only || it.only === as) worn.push({ it: { ...it, as, puff: it.puff ?? (as === 'top' ? 0.5 : 0.4) }, clo, obj, gp, gp0, skin, mat, only: (f) => pieceOf(f.c[0][0]) === as }); }
+    else worn.push({ it, clo, obj, gp, gp0, skin, mat }); }
+  for (const h of hide) tuck[h] = 0;
+  const bodyFaces = (f) => f.g === 'body' && !f.c.every((c) => hide.has(c[0]));   // skin under clothes is not drawn
+  // (skin kept under cloth near an opening sits a little inside its own surface)
+  { const nrm = new Float64Array(NV * 3); for (const f of base.faces) if (f.g === 'body') for (let k = 1; k + 1 < f.c.length; k++) { const a = f.c[0][0], b = f.c[k][0], c = f.c[k + 1][0], n = V.cross([gv[b * 3] - gv[a * 3], gv[b * 3 + 1] - gv[a * 3 + 1], gv[b * 3 + 2] - gv[a * 3 + 2]], [gv[c * 3] - gv[a * 3], gv[c * 3 + 1] - gv[a * 3 + 1], gv[c * 3 + 2] - gv[a * 3 + 2]]); for (const i of [a, b, c]) { nrm[i * 3] += n[0]; nrm[i * 3 + 1] += n[1]; nrm[i * 3 + 2] += n[2]; } }
+    for (let i = 0; i < NV; i++) if (tuck[i] > 0) { const l = Math.hypot(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]) || 1; for (let k = 0; k < 3; k++) gv[i * 3 + k] -= nrm[i * 3 + k] / l * tuck[i]; } }
   const skinMat = loadMhmat(find(spec.skin, true));
-  const add = async (name, obj, pos, skin, keep, mat, o = {}) => { const g = part(obj, pos, skin, keep, o.puff || 0); if (!g.n) return;
-    if (process.env.DEBUG_BONES === name) { const cnt = {}; for (let j = 0; j < g.n; j++) { let b = 0, w = -1; for (let k = 0; k < 4; k++) if (g.SW[j * 4 + k] > w) { w = g.SW[j * 4 + k]; b = g.SI[j * 4 + k]; } cnt[BONES[b]] = (cnt[BONES[b]] || 0) + 1; } console.log('dominant bones', name, JSON.stringify(cnt)); }
-    if (process.env.DEBUG_BONES === name) { let n = 0; for (let j = 0; j < g.n && n < 6; j++) { let b = 0, w = -1; for (let k = 0; k < 4; k++) if (g.SW[j * 4 + k] > w) { w = g.SW[j * 4 + k]; b = g.SI[j * 4 + k]; } if (BONES[b] === 'RightShoulder') { n++; console.log('odd vert', j, [g.P[j * 3], g.P[j * 3 + 1], g.P[j * 3 + 2]].map((x) => x.toFixed(1)).join(','), [0, 1, 2, 3].map((k) => BONES[g.SI[j * 4 + k]] + ':' + g.SW[j * 4 + k]).join(' ')); } } }
+  const add = async (name, obj, pos, skin, keep, mat, o = {}) => { const g = part(obj, pos, skin, keep, o.puff || 0); if (!g.n) return; const gLow = o.low ? part(obj, pos, skin, o.low, o.puff || 0) : g;
+    if (process.env.DEBUG_BONES === name) { const cnt = {}; for (let j = 0; j < g.n; j++) { let b = 0, w = -1; for (let k = 0; k < 4; k++) if (g.SW[j * 4 + k] > w) { w = g.SW[j * 4 + k]; b = g.SI[j * 4 + k]; } cnt[BN[b]] = (cnt[BN[b]] || 0) + 1; } console.log('dominant bones', name, JSON.stringify(cnt)); }
+    if (process.env.DEBUG_BONES === name) { let n = 0; for (let j = 0; j < g.n && n < 6; j++) { let b = 0, w = -1; for (let k = 0; k < 4; k++) if (g.SW[j * 4 + k] > w) { w = g.SW[j * 4 + k]; b = g.SI[j * 4 + k]; } if (BN[b] === 'RightShoulder') { n++; console.log('odd vert', j, [g.P[j * 3], g.P[j * 3 + 1], g.P[j * 3 + 2]].map((x) => x.toFixed(1)).join(','), [0, 1, 2, 3].map((k) => BN[g.SI[j * 4 + k]] + ':' + g.SW[j * 4 + k]).join(' ')); } } }
     if (process.env.DEBUG_SPIKE === name) { let n = 0; for (let j = 0; j < g.n && n < 12; j++) { const v0 = [g.P[j * 3], g.P[j * 3 + 1], g.P[j * 3 + 2]], ps = []; for (let k = 0; k < 4; k++) if (g.SW[j * 4 + k]) ps.push([BONES[g.SI[j * 4 + k]], g.SW[j * 4 + k], M.pt(Mb[g.SI[j * 4 + k]], v0)]);
       let spread = 0; for (const a2 of ps) for (const b2 of ps) spread = Math.max(spread, V.len(V.sub(a2[2], b2[2]))); if (spread > 6) { n++; console.log('spike', j, v0.map((x) => x.toFixed(1)).join(','), ps.map((q) => q[0] + ':' + q[1] + '@' + q[2].map((x) => x.toFixed(0)).join(',')).join('  ')); } } }
-    const [tex, cut] = mat.diffuse && existsSync(mat.diffuse) ? await texture(mat.diffuse, o.texKey || basename(mat.diffuse).replace(/\.\w+$/, ''), o.size || 1024, !!o.neutral) : [null, false], alpha = o.kind === 'skin' || o.kind === 'eye' ? false : cut || !!o.alpha;
-    parts.push({ name, tex, alpha, two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
-       color: tex ? null : (mat.color || [0.6, 0.6, 0.6]), kind: o.kind || 'cloth', n: g.n, tris: g.I.length / 3, i32: g.I.BYTES_PER_ELEMENT === 4, pos: put(g.P), nrm: put(g.N), uv: put(g.U), si: put(g.SI), sw: put(g.SW), idx: put(g.I) }); };
-  await add('body', base, gv, (vi) => SKIN[vi], bodyFaces, skinMat, { size: spec.skinSize || 2048, kind: 'skin' });
+    const [tex, cut] = mat.diffuse && existsSync(mat.diffuse) ? await texture(mat.diffuse, o.texKey || basename(mat.diffuse).replace(/\.\w+$/, ''), o.size || 1024, !!o.neutral, o.patch, (o.kind || 'cloth') === 'cloth' && !o.alpha) : [null, false], alpha = o.kind === 'skin' || o.kind === 'eye' ? false : cut || !!o.alpha;
+    for (let lv = 0; lv < 3; lv++) { const want = lv ? budget(name, o.kind || 'cloth', lv)(g.I.length / 3) : g.I.length / 3; if (want < 12) continue; const d = lv ? decimate(lv === 2 ? gLow : g, want) : g, { put } = LV[lv];
+      LV[lv].parts.push({ name, tex, alpha, two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
+        color: tex ? null : (mat.color || [0.6, 0.6, 0.6]), kind: o.kind || 'cloth', n: d.n, tris: d.I.length / 3, i32: d.I.BYTES_PER_ELEMENT === 4, pos: put(d.P), nrm: put(d.N), uv: put(d.U), si: put(d.SI), sw: put(d.SW), idx: put(d.I) }); } };
+  await add('body', base, gv, (vi) => SKIN[vi], bodyFaces, skinMat, { size: spec.skinSize || 2048, kind: 'skin', low: (f) => bodyFaces(f) && !f.c.every((c) => tuck[c[0]] >= 0.9) });   // (the low level keeps only the first 2 cm of skin inside an opening: its coarse cloth would let deeper skin through)
   for (const it of spec.wear) if (it.make === 'briefs') {   // trunks: the body's own surface from the hips to the top of the thighs, lifted 4 mm off the skin (no pack has men's swimwear)
     const zh = J.LeftUpLeg.head[2], lo = zh - (it.leg ?? 9), hi = zh + (it.rise ?? 12), ok = (c) => { const z = gv[c[0] * 3 + 2]; return z > lo && z < hi && Math.abs(gv[c[0] * 3]) < 30; };
     // every face that reaches into the band is taken, and the points outside it are brought onto its two edges: straight hems
     const gh = new Float64Array(gv); for (let i = 0; i < gh.length / 3; i++) gh[i * 3 + 2] = Math.min(hi, Math.max(lo, gh[i * 3 + 2]));
     await add(it.as || 'legs', base, gh, (vi) => SKIN[vi], (f) => f.g === 'body' && f.c.some(ok) && f.c.every((c) => Math.abs(gv[c[0] * 3]) < 30), { color: [1, 1, 1] }, { puff: 0.4, kind: 'cloth' }); }
-  const overTop = worn.find((w) => w.it.as === 'top' && !w.it.tucked); let hem = Infinity; if (overTop) { for (let i = 2; i < overTop.gp.length; i += 3) hem = Math.min(hem, overTop.gp[i]); }
-  for (const w of worn) await add(w.it.as || w.clo.name || basename(w.clo.obj, '.obj'), w.obj, w.gp, w.skin, w.it.as === 'legs' && overTop ? (f) => !f.c.every((c) => w.gp[c[0] * 3 + 2] > hem + 2.5) : null, w.mat, { alpha: !!w.it.alpha, two: !!w.it.two || !!w.it.alpha, kind: w.it.kind || 'cloth', size: w.it.size, neutral: !!w.it.neutral, puff: w.it.puff ?? (w.it.kind ? 0 : 0.5) });   // cloth sits 5 mm off the fitted surface
-  writeFileSync(join(OUT, spec.name + '.bin'), Buffer.concat(chunks));
-  const meta = { v: 1, name: spec.name, bones: BONES, inv: invOff, scale: +scale.toFixed(4), parts, credit: 'Body, skin, hair and clothes: MakeHuman community assets, CC0 (see models/CREDITS.txt)' };
+  const overTop = worn.find((w) => w.it.as === 'top' && !w.it.tucked); let hem = Infinity; if (overTop) for (const f of overTop.obj.faces) if (!overTop.only || overTop.only(f)) for (const c of f.c) hem = Math.min(hem, overTop.gp[c[0] * 3 + 2]);
+  // trousers under a top that hangs over them lie on the skin there (from 0.5 cm above the top's hem, wholly by 3 cm), inside the top: a waistband never shows through the cloth, and when the hem lifts there are trousers under it, not a hole
+  for (const w of worn) { const under = w.it.as === 'legs' && overTop, tk = under ? (vi) => Math.max(0, Math.min(1, (w.gp[vi * 3 + 2] - hem - 0.5) / 2.5)) : null, pf = w.it.puff ?? (w.it.kind ? 0 : 0.5); let pos = w.gp;
+    if (under) { pos = Float64Array.from(w.gp); for (let vi = 0; vi < pos.length / 3; vi++) { const t = tk(vi); for (let k = 0; k < 3; k++) pos[vi * 3 + k] += (w.gp0[vi * 3 + k] - w.gp[vi * 3 + k]) * t; } }
+    await add(w.it.as || w.clo.name || basename(w.clo.obj, '.obj'), w.obj, pos, w.skin, (f) => (!w.only || w.only(f)) && !(under && f.c.every((c) => w.gp[c[0] * 3 + 2] > hem + 9)), w.mat, { alpha: !!w.it.alpha, two: !!w.it.two || !!w.it.alpha, kind: w.it.kind || 'cloth', size: w.it.size, neutral: !!w.it.neutral, patch: w.it.patch, puff: under ? (vi) => pf + (0.1 - pf) * tk(vi) : pf }); }
+  const files = [spec.name + '.bin', spec.name + '.1.bin', spec.name + '.2.bin'], sizes = LV.map((l, k) => { const b = Buffer.concat(l.chunks); writeFileSync(join(OUT, files[k]), b); return b.length; }), triOf = (l) => l.parts.reduce((t, p) => t + p.tris, 0);
+  const invOff = LV[0].inv, off = sizes[0], lod = LV.map((l, k) => ({ bin: files[k], inv: l.inv, tris: triOf(l), bytes: sizes[k], parts: l.parts }));
+  const meta = { v: 2, name: spec.name, bones: BONES, inv: invOff, scale: +scale.toFixed(4), rest: REST.flat().map((x) => +x.toFixed(4)), helpers, parts, lod, credit: 'Body, skin, hair and clothes: MakeHuman community assets, CC0 (see models/CREDITS.txt)' };
   writeFileSync(join(OUT, spec.name + '.json'), JSON.stringify(meta));
-  const tri = parts.reduce((s, p) => s + p.tris, 0); console.log(spec.name, parts.length, 'parts', parts.reduce((s, p) => s + p.n, 0), 'verts', tri, 'triangles', (off / 1e6).toFixed(2), 'MB', 'size x' + scale.toFixed(3), parts.map((p) => p.name + ':' + p.tris).join(' '));
+  const tri = parts.reduce((s, p) => s + p.tris, 0); console.log(spec.name, parts.length, 'parts', parts.reduce((s, p) => s + p.n, 0), 'verts', tri, 'triangles', (off / 1e6).toFixed(2), 'MB', 'size x' + scale.toFixed(3), parts.map((p) => p.name + ':' + p.tris).join(' '), '| mid', lod[1].tris, (sizes[1] / 1e6).toFixed(2) + ' MB', lod[1].parts.map((p) => p.name + ':' + p.tris).join(' '), '| low', lod[2].tris, (sizes[2] / 1e6).toFixed(2) + ' MB', lod[2].parts.map((p) => p.name + ':' + p.tris).join(' '));
 }
 for (const p of PEOPLE) if (!ONLY || p.name === ONLY) await build(p);
 for (const sk of SKINS) { const m = loadMhmat(find(sk, true)); await texture(m.diffuse, basename(m.diffuse).replace(/\.\w+$/, ''), 2048); }   // skins any body can wear
-writeFileSync(join(OUT, 'used.json'), JSON.stringify([...USED].sort(), null, 1));   // every pack item that went into the build (for models/CREDITS.txt)
+if (!ONLY) writeFileSync(join(OUT, 'used.json'), JSON.stringify([...USED].sort(), null, 1));   // every pack item that went into the build (for models/CREDITS.txt)
