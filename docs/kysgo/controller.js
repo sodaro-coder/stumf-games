@@ -19,14 +19,24 @@ export const CVARS = {
   sv_stepsize: 18 * U,          // ledges this high are walked up
   sv_bhop_cap: 1.55,            // a hop's landing speed is capped at this many times the run speed
   sv_jump_buffer: 0.2,          // seconds a jump pressed before landing is remembered (hops never miss)
+  // Movement feel beyond the classic numbers. OFF until the owner says yes (it changes how long it takes to start and
+  // stop on snow and in water, and what a long fall costs); top speeds, jump height and every number above stay as they are.
+  sv_feel: 0,
+  sv_land_speed: 10.5,          // m/s: a landing harder than this (a drop of more than 2.7 m; a jump lands at 7.9) is felt
+  sv_land_keep: 0.12,           // share of the run speed lost per m/s over that (never below 35% kept)
+  sv_land_recover: 0.45,        // the longest the legs take to gather again, seconds: half grip, no jump
 };
+// what the ground does to grip, by its material: [friction, acceleration] against the classic ones. Snow gives under
+// the boot (slower to start, longer to stop); wading costs push-off. Everything else is the classic floor.
+export const SURF = { snow: [0.72, 0.78], water: [1.15, 0.7] }, SURF_STD = [1, 1];
+export function surfAt(W, x, z) { if (!W.mat || !W.matName || !W.idx) return SURF_STD; const i = W.idx(Math.floor(x), Math.floor(z)); return (i >= 0 && SURF[W.matName(W.mat[i])]) || SURF_STD; }
 
 // ---- velocity -------------------------------------------------------------------------------------------------------
 // Source's friction: speed lost = max(speed, stopspeed) * friction * dt, so slow movement dies almost instantly.
-export function applyFriction(p, dt, stopScale = 1) {
+export function applyFriction(p, dt, stopScale = 1, grip = 1) {
   const sp = Math.hypot(p.vx, p.vz);
   if (sp < 1e-4) { p.vx = 0; p.vz = 0; return; }
-  const control = Math.max(sp, CVARS.sv_stopspeed * stopScale), drop = control * CVARS.sv_friction * dt;
+  const control = Math.max(sp, CVARS.sv_stopspeed * stopScale), drop = control * CVARS.sv_friction * grip * dt;
   const k = Math.max(0, sp - drop) / sp;
   p.vx *= k; p.vz *= k;
 }
@@ -144,10 +154,11 @@ export function moveStep(W, p, inp, dt, maxSpeed) {
   // jump buffer: pressed shortly before touching down (or held through the landing) = a hop on the landing frame,
   // with no ground friction that frame, so a bunny-hop always connects and keeps its speed
   if (inp.jump && !p.jumpHeld) p.jumpBuf = CVARS.sv_jump_buffer; else p.jumpBuf = Math.max(0, (p.jumpBuf || 0) - dt);
-  const hop = onGround && !p.prone && (p.jumpBuf > 0 || (inp.jump && (p.landT ?? 9) < 0.04));
+  const hop = onGround && !p.prone && !(CVARS.sv_feel && p.recover > 0) && (p.jumpBuf > 0 || (inp.jump && (p.landT ?? 9) < 0.04));
+  const feel = CVARS.sv_feel ? surfAt(W, p.x, p.z) : SURF_STD, rec = CVARS.sv_feel && p.recover > 0 ? (p.recover = Math.max(0, p.recover - dt), 0.5) : 1;
   if (onGround) {
-    if (!hop) applyFriction(p, dt, 1 - (p.prone || 0) * 0.85);
-    accelerate(p, wx, wz, wish, CVARS.sv_accelerate, dt);
+    if (!hop) applyFriction(p, dt, 1 - (p.prone || 0) * 0.85, feel[0]);
+    accelerate(p, wx, wz, wish, CVARS.sv_accelerate * feel[1] * rec, dt);
     if (hop) {
       p.vy = CVARS.sv_jump_impulse; p.jumpHeld = true; p.jumpBuf = 0; p.y = ground + 0.03;
       const s2 = Math.hypot(p.vx, p.vz), cap = maxSpeed * CVARS.sv_bhop_cap;
@@ -167,7 +178,10 @@ export function moveStep(W, p, inp, dt, maxSpeed) {
   // downhill was mostly "in the air": no friction, and the shots took the jumping penalty (measured at 6 m/s on a
   // 0.35 slope: airborne 91% of the time). Only for a drop a slope explains (up to ~48 degrees); a ledge is still a fall.
   if (onGround && !hop && p.vy <= 0 && p.y > g2 && p.y - g2 <= Math.hypot(p.x - x0, p.z - z0) * 1.1 + 0.02) p.y = g2;
-  if (p.y < g2) { p.y = g2; if (p.vy < 0) p.vy = 0; }
+  if (p.y < g2) { p.y = g2;
+    // how hard he came down (kept for whoever draws or sounds it), and with sv_feel what a long fall costs: part of the
+    // run speed goes into the ground with him, and the legs need a moment
+    if (p.vy < 0) { p.landV = -p.vy; if (CVARS.sv_feel && p.landV > CVARS.sv_land_speed) { const over = p.landV - CVARS.sv_land_speed, k = Math.max(0.35, 1 - over * CVARS.sv_land_keep); p.vx *= k; p.vz *= k; p.recover = Math.min(CVARS.sv_land_recover, 0.15 + over * 0.05); } p.vy = 0; } }
   p.onGround = p.y <= g2 + 0.02;
   p.landT = p.onGround ? (p.wasAirEnd ? 0 : (p.landT ?? 9) + dt) : 9; p.wasAirEnd = !p.onGround;
   return p.onGround;

@@ -3,7 +3,7 @@
 // rebuilt here without any loader library. Each player gets its own bones and animation mixer; the mesh, textures and
 // clips are shared. The upper body bends with the player's aim, the gun sits in the right hand, and agents' joke
 // headgear rides on the head bone.
-import { startRagdoll, stepRagdoll, stopRagdoll, ragdollLose } from './ragdoll.js';
+import { startRagdoll, stepRagdoll, stopRagdoll, ragdollLose, ragdollTrack } from './ragdoll.js';
 import * as THREE from '../sdk/three.module.min.js';
 import { litPatch } from './world.js';
 import { glowMask, glowify, gunSurface } from './models.js';
@@ -573,7 +573,7 @@ export function makeSoldier(look, team, hq = true) {
   if (!human) hat(head, L);
   else if (person && L.person.noHat) { /* their hair is their own now (the mullet and the bob were hats) */ }
   else if ((hatOn || person) && !HUMAN_HATS.has(L.hat)) {   // the hats were modelled for the small built head, whose middle is 5 cm above the head bone; the human skull's middle is 17 cm above it and 3 cm further back (measured on the rest pose), so their own hat is lifted to sit on the skull, not over the eyes
-    const hg = new THREE.Group(); if (person) { const f = PHAT[L.hat] || PHAT0; hg.position.set(0, f[0], f[1]); hg.scale.set(f[2], f[3] ?? f[2], f[4] ?? f[2]); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true);
+    const hg = new THREE.Group(); if (person) { const f = (L.hat === 'headset' ? PHAT0 : PHAT[L.hat]) || PHAT0; hg.position.set(0, f[0], f[1]); hg.scale.set(f[2], f[3] ?? f[2], f[4] ?? f[2]); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true, !!person);
   }   // the human's headgear is fitted to its head (charbuild.py); a story character's own hat sits on the bare head
   // the gear you bought, worn on top of the uniform: a plate carrier with its pouches, a ballistic helmet
   const chest = new THREE.Group(); chest.visible = false; g.add(chest);
@@ -856,6 +856,7 @@ function axisDist(p, A) { _wa.copy(p).sub(A.p); return _wa.addScaledVector(A.d, 
 function wrapHand(r, side, A) {
   const B = r.bones, hand = B[side + 'Hand'], m1 = B[side + 'HandMiddle1'], i1 = B[side + 'HandIndex1'], p1 = B[side + 'HandPinky1'];
   if (!hand || !m1 || !i1 || !p1) return;
+  { const L = (r.wrapLast || (r.wrapLast = {}))[side] || (r.wrapLast[side] = { p: new THREE.Vector3(), d: new THREE.Vector3(), rad: 0 }); L.p.copy(A.p); L.d.copy(A.d); L.rad = A.rad; }   // what the hand closed on (tests read it)
   // The fingers' fold depends only on where the part lies in the hand. A steady hold keeps that the same from frame to
   // frame, so the solved fold is kept and reused until the part has moved 4 mm or turned 3 degrees in the hand (the
   // search below turns finger joints ~300 times a hand: it was most of the cost of posing a soldier).
@@ -869,8 +870,13 @@ function wrapHand(r, side, A) {
   const across = i1.getWorldPosition(new THREE.Vector3()).sub(p1.getWorldPosition(new THREE.Vector3()));
   const n = new THREE.Vector3().crossVectors(f, across).normalize().multiplyScalar(PALM[side]), kax = new THREE.Vector3().crossVectors(n, f).normalize();
   const R = A.rad + 0.009;   // finger thickness
-  for (const fn of ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb']) {
+  let mcp = 0;   // the middle finger's knuckle is solved first: the others fold at least 85% as far (a knuckle that starts inside the part's round was left standing straight beside its neighbours)
+  for (const fn of ['Middle', 'Index', 'Ring', 'Pinky', 'Thumb']) {
     const bs = [1, 2, 3].map((k) => B[side + 'Hand' + fn + k]).filter(Boolean); if (bs.length < 2) continue;
+    let Lc = null;   // a bar a hand can close on: each finger bone lies as a chord on the bar's round (a slanted finger winds round it as a helix: a wider round), so the three joints' turns follow from the bones' own lengths; the knuckle adds the cup of the palm
+    if (fn !== 'Thumb' && A.rad < 0.035) { const p0 = bs[0].getWorldPosition(new THREE.Vector3()), p1 = bs[1].getWorldPosition(new THREE.Vector3()), p2 = bs[2] ? bs[2].getWorldPosition(new THREE.Vector3()) : null, l1 = p0.distanceTo(p1), l2 = p2 ? p1.distanceTo(p2) : l1 * 0.75, l3 = l2 * 0.8,   // (the little finger has two bones in this rig: its second carries both end joints)
+      fd = p1.sub(p0).normalize().dot(A.d), Re = (A.rad + 0.008) / Math.max(0.78, 1 - fd * fd), as = (x) => Math.asin(Math.min(1, x / (2 * Re)));
+      Lc = p2 ? [0, as(l1) + as(l2), as(l2) + as(l3)] : [0, as(l1) + as(l2) + 0.5 * as(l3)]; }
     for (let i = 0; i < bs.length; i++) {
       const b = bs[i], after = () => i + 1 < bs.length ? bs[i + 1].getWorldPosition(_wb) : bs[i].getWorldPosition(_wb).addScaledVector(_wc.copy(_wb).sub(bs[i - 1].getWorldPosition(_wc)), 0.8);
       let ax;
@@ -883,8 +889,10 @@ function wrapHand(r, side, A) {
       }
       const q0 = b.quaternion.clone(), cost = (ang) => { b.quaternion.copy(q0); turnWorld(b, ax, ang); const d = axisDist(after(), A); return Math.abs(d - R) + (d < R ? (R - d) * 4 : 0) + ang * 0.004; };
       let best = 0, bc = Infinity;
+      {
       for (let ang = -0.1; ang <= 1.65; ang += 0.175) { const c = cost(ang); if (c < bc) { bc = c; best = ang; } }
-      for (let ang = best - 0.12; ang <= best + 0.12; ang += 0.04) { const c = cost(ang); if (c < bc) { bc = c; best = ang; } }
+      for (let ang = best - 0.12; ang <= best + 0.12; ang += 0.04) { const c = cost(ang); if (c < bc) { bc = c; best = ang; } } }
+      if (Lc) { best = Math.max(best, i ? Lc[i] : Math.max(HT.cup, 0.85 * mcp)); if (!i && fn === 'Middle') mcp = best; }   // (the search finds the turn that lays the next joint on the round; on a part that is not round, or with a knuckle already inside it, the chord's own turn is the least a holding finger closes)
       b.quaternion.copy(q0); turnWorld(b, ax, Math.max(-0.1, Math.min(fn === 'Thumb' ? 1.2 : 1.65, best)));
     }
   }
@@ -906,22 +914,23 @@ function orientHand(r, side, fWant, nWant) {
 // put the middle of a palm on a point with the hand turned as asked (IK on the wrist, corrected by the palm offset).
 // straight: how far (radians) the fingers' line may swing in the palm's own plane to follow the forearm, so the wrist
 // stays straight on a grip instead of cocked to one side.
-function reachPalm(r, side, palmAt, fWant, nWant, pole, straight = 0) {
-  const B = r.bones, h = B[side + 'Hand'], m = B[side + 'HandMiddle1'], pa = V(), pb = V(), f = V().copy(fWant).normalize(), n = V().copy(nWant).normalize(), hinge = HINGE[side];
+function reachPalm(r, side, palmAt, fWant, nWant, pole, straight = 0, dev = 0, along = 0) {
+  const B = r.bones, h = B[side + 'Hand'], m = B[side + 'HandMiddle1'], pa = V(), pb = V(), fp = V(), f = V().copy(fWant).normalize(), n = V().copy(nWant).normalize(), hinge = HINGE[side];
   for (let pass = 0; pass < 3; pass++) {
     const tgt = V().copy(palmAt);
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0, nk = dev > 0 ? HT.iter : 3; k < nk; k++) {
       ik2(B[side + 'Arm'], B[side + 'ForeArm'], h, tgt, pole, r, hinge);
       if (straight > 0) { const fa = h.getWorldPosition(pa).sub(B[side + 'ForeArm'].getWorldPosition(pb)); fa.addScaledVector(n, -fa.dot(n)); if (fa.lengthSq() > 1e-6) { fa.normalize(); const f0 = pb.copy(fWant).addScaledVector(n, -fWant.dot(n)).normalize(), a = Math.acos(Math.max(-1, Math.min(1, f0.dot(fa)))); f.copy(f0).lerp(fa, a > straight ? straight / a : 1).normalize(); } }
+      else if (dev > 0) { const fa = h.getWorldPosition(pa).sub(B[side + 'ForeArm'].getWorldPosition(pb)); fa.addScaledVector(n, -fa.dot(n)); if (fa.lengthSq() > 1e-6) { fa.normalize(); const f0 = pb.copy(fWant).addScaledVector(n, -fWant.dot(n)).normalize(), a = Math.acos(Math.max(-1, Math.min(1, f0.dot(fa)))); f.copy(fa).lerp(f0, a > dev ? dev / a : 1).normalize(); if (k || pass) f.lerp(fp, 0.5).normalize(); fp.copy(f); } }   // dev: the hand lies along the forearm and the wrist bends sideways by up to this much to bring the fingers across what they hold
       orientHand(r, side, f, n);
       if (!m) break;
-      h.getWorldPosition(pa).lerp(m.getWorldPosition(pb), 0.55); tgt.add(pb.copy(palmAt).sub(pa));
+      h.getWorldPosition(pa).lerp(m.getWorldPosition(pb), 0.55); tgt.add(pb.copy(palmAt).addScaledVector(f, -along).sub(pa));
     }
     const out = outOfBody(r, B[side + 'ForeArm'].getWorldPosition(pa)); if (!out) break;   // the elbow went into the ribs: swing it out and solve again
     pole = V().copy(pole).addScaledVector(out, 0.6);
   }
   shareTwist(r, side);
-  h.getWorldPosition(pa); if (m) pa.lerp(m.getWorldPosition(pb), 0.55); (r.holdErr || (r.holdErr = {}))[side] = pa.distanceTo(palmAt);   // how far the palm ended from where it should close (tests read it)
+  h.getWorldPosition(pa); if (m) pa.lerp(m.getWorldPosition(pb), 0.55); if (along) pa.addScaledVector(f, along); (r.holdErr || (r.holdErr = {}))[side] = pa.distanceTo(palmAt);   // how far the palm ended from where it should close (tests read it)
   return pa.sub(palmAt);   // and which way
 }
 // the torso as a capsule (hips to neck, vest thickness): a point inside it gets the outward direction to push it along
@@ -954,8 +963,9 @@ function stanceStep(r, dt, cls, cat, sp, crouch, air, rest, prone, kneel) {
     else if (air) set(0.1, 0.14, 0.05, 0.15);
     else if (run) set(0, 0.1, 0.16, 0.17);
     else if (mv) set(0.08, 0.14, 0.07, 0.17);
-    else set(0.32, 0.4, 0.05, 0.15 + 0.04 * a);   // the hips and feet bladed, the shoulders nearly square behind the gun (turned as far as the hips, the chest carries the butt out past the eye: 23 cm off the middle, measured)
+    else set(0.32, 0.4 - HT.sq * a, 0.05, 0.15 + 0.04 * a);   // the hips and feet bladed, the shoulders nearly square behind the gun (turned as far as the hips, the chest carries the butt out past the eye: 23 cm off the middle, measured)
     if (cat === 'sniper' || cat === 'heavy') { W.lS += 0.04; W.bH += 0.06; }   // a heavy gun is held lower and tighter, the body more behind it
+    { const sb = clamp((r.slideL || 0) * HT.lblade, 0, 0.22) * (run || prone > 0.5 ? 0 : 1); W.bC += sb; W.bH += sb * 0.5; }   // a handguard out of reach: the support side turns forward, as a short-armed shooter blades up to a long gun
     W.cuR = 0.1 + 0.14 * a; W.cfR = 0.22 + 0.1 * a; W.cuL = 0.05; W.cfL = 0.42;   // the firing shoulder shrugs up into the stock, the other reaches for the handguard
   } else if (cls === 'pistol') {
     if (crouch) set(0.08, 0.08, mv ? 0.1 : 0.18, mv ? 0.34 : 0.28); else if (run) set(0, 0, 0.16, 0.2); else if (mv) set(0, 0.05, 0.06, 0.13); else set(0.1, 0.1, 0.04, 0.1 + 0.04 * a);
@@ -992,13 +1002,19 @@ function trunk(r, pitch, prone) {
 // to a mounted rifle. Checked by casting rays at the posed meshes (harness pose_diag.mjs GEO=1): the plate ends within
 // 3 cm of the cloth on the built soldier and on a heavy person, aimed, ready and crouched.
 const CAL = new Map();
+// The hold's numbers in one place (metres, radians; exported so the picture rig can try values). px, py: the pocket from the shoulder joint (inboard, below);
+// lift / inb: how far the butt may ride from it (3 cm in all: it went 11 cm to the throat to bring the sights to the eye); rollN, flexN, clav, rollS: how far the
+// head, collar bone and back go to the stock; ride: the pocket's share of the shoulder's shrug; toe: a high-sighted gun mounts by the toe of its plate;
+// r*: the firing palm on the grip (right, up, forward of the socket; its line; wrist give; elbow flare); l*: the support hand (palm's angle round the
+// handguard, sideways wrist bend, elbow, knuckle's place, reach as a share of the arm, how much a short reach turns the body); cup: a holding knuckle's least bend
+export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.5, clav: 0.2, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.55, lsig: 0, ldev: 0.75, lpx: -0.1, lk: 0.26, iter: 6, lreach: 0.95, lblade: 1.3, cup: 0.25, hipUp: 0.14 };
 function bodyCal(r) {
   let key = '', first = null; r.root.traverse((o) => { if (o.isSkinnedMesh && o.geometry.attributes.skinIndex && !first) { first = o; key = o.geometry.uuid; } });
   let c = CAL.get(key); if (c) return c;
   c = { p: new THREE.Vector3(0.14, 0.07, -0.12), gx: 0, gy: -0.5 };   // from the upper spine bone, in the chest's axes (right, up, back)
   try { const B = r.bones, top = B.Spine2 || B.Spine1, sh = B.RightShoulder, arm = B.RightArm; r.g.updateMatrixWorld(true);
     if (first && top && arm && sh && B.RightForeArm) { const F = frameOf(r, top, new THREE.Quaternion()), cR = new THREE.Vector3(1, 0, 0).applyQuaternion(F), cU = new THREE.Vector3(0, 1, 0).applyQuaternion(F), cF = new THREE.Vector3(0, 0, -1).applyQuaternion(F), v = new THREE.Vector3(), qs = sh.quaternion.clone(), qa = arm.quaternion.clone(), O = top.getWorldPosition(new THREE.Vector3()); let d = -1, n = 0, dx = -1, dy = -1;
-      const J = arm.getWorldPosition(new THREE.Vector3()).sub(O), jx = J.dot(cR) - 0.07, jy = J.dot(cU) - 0.03;
+      const J = arm.getWorldPosition(new THREE.Vector3()).sub(O), jx = J.dot(cR) - HT.px, jy = J.dot(cU) - HT.py; c.j = new THREE.Vector3(J.dot(cR), J.dot(cU), J.dot(cF));
       turnWorld(sh, cU, 0.25); turnWorld(sh, cF, -0.2); rotateWorld(arm, B.RightForeArm.getWorldPosition(new THREE.Vector3()).sub(arm.getWorldPosition(v)).normalize(), new THREE.Vector3().addScaledVector(cR, 0.2).addScaledVector(cU, -0.75).addScaledVector(cF, 0.6).normalize());
       r.root.traverse((m) => { if (!m.isSkinnedMesh || !m.geometry.attributes.skinIndex) return; const want = new Set(['Spine1', 'Spine2', 'RightShoulder', 'Neck'].map((k) => m.skeleton.bones.indexOf(B[k])).filter((i) => i >= 0)), si = m.geometry.attributes.skinIndex, P = m.geometry.attributes.position; m.skeleton.update();
         for (let i = 0; i < P.count; i++) { if (!want.has(si.getX(i))) continue; m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).sub(O); const x = v.dot(cR) - jx, y = v.dot(cU) - jy, z = v.dot(cF);
@@ -1142,7 +1158,7 @@ function legs(r, rt, rest, crouched, moving) {
   // move). The feet still go to the floor, but the hips only come down as far as the legs need to reach their stride,
   // plus 2 cm of give in the knees.
   const give = still ? 0 : r._gap > 0 ? 0.02 : 0;
-  const drop = Math.min(still ? 0.1 : 0.3, still && !crouched ? Math.max(hard, soft / n) + (rest ? 0 : 0.02) : Math.max(0, hard) + give) + (r.dipY || 0);   // + a landing / leg-hit dip (armed and still, the knees a little softer)
+  const drop = Math.min(still ? 0.1 : 0.3, still && !crouched ? Math.max(hard, soft / n) + (rest ? 0 : 0.02) : Math.max(crouched ? 0 : -HT.hipUp, hard) + give) + (r.dipY || 0);   // + a landing / leg-hit dip (armed and still, the knees a little softer)
   // crouching: the hips go to a height of their own, eased down and up over 0.28 s whatever the clips do: 0.555 m in a
   // moving crouch, 0.57 m down on one knee. With the back as the stance has it that puts the eyes at 1.15 to 1.17 m, the
   // sim's crouched eye height (1.168), and the head inside the crouched head box (1.08 to 1.34): the squat it replaces
@@ -1226,7 +1242,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     if (!r.dead) { r.dead = true; r.rag = r.rag || { t: 0, force: 1, head: false };
       // the body goes limp (ragdoll.js) from the pose it was in, pushed by the round's real momentum; past the tier's
       // number of bodies falling at once (or with no world yet), the death clip as before
-      if (RAG.W && r.model && ragActive() < RAG.cap) { const g = r.rag; if (startRagdoll(r, RAG.W, { dir: g.dir, imp: g.imp || 0, at: g.at || 'Chest', vel: g.vel, lost: r.lost })) RAG.live.add(r); }
+      if (RAG.W && (r.model || (r.bones && !r.noRag)) && ragActive() < RAG.cap) { const g = r.rag;   /* every body with the soldier's bones: the standard agents, the people and the built costumes (it used to be the standard agents alone: everyone else played the death clip) */ if (startRagdoll(r, RAG.W, { dir: g.dir, imp: g.imp || 0, at: g.at || 'Chest', vel: g.vel, lost: r.lost, blast: g.blast })) RAG.live.add(r); }
       if (!r.rd) { for (const a of Object.values(r.act)) a.stop(); const d = r.act.die; d.reset(); d.setLoop(THREE.LoopOnce); d.clampWhenFinished = true; d.timeScale = DIE_SPEED[r.rag.zone] || 1; d.play(); r.base = 'die'; }
     }
   } else {
@@ -1387,7 +1403,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   r.restGrip = false; r.wrapL = r.wrapR = null;
   if (r.reloadT > 0) r.reloadT -= dt;
   if (!r.dead && !emote && B.Head) limitJoints(r, NECK_ROM);   // the neck and head inside a person's range, whatever the holds asked of them
-  if (r.wound && !emote) woundPose(r, dt, ik2, turnWorld, rotateWorld);   // hit: a hand to the wound, a body that gives at the knees (hurt.js)
+  if (r.wound && !emote) { woundPose(r, dt, ik2, turnWorld, rotateWorld); if (r.wound.fd > 0 && !r.rd) ragdollTrack(r, dt); }   // hit: a hand to the wound, a body that gives at the knees (hurt.js); while it folds, where its joints are is noted, so the limp body starts with their speed
   // head props follow the head bone
   if (B.Spine2 && r.chest.visible) {   // the vest rides the upper spine
     B.Spine2.getWorldPosition(_v); r.g.worldToLocal(_v); r.chest.position.copy(_v);
@@ -1446,7 +1462,7 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
     grip.copy(gR).lerp(gA, hA).lerp(gRn, hR);
     if (RK) grip.addScaledVector(dirA, -RK.back);   // a pistol's kick comes back through the wrists and elbows
   } else {
-    const Bk = stock ? S.B.position : V().copy(R0).setZ(R0.z + 0.27 / s), cal = r.cal || (r.cal = bodyCal(r));   // no stock (a machine pistol, a sawn-off): held as if it had one, the grip a forearm in front of the shoulder
+    const Bk = stock ? V().copy(S.B.position) : V().copy(R0).setZ(R0.z + 0.27 / s), cal = r.cal || (r.cal = bodyCal(r)); if (stock) Bk.y -= clamp((Ek.y - Bk.y) * s - 0.1, 0, HT.toe) / s;   // sights high over the stock (a straight-line stock, an optic): the toe of the plate goes in the pocket and its heel stands above the shoulder, as shooters mount such a gun   // no stock (a machine pistol, a sawn-off): held as if it had one, the grip a forearm in front of the shoulder
     const N = B.Neck, H = B.Head, S1 = B.Spine1, CL = B.RightShoulder, Q0 = _hq;
     if (N) Q0[0].copy(N.quaternion); Q0[1].copy(H.quaternion); Q0[2].copy(top.quaternion); if (S1 && S1 !== top) Q0[3].copy(S1.quaternion); if (CL) Q0[4].copy(CL.quaternion);
     let lift = 0.012, inb = 0.012, rollN = 0, rollS = 0, flexN = 0, clav = 0;
@@ -1460,19 +1476,20 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
         if (N) { turnWorld(N, fwv, rollN); turnWorld(N, rtv, -flexN); } turnWorld(H, fwv, -0.35 * rollN); turnWorld(H, rtv, 0.5 * flexN);
         frameOf(r, top, _Fc); cR.set(1, 0, 0).applyQuaternion(_Fc); cU.set(0, 1, 0).applyQuaternion(_Fc); cF.set(0, 0, -1).applyQuaternion(_Fc);
       }
-      B.RightArm.getWorldPosition(shR); top.getWorldPosition(pocket).addScaledVector(cR, cal.p.x).addScaledVector(cU, cal.p.y).addScaledVector(cF, -cal.p.z);
-      { const by = -0.015 * (1 - hA) + lift * hA - 0.065 * hR, bx = -inb * hA - 0.03 * (1 - hA) + 0.06 * hR; butt.copy(pocket).addScaledVector(cU, by).addScaledVector(cR, bx).addScaledVector(cF, cal.gx * bx + cal.gy * by); }   // on the chest's own surface there
+      B.RightArm.getWorldPosition(shR); top.getWorldPosition(pocket); if (cal.j) { _t1.copy(shR).sub(pocket); pocket.addScaledVector(cU, HT.ride * (_t1.dot(cU) - cal.j.y)).addScaledVector(cF, HT.ride * (_t1.dot(cF) - cal.j.z)); }   // the pocket is flesh under the collar bone: it rides up and forward with the shrugged shoulder, 40% of the joint's own travel (it lies that far along the collar bone)
+      pocket.addScaledVector(cR, cal.p.x).addScaledVector(cU, cal.p.y).addScaledVector(cF, -cal.p.z);
+      { const by = -0.012 * (1 - hA) + lift * hA - 0.065 * hR, bx = -inb * hA - 0.016 * (1 - hA) + 0.06 * hR; butt.copy(pocket).addScaledVector(cU, by).addScaledVector(cR, bx).addScaledVector(cF, cal.gx * bx + cal.gy * by); }   // on the chest's own surface there
       grip.copy(butt).sub(off(Bk, _t1));
       if (hA < 0.02) break;
       eyeAt(r, eye); sgt.copy(grip).add(off(Ek, _t1)); miss.copy(sgt).addScaledVector(dir, eye.sub(sgt).dot(dir)).sub(eyeAt(r, eye));   // how far the eye is off the line through the sights
       let mU = miss.dot(uA), mR = miss.dot(rA); r.sightMiss = Math.hypot(mU, mR);
       if (it === 4) break;
-      { const g = it === 3 ? 1 : 0.35, l1 = clamp(lift - (it === 3 ? 1 : 0.18) * mU, -0.03, 0.085), i1 = clamp(inb + g * mR, 0, 0.078); mU += l1 - lift; mR -= i1 - inb; lift = l1; inb = i1; }   // the gun gives: the butt inboard and a little high in the pocket (all it can on the last pass)
+      { const g = it === 3 ? 1 : 0.35, l1 = clamp(lift - (it === 3 ? 1 : 0.18) * mU, HT.liftLo, HT.liftHi), i1 = clamp(inb + g * mR, 0, HT.inbHi); mU += l1 - lift; mR -= i1 - inb; lift = l1; inb = i1; }   // the gun gives: the butt inboard and a little high in the pocket (all it can on the last pass)
       if (it === 3) continue;
-      rollS = clamp(rollS + mR * 0.9 * hA, -0.04, 0.1); rollN = clamp(rollN + mR * 4 * hA, -0.12, 0.36);   // the head goes to the stock
-      flexN = clamp(flexN - mU * 9 * hA, -0.1, 0.56); clav = clamp(clav - mU * 3.5 * hA, 0, 0.14);        // forward and down onto it, the shoulder shrugging up
+      rollS = clamp(rollS + mR * 0.9 * hA, -0.04, HT.rollS); rollN = clamp(rollN + mR * 4 * hA, -0.12, HT.rollN);   // the head goes to the stock
+      flexN = clamp(flexN - mU * 9 * hA, -0.1, HT.flexN); clav = clamp(clav - mU * 3.5 * hA, 0, HT.clav);        // forward and down onto it, the shoulder shrugging up
     }
-    if (hA < 0.02) r.sightMiss = 0;
+    if (hA < 0.02) r.sightMiss = 0; r.hd = { lift, inb, rollN, rollS, flexN, clav };
     { const la = shR.distanceTo(B.RightForeArm.getWorldPosition(_t1)) + B.RightForeArm.getWorldPosition(_t1).distanceTo(B.RightHand.getWorldPosition(_t2)), w = _t1.copy(grip).addScaledVector(dir, -0.07).addScaledVector(uA, -0.04), shL = B.LeftArm.getWorldPosition(_t2), w2 = _t3.copy(grip).addScaledVector(dir, 0.01).addScaledVector(rA, -0.03); let bed = 0;
       for (; bed < 0.1 && (w.distanceTo(shR) > 0.92 * la || (bed < 0.1 && w2.distanceTo(shL) > 0.95 * la)); bed += 0.005) { w.addScaledVector(dir, -0.005); w2.addScaledVector(dir, -0.005); grip.addScaledVector(dir, -0.005); }
       r.bedIn = bed; }   // a stock longer than the arms allow (the built guns' 40 cm against the models' 30 to 35): the butt beds deeper, up to 10 cm, so the firing elbow keeps its bend and the other hand reaches the gun in front of the trigger guard
@@ -1483,27 +1500,46 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
   tg.position.copy(grip); r.g.worldToLocal(tg.position);
   gm.position.copy(R0).multiplyScalar(s).negate();
   tg.updateMatrixWorld(true);
-  const shR = B.RightArm.getWorldPosition(V()), shL = B.LeftArm.getWorldPosition(V()), flare = pistol ? 0.4 : heavy ? 0.45 : 0.7;
+  const shR = B.RightArm.getWorldPosition(V()), shL = B.LeftArm.getWorldPosition(V()), flare = pistol ? 0.4 : heavy ? 0.45 : HT.flare;
   (r._gd || (r._gd = new THREE.Vector3())).copy(dir); (r._gu || (r._gu = new THREE.Vector3())).copy(yA); r._gun = gm;
   r.wrapR = { p: V().copy(grip), d: V().copy(yA).multiplyScalar(-0.988).addScaledVector(dir, -0.156).normalize(), rad: pistol ? 0.019 : 0.022 };
-  r.lastMiss = reachPalm(r, 'Right', V().copy(grip).addScaledVector(xA, 0.03).addScaledVector(yA, pistol ? -0.012 : -0.045).addScaledVector(dir, pistol ? 0 : -0.008), V().copy(dir).addScaledVector(yA, pistol ? 0.12 : 0.28).addScaledVector(xA, -0.22), V().copy(xA).negate(),   // (a long gun's socket is the top of its pistol grip, 4 cm under the receiver: the palm closes on the grip below it, not on the receiver)
-    V().copy(shR).addScaledVector(up, -1).addScaledVector(xA, flare).addScaledVector(dir, -0.25), 0.3);   // elbow down and a little out
+  // the firing hand: the palm lies on the grip's right side with its heel behind the back strap, the knuckles stand in a row down the front strap (along the grip's own rake), so the hand's line runs forward along the bore; the wrist cocks to get there, as it does on a real rifle
+  r.lastMiss = reachPalm(r, 'Right', V().copy(grip).addScaledVector(xA, pistol ? 0.03 : HT.rx).addScaledVector(yA, pistol ? -0.012 : HT.ry).addScaledVector(dir, pistol ? 0 : HT.rz), V().copy(dir).addScaledVector(yA, pistol ? 0.12 : HT.rfy).addScaledVector(xA, pistol ? -0.22 : HT.rfx), V().copy(xA).negate(),
+    V().copy(shR).addScaledVector(up, -1).addScaledVector(xA, flare).addScaledVector(dir, -0.25), pistol ? 0.3 : HT.rst);   // elbow down and a little out
   { const ms = r.lastMiss; if (ms && ms.lengthSq() > 1e-4) { grip.add(ms); if (r.wrapR) r.wrapR.p.add(ms); tg.position.copy(grip); r.g.worldToLocal(tg.position); tg.updateMatrixWorld(true); r.holdErr.Right = 0; } }   // the arm came up short: the gun goes to the hand (never a gap)
   r.restGrip = true;
   const hasFore = !pistol && S.L && S.L.visible !== false;
-  let fore, fW, nW;
+  let fore, fW, nW, lw = null; const hlL = B.LeftHandMiddle1 ? B.LeftHand.getWorldPosition(_t2).distanceTo(B.LeftHandMiddle1.getWorldPosition(_t4)) : 0.1;
   if (!hasFore) { fore = V().copy(grip).addScaledVector(xA, -0.045).addScaledVector(yA, -0.03).addScaledVector(dir, 0.01); fW = V().copy(dir).addScaledVector(yA, -0.15); nW = V().copy(xA); }   // a pistol (or a gun with nothing in front of the grip): the other hand wraps the firing hand
   else {
-    fore = gm.localToWorld(V().copy(S.L.position)).addScaledVector(yA, -0.024 + 0.044 * hR).addScaledVector(xA, -0.028); fW = V().copy(dir).multiplyScalar(0.55 - 0.05 * hR).addScaledVector(xA, 0.6).addScaledVector(yA, 0.55 - 1.15 * hR); nW = V().copy(yA).multiplyScalar(0.55 - 1.15 * hR).addScaledVector(xA, 0.83);   // (carried low at a run, the hand lies over the handguard from above and outside)   // the palm cups the handguard from below and outside
-    const reach = (0.93 + 0.02 * hR) * (shL.distanceTo(B.LeftForeArm.getWorldPosition(_t1)) + B.LeftForeArm.getWorldPosition(_t1).distanceTo(B.LeftHand.getWorldPosition(_t2))), back = Math.max(0, _t1.copy(fore).sub(grip).dot(dir) - 0.06), wo = _t3.copy(fW).normalize().multiplyScalar(-0.08);   // (the wrist sits 8 cm behind the palm's middle)
-    for (let k = 0, st = back / 20; k < 20 && _t1.copy(fore).add(wo).distanceTo(shL) > reach; k++) fore.addScaledVector(dir, -st);   // out of reach with a bent elbow: the hand slides back along the handguard, as far as the magazine well
+    // the other hand takes the handguard as a hand takes a bar: the palm against its underside, a little to the near side, the fingers
+    // going under and up the far side, the thumb up the near side. The hand's line may swing in the palm's plane to lie along the
+    // forearm (reachPalm), so the wrist bends back but not sideways. (At a run the hand lies over the top instead.)
+    const ud = gm.userData, hw = clamp((ud.foreR || 0.024) * s, 0.017, 0.032), cx = V().copy(gm.localToWorld(V().copy(S.L.position))).addScaledVector(yA, hw), ph = HT.lphi, e = V().copy(yA).multiplyScalar(-Math.cos(ph)).addScaledVector(xA, -Math.sin(ph)), t = V().copy(xA).multiplyScalar(Math.cos(ph)).addScaledVector(yA, -Math.sin(ph));
+    fW = V().copy(t).multiplyScalar(Math.cos(HT.lsig)).addScaledVector(dir, Math.sin(HT.lsig)); nW = V().copy(e).negate();
+    fore = V().copy(cx).addScaledVector(yA, -(hw + 0.01) * Math.cos(HT.lk)).addScaledVector(xA, (hw + 0.01) * Math.sin(HT.lk));   // where the middle finger's knuckle goes: under the handguard, just past its middle
+    if (hR > 0.001) { const eR = V().copy(yA).multiplyScalar(0.55).addScaledVector(xA, -0.83), fR = V().copy(dir).multiplyScalar(0.5).addScaledVector(xA, 0.6).addScaledVector(yA, -0.6); e.lerp(eR, hR).normalize(); fW.lerp(fR, hR).normalize(); nW.copy(e).negate(); fore.lerp(_t1.copy(cx).addScaledVector(eR, hw + 0.012), hR); }   // carried low at a run, the palm lies on the handguard from above and outside
+    // out of reach with a bent elbow: the hand slides back along the handguard, as far as the handguard goes (ud.foreBack: clear of the magazine); only an arm too short even for that goes on to the magazine well
+    const reach = (HT.lreach - 0.03 * hR) * (shL.distanceTo(B.LeftForeArm.getWorldPosition(_t1)) + B.LeftForeArm.getWorldPosition(_t1).distanceTo(B.LeftHand.getWorldPosition(_t2))), ahead = _t1.copy(fore).sub(grip).dot(dir), hl = hlL, wo = _t3.copy(dir).multiplyScalar(-0.8 * hl).addScaledVector(t, -0.55 * hl).addScaledVector(e, 0.02).lerp(_t4.copy(fW).multiplyScalar(-0.085), hR);   // (the wrist lies a hand's length from the knuckle: behind it, to the near side and below)
+    const lim1 = Math.max(0, ahead - Math.max(0.15, (ud.foreBack || 0.2) * s)), lim2 = Math.max(0, ahead - 0.06); let sl = 0;
+    for (const st = 0.01; sl < lim2 && _t1.copy(fore).add(wo).distanceTo(shL) > reach; ) { const d = Math.min(st, (sl < lim1 ? lim1 : lim2) - sl); fore.addScaledVector(dir, -d); cx.addScaledVector(dir, -d); sl += d; if (d < 1e-5) break; }
+    if (ud.foreY !== undefined) { const dy = (ud.foreY - S.L.position.y) * s * ease(clamp(sl / 0.06, 0, 1)); fore.addScaledVector(yA, dy); cx.addScaledVector(yA, dy); }   // back from the socket the underside is where the model has it there (the socket can sit on a foregrip or a rail)
+    if (r.extraL && r.extraGun === gm) { const d = Math.min(r.extraL, lim2 - sl); if (d > 0) { fore.addScaledVector(dir, -d); cx.addScaledVector(dir, -d); sl += d; } }
+    r.slideL = sl; r.shortL = Math.max(0, sl - lim1);   // (stanceStep turns the support side forward by what the hand had to give)
+    lw = { p: cx, d: V().copy(dir), rad: hw, lim: lim2 };
   }
   if (RS && B.Hips) {   // reload, by class of weapon: the left hand goes to the mag pouch and brings a fresh one up; a shotgun's hand feeds the port under the receiver; a belt-fed's goes over the feed cover
     const to = RS.to === 'port' ? V().copy(grip).addScaledVector(dir, 0.1).addScaledVector(yA, -0.07).addScaledVector(xA, -0.03) : RS.to === 'top' ? V().copy(grip).addScaledVector(dir, 0.12).addScaledVector(yA, 0.11).addScaledVector(xA, -0.04) : B.Hips.getWorldPosition(V()).addScaledVector(rtv, -0.18).addScaledVector(up, 0.05);
     fore.lerp(to, RS.to === 'pouch' ? rOut : Math.min(1, rOut * 1.6));
   }
-  r.wrapL = r.reloadT > 0 ? null : !hasFore ? { p: V().copy(grip), d: V().copy(r.wrapR.d), rad: 0.042 } : { p: V().copy(fore).addScaledVector(yA, 0.03 - 0.06 * hR).addScaledVector(xA, 0.045), d: V().copy(dir), rad: 0.024 };   // pistol: round the firing hand
-  reachPalm(r, 'Left', fore, fW, nW, V().copy(shL).addScaledVector(up, -1).addScaledVector(xA, hasFore ? -0.55 : -0.4).addScaledVector(dir, hasFore ? 0.1 : -0.25), RS ? 0.3 + 1.4 * Math.min(1, rOut * 1.6) : hasFore ? 0.3 + 0.8 * hR : 0.4);   // elbow down under the gun
+  r.wrapL = r.reloadT > 0 ? null : !hasFore ? { p: V().copy(grip), d: V().copy(r.wrapR.d), rad: 0.042 } : lw;   // pistol: round the firing hand
+  const lpole = V().copy(shL).addScaledVector(up, -1).addScaledVector(xA, hasFore ? HT.lpx : -0.4).addScaledVector(dir, hasFore ? 0.1 : -0.25);
+  reachPalm(r, 'Left', fore, fW, nW, lpole, RS ? 0.3 + 1.4 * Math.min(1, rOut * 1.6) : hasFore ? (hR > 0.5 ? 1.1 * hR : 0) : 0.4, hasFore && !RS ? HT.ldev : 0, hasFore && !RS ? 0.45 * hlL * (1 - hR) : 0);   // (the bar lies across the roots of the fingers, not the middle of the palm)   // elbow down under the gun
+  if (hasFore && !RS && lw) {   // the wrist is where the solved hand puts it, not where it was guessed: an arm that ended straighter than asked slides the hand back by the difference and closes again (the extra is kept for this gun, and eases off when the arm has room)
+    const la = B.LeftArm.getWorldPosition(_t1).distanceTo(B.LeftForeArm.getWorldPosition(_t3)) + _t3.distanceTo(B.LeftHand.getWorldPosition(_t2)), ext = _t1.distanceTo(_t2) / la, want = HT.lreach - 0.03 * hR, room = lw.lim - r.slideL;
+    if (ext > want + 0.012 && room > 0.002) { const d = Math.min(room, (ext - want) * la * 1.4); fore.addScaledVector(dir, -d); lw.p.addScaledVector(dir, -d); r.slideL += d; r.extraL = (r.extraGun === gm ? r.extraL || 0 : 0) + d; r.extraGun = gm; reachPalm(r, 'Left', fore, fW, nW, lpole, 0, HT.ldev, 0.45 * hlL * (1 - hR)); }
+    else if (ext < want - 0.03 && r.extraL) r.extraL *= 0.97;
+  }
 }
 // ---- empty hands: the arms hang from the shoulders with a soft elbow and swing against the legs (walking), or pump
 // with the elbows bent (running); crouched they come forward over the thighs. (The clips' own arms hold a rifle that
@@ -1729,7 +1765,7 @@ function logBody(B, hq) {
 
 // joke agents keep their signature headgear, worn over the soldier's helmet (local origin = the head bone)
 let hatMat = null;
-function hat(head, L, onHead = false) {   // onHead: on a bare human head (the face must stay open), not over the soldier's helmet
+function hat(head, L, onHead = false, personHead = false) {   // onHead: on a bare human head (the face must stay open), not over the soldier's helmet
   if (!hatMat) hatMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'dyn');
   const c = L.hatColor || '#333', parts = [];
   const add = (geo, col, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
@@ -1744,7 +1780,22 @@ function hat(head, L, onHead = false) {   // onHead: on a bare human head (the f
     case 'beak': add(new THREE.ConeGeometry(0.045, 0.16, 8), c, 0, 0.13, -0.17, -Math.PI / 2); break;
     case 'stem': add(new THREE.CylinderGeometry(0.016, 0.022, 0.12, 6), c, 0.01, 0.33, 0, 0, 0, -0.2); break;
     case 'mullet': add(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, onHead ? 0.25 : 0.2, 0.01, 0, 0, 0, onHead ? 0.9 : 1, onHead ? 0.8 : 1, 1); add(new THREE.BoxGeometry(0.2, 0.2, 0.06), c, 0, 0.05, 0.12); break;   // business up front, party in the back
-    case 'headset': add(new THREE.TorusGeometry(0.135, 0.014, 6, 16, Math.PI), c, 0, 0.18, 0); for (const sd of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 12), c, sd * 0.135, 0.13, 0, 0, 0, Math.PI / 2); add(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), c, -0.11, 0.08, -0.08, 0.9, 0, 0); break;
+    case 'headset': if (personHead) {   // on a person's head, at its own measure (ears 9.9 cm out, 20.5 cm above this group's origin and 2 cm forward; hair to 35 cm): a padded band over the crown, two cups on the ears, a short boom to the mouth
+        const ex = 0.097, ey = 0.205, ez = -0.02, a = ex + 0.022, top = 0.35, b = top - (ey + 0.02), acc = L.body || '#3a8a2a', pad = '#' + new THREE.Color(c).lerp(new THREE.Color('#555'), 0.35).getHexString();
+        const at = (t) => [a * Math.cos(t), ey + 0.02 + b * Math.sin(t)], N = 14, t0 = 0.2;
+        for (let k = 0; k < N; k++) { const ta = t0 + (Math.PI - 2 * t0) * k / N, tb = t0 + (Math.PI - 2 * t0) * (k + 1) / N, A = at(ta), Bq = at(tb), len = Math.hypot(Bq[0] - A[0], Bq[1] - A[1]), ang = Math.atan2(Bq[1] - A[1], Bq[0] - A[0]), mid = Math.abs((ta + tb) / 2 - Math.PI / 2) < 0.62;
+          add(new THREE.BoxGeometry(len * 1.12, 0.006, 0.026), c, (A[0] + Bq[0]) / 2, (A[1] + Bq[1]) / 2, ez, 0, 0, ang);                                                                      // the band
+          if (mid) add(new THREE.BoxGeometry(len * 1.1, 0.009, 0.032), pad, (A[0] + Bq[0]) / 2 * 0.955, ey + 0.02 + ((A[1] + Bq[1]) / 2 - ey - 0.02) * 0.955, ez, 0, 0, ang); }   // its cushion, on the hair
+        for (const sd of [-1, 1]) {
+          add(new THREE.BoxGeometry(0.006, 0.06, 0.012), c, sd * (a + 0.001), ey + 0.03, ez);                                                 // the slider the cup hangs from
+          add(new THREE.CylinderGeometry(0.037, 0.043, 0.024, 18), c, sd * (ex + 0.022), ey, ez, 0, 0, sd * -Math.PI / 2, 1.14, 1, 1);        // the cup's shell, taller than wide
+          add(new THREE.CylinderGeometry(0.024, 0.026, 0.004, 16), acc, sd * (ex + 0.035), ey, ez, 0, 0, sd * -Math.PI / 2, 1.14, 1, 1);      // its cap, in the wearer's colour
+          add(new THREE.TorusGeometry(0.029, 0.012, 8, 18), pad, sd * (ex + 0.004), ey, ez, 0, Math.PI / 2, 0, 1, 1.14, 1); }                 // the ear cushion
+        { const A = new THREE.Vector3(-(ex + 0.02), ey - 0.03, ez - 0.03), Bq = new THREE.Vector3(-0.058, 0.146, -0.152), d = Bq.clone().sub(A), boom = new THREE.CylinderGeometry(0.0032, 0.0032, d.length(), 6);
+          boom.applyMatrix4(new THREE.Matrix4().compose(A.clone().add(Bq).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()), new THREE.Vector3(1, 1, 1))); add(boom, c, 0, 0, 0);
+          add(new THREE.SphereGeometry(0.0095, 10, 8), pad, Bq.x, Bq.y, Bq.z, 0, 0.5, 0, 1, 1, 1.5); }                                        // the microphone's foam, beside the mouth
+        break; }
+      add(new THREE.TorusGeometry(0.135, 0.014, 6, 16, Math.PI), c, 0, 0.18, 0); for (const sd of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 12), c, sd * 0.135, 0.13, 0, 0, 0, Math.PI / 2); add(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), c, -0.11, 0.08, -0.08, 0.9, 0, 0); break;
     case 'toque': if (L.ushanka && onHead) {   // a fur hat: a low crown, the flaps folded up all round and tied on top, a brass badge
         const fur = '#' + new THREE.Color(c).multiplyScalar(1.28).getHexString();
         add(new THREE.SphereGeometry(0.125, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.222, 0, 0, 0, 0, 0.97, 0.74, 1.1);
