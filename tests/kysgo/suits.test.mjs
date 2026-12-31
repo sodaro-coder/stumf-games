@@ -30,5 +30,9 @@ export default async function () {
   check('the scanned operator model is drawn only until the person body has loaded (and on tiers without people)', /MD = isHuman\(L\) && L\.plain && hq && !\(L\.person && personReady\(/.test(cs));
   // hair under a cap
   check('hair inside a cap\'s crown is not drawn (people.js discards it above the band capParts draws, in the hat frame from the head bone at rest; every body with a cap, any cap look)', /if \(hr < 0\.2 && hq\.y > pHat2\.x - pHat2\.y \* pow\(/.test(ps) && /return t === 'cap' \? \[0\.2435, 0\.032, \(f\[0\] \+ f\[1\]\) \/ 2/.test(cs) && /YF = 0\.2435, DB = 0\.032/.test(cs) && /hatClip: hc/.test(cs));
+  // knife blades: polished steel (metalness 1) shows only what it reflects. The game gives every place a built knife is drawn a reflection map: your own view
+  // (vmScene, beside the map's), the item pictures (the studio's); in other hands it is the real Ka-Bar (coated blade). The check rig's studio has none (black there only)
+  const gs = readFileSync(new URL('game.js', K), 'utf8'), th = readFileSync(new URL('thumbs.js', K), 'utf8'), ms = readFileSync(new URL('models.js', K), 'utf8');
+  check('knives: every scene that draws a built knife has a reflection map (the view model\'s with the map\'s, the thumbnails\' studio); third person shows the real Ka-Bar', /scene\.environment = envRT\.texture; vmScene\.environment = envRT\.texture;/.test(gs) && /sc\.environment = env\.texture/.test(th) && /cat === 'knife' \? makeKnife\(null, null, undefined, undefined, false\)/.test(ms) && /if \(kb\) realGun\(g, 'kabar', 'knife'/.test(ms));
   check('plush cloth: matte, a wide soft sheen, a short pile; patterns combine (the hot dog\'s mustard over the zip)', /plush: \{ rough: 1, weave: 'nap'/.test(ps) && /patCode = \(p\)/.test(ps) && /zip: 'if \(vRest\.y > 2\.0\)/.test(ps));
 }
