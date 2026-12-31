@@ -1,0 +1,9 @@
+{
+ "about": "Lines the preview scan (make.mjs scan) may pass although they look like personal details. Each was read in its file: all four are made-up places in the game's story or an on-screen keyboard row. Add a line only after reading where it comes from.",
+ "allow": [
+  "street address: 14 Mustard Street",
+  "street address: 9 Alder Court",
+  "street address: 9 Alder Drive",
+  "phone: '1234567890'"
+ ]
+}
