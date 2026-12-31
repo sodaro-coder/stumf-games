@@ -2798,7 +2798,9 @@ export default function start({ cfg, E, N, smoke }) {
         const k1 = Math.max(0, Math.min(1, k0 + (won ? 0.07 : draw ? 0 : -0.07) + (kd > 1.3 ? 0.04 : kd < 0.7 ? -0.04 : 0)));
         localStorage.setItem('kysgo_skill', k1.toFixed(3)); toast(`Adaptive bots: ${Math.round(k1 * 100)}/100 next match`);
       } catch (e) { /* private mode */ }
+      const err0 = profile.err; profile.err = '';   // a reward call that fails leaves its reason here (backend.js) and pays 0: the end screen must not call that the daily limit
       const res = await profile.matchDone({ ...stats, k: mine.k, d: mine.d, hs: mine.hs, mvp: mine.mvp, win: won ? 1 : 0, draw, rounds: st.round, botsOnly: humans <= 1 });
+      const lost = profile.signedIn && res.coins === 0 && profile.err ? String(profile.err).slice(0, 60) : ''; if (!profile.err) profile.err = err0;
       const K = MODES[mode].kind || '';
       const ach = await profile.achievements({ knife: stats.knife | 0, ace: stats.ace | 0, clutch: stats.clutch | 0, kz: stats.kz | 0, armsWin: K === 'arms' && won ? 1 : 0, dmWin: K === 'dm' && won ? 1 : 0,
         retakeWins: K === 'retake' && won ? 1 : 0, ranked: ranked ? 1 : 0, zedWave: K === 'zombies' && match ? match.wave | 0 : 0 }).catch(() => []);
@@ -2815,7 +2817,7 @@ export default function start({ cfg, E, N, smoke }) {
           if (r.up && !pl) toast('🏆 RANK UP: ' + R.name); }
         else if (r && r.error) rk = ' · ranked result not saved: ' + r.error;
       }
-      set(`+${res.coins} coins · +${res.xp} XP${res.coins === 0 && profile.signedIn ? ' (daily coin limit reached)' : ''}${lv.length ? ' · ' + lv.join(' · ') : ''}${rk}`);
+      set(`+${res.coins} coins · +${res.xp} XP${lost ? ` (not saved: ${lost})` : res.coins === 0 && profile.signedIn ? ' (daily coin limit reached)' : ''}${lv.length ? ' · ' + lv.join(' · ') : ''}${rk}`);
     }
     function quit(next) {
       ended = true; saveGunXp(); audio.background(false);
