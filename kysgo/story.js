@@ -132,6 +132,16 @@ export const STORY_LOOKS = {
   dale_later: { person: { n: 'dale_later', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#2a2622', hair: '#8a8580', beard: '#8a8580', brows: '#8a8078' } }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'none', shoes: '#2a2622', face: { hair: 'short', hairColor: '#8a8580', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' } },
   wiener_off: { person: { n: 'wiener_off', stubble: 0.3, tint: { top: '#e8e2d0', legs: '#5a4a3a', shoes: '#3a3028', hair: '#3a2618', beard: '#4a2e1a', brows: '#3a2618' } }, body: '#e8e2d0', legs: '#5a4a3a', head: '#d39b7a', hat: 'none', short: true, shoes: '#3a3028', face: { hair: 'buzz', hairColor: '#3a2618', beard: 'mustache', beardColor: '#4a2e1a' } },
   pudding_home: { person: { n: 'pudding', tint: { top: '#6a8a9a', legs: '#3a4458', shoes: '#e4e4e0', hair: '#c8a060', brows: '#9a7a48' } }, body: '#6a8a9a', legs: '#3a4458', head: '#d8a882', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#c8a060', beard: 'none', browColor: '#9a7a48' } },
+  // Take Fourteen's Brotherhood wear the squad's own cap (Ricky's, the same model and colour): "Huh. That's one of our hats." (the merch comes from the same people)
+  brotherhood_a: { person: { n: 'man_work', stubble: 0.5, tint: { top: '#5a5444', legs: '#3a3a34', shoes: '#2a2622', hair: '#2a1c14', brows: '#2a1c14' } }, body: '#5a5444', legs: '#3a3a34', head: '#c89a74', hat: 'cap', hatColor: '#e8c020', shoes: '#2a2622', face: { hair: 'short', hairColor: '#2a1c14', beard: 'none' } },
+  brotherhood_b: { person: { n: 'man_tee', skin: 'middleage_darkskinned_male_diffuse', stubble: 0.8, tint: { top: '#6a3a2a', legs: '#2e3440', shoes: '#e4e4e0', hair: '#141010', brows: '#141010' } }, body: '#6a3a2a', legs: '#2e3440', head: '#8a5a3a', hat: 'cap', hatColor: '#e8c020', shoes: '#e4e4e0', face: { hair: 'buzz', hairColor: '#141010', beard: 'none' } },
+  brotherhood_c: { person: { n: 'man_gloves', skin: 'young_lightskinned_male_diffuse2', tint: { top: '#3a4a3a', legs: '#4a4236', gloves: '#2a2622', shoes: '#3a3028', hair: '#6a4a2a', brows: '#5a3a1a' } }, body: '#3a4a3a', legs: '#4a4236', head: '#e0b896', hat: 'cap', hatColor: '#e8c020', shoes: '#3a3028', face: { hair: 'short', hairColor: '#6a4a2a', beard: 'none' } },
+  // the new faces of the script: the director of the ad (a headset, a black polo), the parking clerk, the accountant on his wedding day, two dads at the grill
+  director: { person: { n: 'man_polo', skin: 'middleage_lightskinned_male_diffuse', stubble: 0.6, tint: { top: '#1c1c20', legs: '#b8a888', shoes: '#e4e4e0', hair: '#5a4a3a', brows: '#4a3a2a' } }, body: '#1c1c20', legs: '#b8a888', head: '#e0b896', hat: 'headset', hatColor: '#1a1a1a', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#5a4a3a', beard: 'none' } },
+  clerk: { person: { n: 'woman_office', tint: { top: '#7a9ab8', legs: '#3a3a4a', hair: '#3a2618', brows: '#3a2618', shoes: '#2a2a2a' } }, body: '#7a9ab8', legs: '#3a3a4a', head: '#d8a882', hat: 'none', shoes: '#2a2a2a', face: { hair: 'short', hairColor: '#3a2618', beard: 'none' } },
+  accountant: { person: { n: 'man_suit', skin: 'young_lightskinned_male_diffuse', tint: { hair: '#8a6a3a', brows: '#7a5a2a' } }, body: '#2a2a34', legs: '#2a2a34', head: '#e8c4a8', hat: 'none', shoes: '#0e0e10', face: { hair: 'short', hairColor: '#8a6a3a', beard: 'none' } },
+  dad_a: { person: { n: 'man_polo', skin: 'middleage_darkskinned_male_diffuse', stubble: 0.7, tint: { top: '#3a6a9a', legs: '#c8b898', shoes: '#e4e4e0', hair: '#141010', brows: '#141010' } }, body: '#3a6a9a', legs: '#c8b898', head: '#8a5a3a', hat: 'none', shoes: '#e4e4e0', face: { hair: 'buzz', hairColor: '#141010', beard: 'none' } },
+  dad_b: { person: { n: 'man_sweater', skin: 'middleage_lightskinned_male_diffuse2', stubble: 0.4, tint: { top: '#8a3a3a', legs: '#3a4458', shoes: '#3a3028', hair: '#8a7a6a', brows: '#6a5a4a' } }, body: '#8a3a3a', legs: '#3a4458', head: '#e0b896', hat: 'none', shoes: '#3a3028', face: { hair: 'short', hairColor: '#8a7a6a', beard: 'none' } },
   // the Velvet Rope's dancers, now the Brotherhood's: bikinis, big hair, and bomb vests
   dancer_a: { body: '#d8a07a', legs: '#d8a07a', head: '#d8a07a', bikini: '#ff2fa0', hat: 'bob', hatColor: '#f2d060', bombvest: true },
   dancer_b: { body: '#7a4e36', legs: '#7a4e36', head: '#7a4e36', bikini: '#30e0ff', hat: 'bob', hatColor: '#1a1210', bombvest: true },
@@ -170,7 +180,7 @@ export const CHAPTERS = [
         { kind: 'interact', targets: 1, zone: 'Armory' },
         { kind: 'reach', zone: 'Parade Ground' },
       ] },
-    { id: 'm2', tier: 0,
+    { id: 'm2', tier: 0, enemyLooks: ['brotherhood_a', 'brotherhood_b', 'brotherhood_c'], actors: [{ id: 'director', look: 'director', zone: 'CT Yard', name: 'The Director' }],   // the range is a film set (setpieces.js)
       objectives: [
         { kind: 'reach', zone: 'Firing Line' },
         { kind: 'clear', zone: 'Lanes', count: 12 },
@@ -301,7 +311,7 @@ export const CHAPTERS = [
       ] },
   ] },
   { id: 'c7', map: 'hospital', missions: [
-    { id: 'o1', tier: 5, boss: true, featured: 'cancer', vision: '', music: '', loadout: { cancer: { guns: [], armor: false } }, speed: { cancer: 0.82 }, enemyLook: 'security', enemyNames: ['Security', 'Security', 'Night Security', 'Head of Security'], actors: [{ id: 'doctor', look: 'doctor', zone: 'Oncology', name: 'Dr. Adebayo' }],
+    { id: 'o1', tier: 5, boss: true, featured: 'cancer', vision: '', music: '', loadout: { cancer: { guns: [], armor: false } }, speed: { cancer: 0.82 }, enemyLook: 'security', enemyNames: ['Security', 'Security', 'Night Security', 'Head of Security'], actors: [{ id: 'doctor', look: 'doctor', zone: 'Oncology', name: 'Dr. Adebayo' }, { id: 'clerk', look: 'clerk', zone: 'Lobby', name: 'The Clerk' }],
       objectives: [
         { kind: 'reach', zone: 'Corridor' },
         { kind: 'reach', zone: 'Stairs' },
@@ -390,7 +400,7 @@ export const CHAPTERS = [
         { kind: 'collect', item: 'shipping seal', count: 3 },
         { kind: 'interact', sceneAfter: true, targets: 1, zone: 'Church' },
       ] },
-    { id: 's2', tier: 6, absent: ['cancer'],
+    { id: 's2', tier: 6, absent: ['cancer'], actors: [{ id: 'accountant', look: 'accountant', zone: 'A Site', name: 'The Accountant' }],
       objectives: [
         { kind: 'stealth', zone: 'Church', guards: 6 },
         { kind: 'intel', zone: 'Apartments', answer: 'Ledger: "Catering"', options: ['Ledger: "Flowers"', 'Ledger: "Catering"', 'Ledger: "Open Bar"'], guards: 3 },
@@ -425,7 +435,7 @@ export const CHAPTERS = [
       ] },
     // A year later. Nobody is armed and nothing attacks. Ricky is the one missing now (his player is Pudding); Cancer is
     // back, under his own name. The three goals stand where the old ones stood, so a save made here still fits.
-    { id: 's6', tier: 6, absent: ['ricky'], somber: true, calm: true, lead: 'cancer', names: { cancer: 'Dale' }, look: { cancer: 'dale_later', wiener: 'wiener_off', recruit: 'pudding_home' }, sceneCap: 300, loadout: { all: { guns: [], noKnife: true, armor: false } },
+    { id: 's6', tier: 6, absent: ['ricky'], somber: true, calm: true, lead: 'cancer', names: { cancer: 'Dale' }, look: { cancer: 'dale_later', wiener: 'wiener_off', recruit: 'pudding_home' }, sceneCap: 300, loadout: { all: { guns: [], noKnife: true, armor: false } }, actors: [{ id: 'dad_a', look: 'dad_a', zone: 'Park Stairs', name: 'A dad' }, { id: 'dad_b', look: 'dad_b', zone: 'Park Stairs', name: 'Another dad' }],
       objectives: [
         { kind: 'reach', zone: 'Park' },
         { kind: 'reach', zone: 'Fountain' },

@@ -265,7 +265,7 @@ export async function beats() {
   check('no silence on a level with no fight, none in the Velvet Rope; a retried fight still gets its own', !C.evs.some((e) => e.type === 'hush') && !V.evs.some((e) => e.type === 'hush') && R.evs.slice(r0).filter((e) => e.type === 'hush').length === 1);
   // 2. the first-kill line: Take Fourteen, after Wiener's first kill, once
   const said = (X) => X.evs.filter((e) => e.type === 'talk' && e.data.lines.some((l) => l.text === 'Huh. That\'s one of our hats.' && l.who === 'wiener'));
-  const A = mission('m2', { char: 'wiener' }); A.toObj(1); A.skip(); A.step(8); A.match.talkEnd = 0; const before = said(A).length;
+  const A = mission('m2', { char: 'wiener' }); A.toObj(1); A.skip(); A.me.hp = A.me.maxHp = 1e9; A.step(8); A.match.talkEnd = 0; const before = said(A).length;   // (he stands still the whole time: kept alive, so a squad wipe's restart does not hide the line)
   const en = () => [...A.match.enemies].map((id) => A.match.players.get(id)).filter((e) => e && e.alive);
   A.match.kill(en()[0], A.me, 'nova', false, false); A.step(0.5); const early = said(A).length; A.step(12); const one = said(A).length;
   A.match.kill(en()[0], A.me, 'nova', false, false); A.match.kill(en()[0], A.me, 'nova', false, false); A.step(14);

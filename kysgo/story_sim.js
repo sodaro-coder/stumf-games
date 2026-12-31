@@ -45,7 +45,7 @@ export class StoryMatch extends Match {
   skinFor() { return null; }   // issue kit only: cosmetics stay in multiplayer
   add(id, info) {
     const p = super.add(id, { ...info, team: info.team || 'CT', knife: null, agent: null });
-    if (p.team === 'CT') {
+    if (p.team === 'CT' && !info.actor) {   // (an actor is nobody's character: it must not take one, or an AI squadmate would step out for it)
       if (!p.char) {   // real players take the character they asked for if it is free, else the next free one
         const taken = new Set([...this.players.values()].filter((q) => q !== p && q.char && !(q.bot && q.squad)).map((q) => q.char));   // AI squadmates step aside for a human
         let want = !p.bot && id === this.hostId ? this.wantChar : info.char;
@@ -124,7 +124,7 @@ export class StoryMatch extends Match {
     }
     this.fillSquad();
     for (const a of this.mission.actors || []) {   // people the story needs who aren't fighting: Danny, the doctor
-      const q = this.add('actor_' + a.id, { name: a.name || a.id, bot: true, team: 'CT' }); q.squad = false; q.char = null; q.name = a.name || a.id; q.actorId = a.id; q.passive = true; q.lookAs = a.look; q.scale = a.scale || 1; q.npc = true;
+      const q = this.add('actor_' + a.id, { name: a.name || a.id, bot: true, team: 'CT', actor: true }); q.squad = false; q.char = null; q.name = a.name || a.id; q.actorId = a.id; q.passive = true; q.lookAs = a.look; q.scale = a.scale || 1; q.npc = true;
       const pt = this.zonePt(a.zone, 91); q.spawnAt = null; q.x = pt[0]; q.z = pt[1]; q.y = this.W.groundAt(pt[0], pt[1], 10); q.alive = true; q.hp = 9999; q.maxHp = 9999; q.inv = {}; q.cur = 0; q.scripted = true;
     }
     this.round = 1; this.phase = 'freeze'; this.timer = 9999;
