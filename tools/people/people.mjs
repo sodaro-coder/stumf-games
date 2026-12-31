@@ -72,6 +72,9 @@ const ONESIE = [SUITHOOD, { ...LONG, fab: 'plush', pad: PAD, pat: 'zip' }, { ...
 PEOPLE.push(
   { name: 'man_op', shape: blend({ 'young-maxmuscle-averageweight': 0.45, [Y]: 0.4, 'young-averagemuscle-maxweight': 0.15 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }), skin: 'young_caucasian_male', bald: true, wear: [...face('brown', 'eyebrow003'), BALA, { ...LONG, fab: 'canvas' }, { ...JEANS, fab: 'canvas' }, shoes(), gloves()] },
   { name: 'man_mascot', shape: blend({ [Y]: 0.6, 'young-averagemuscle-maxweight': 0.25, 'young-minmuscle-averageweight': 0.15 }, { 'caucasian-young': 0.6, 'asian-young': 0.2, 'african-young': 0.2 }), skin: 'young_caucasian_male2', wear: [...face('green', 'eyebrow001'), ...ONESIE, TRAINERS] },
+  // the log (Tung Tung Tung Sahur, a_t_log): a young man in a log costume: a bark tube from his hips to above his head, his arms out of holes at the shoulders, his face in an
+  // opening at the front, brown sleeves and trousers, boots (build.mjs make: 'log'; the game keeps the old cartoon log behind skins.js LOG_COSTUME)
+  { name: 'man_log', shape: blend({ [Y]: 0.7, 'young-averagemuscle-maxweight': 0.15, 'young-minmuscle-averageweight': 0.15 }, { 'caucasian-young': 0.5, 'asian-young': 0.25, 'african-young': 0.25 }), skin: 'young_caucasian_male', wear: [...face('brown', 'eyebrow003'), hair('short02'), LONG, legs('toigo_wool_pants'), shoes(), gloves(), { make: 'log' }] },
   { name: 'woman_mascot', shape: blend({ [Y]: 0.75, 'young-averagemuscle-maxweight': 0.25 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }, 'female'), skin: 'young_caucasian_female', wear: [...face('brown', 'eyebrow009', 'eyelashes02'), { ...SUITHOOD, wide: 0.56 }, ...ONESIE.slice(1), TRAINERS] }   // (the hood's opening narrower: her ears came through its edge),
 );
 
@@ -119,6 +122,8 @@ FACES.boss = [];
 // the costumes' own faces: the operator's eyes show in the balaclava's slot (a level brow, deep-set eyes); the mascots are two ordinary young people
 FACES.man_op = F({ 'head/head-rectangular': 0.4, 'eyebrows/eyebrows-trans-down': 0.4, 'eyes/*-eye-height2-decr': 0.25, 'nose/nose-hump-incr': 0.3, 'chin/chin-width-incr': 0.4, 'neck/neck-scale-horiz-incr': 0.4 });
 FACES.man_mascot = F({ 'head/head-round': 0.35, 'cheek/*-cheek-volume-incr': 0.2, 'nose/nose-point-up': 0.25, 'nose/nose-scale-horiz-incr': 0.2, 'mouth/mouth-angles-up': 0.35, 'mouth/mouth-scale-horiz-incr': 0.2, 'eyes/*-eye-height2-incr': 0.2, 'ears/*-ear-wing-incr': 0.2 });
+// the log's wearer: a wide grin, round cheeks, eyebrows up (he is having fun in there)
+FACES.man_log = F({ 'head/head-round': 0.3, 'cheek/*-cheek-volume-incr': 0.25, 'mouth/mouth-angles-up': 0.45, 'mouth/mouth-scale-horiz-incr': 0.25, 'eyebrows/eyebrows-angle-up': 0.35, 'nose/nose-scale-horiz-incr': 0.2, 'eyes/*-eye-height2-incr': 0.2 });
 FACES.woman_mascot = F({ 'head/head-oval': 0.35, 'nose/nose-scale-horiz-decr': 0.2, 'nose/nose-point-up': 0.2, 'mouth/mouth-angles-up': 0.35, 'mouth/mouth-lowerlip-volume-incr': 0.2, 'cheek/*-cheek-bones-incr': 0.3, 'eyes/*-eye-height2-incr': 0.25, 'chin/chin-width-decr': 0.2 });
 
 // ---- hair: which style each body wears (in place of the one in its spec above). Styles with strands that show.

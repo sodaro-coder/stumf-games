@@ -14,7 +14,7 @@ export default async function () {
   check('the 23 agents keep their ids', ids === 'a_beta a_t_default a_ct_default a_t_ops a_ct_swat a_t_speedo a_ct_tighty a_t_hotdog a_ct_poo a_t_grandma a_ct_pigeon a_t_banana a_ct_mime a_t_reactor a_ct_plasma a_t_lava a_t_log a_t_florida a_t_gamer a_ct_chef a_ct_karen a_ct_cone a_ct_void', ids);
   check('the 20 emotes keep their ids and clips', S.EMOTES.map((e) => e.id + ':' + e.anim).join(' ') === 'e_wave:wave e_salute:salute e_dance:dance e_dab:dab e_cry:cry e_flex:flex e_tpose:tpose e_floss:floss e_chicken:chicken e_worm:worm e_fart:fart e_twerk:twerk e_griddy:griddy e_headbang:headbang e_heli:heli e_clap:clap e_zombie:zombie e_tbag:tbag e_sit:sit e_lmao:lmao');
   const noPerson = S.AGENTS.filter((a) => !a.look.person).map((a) => a.id).join(' ');
-  check('every agent is a realistic person but the two standard agents (the scanned operator models) and the log (a cartoon object)', noPerson === 'a_t_default a_ct_default a_t_log', noPerson);
+  check('every agent is a realistic person but the two standard agents (the scanned operator models); the log is a person in a log costume (suits)', noPerson === 'a_t_default a_ct_default', noPerson);
   const looks = [...S.AGENTS.map((a) => a.look), ...Object.values(ST.STORY_LOOKS), ...Object.values(ST.CHARACTERS).map((c) => c.look)].filter((l) => l && l.person), missing = [...new Set(looks.map((l) => l.person.n || l.person))].filter((n) => !existsSync(new URL('models/people/' + n + '.json', K)));
   check('every person a look names is built (models/people/<name>.json)', missing.length === 0, missing.join(' '));
   check('every person look is drawn as a person (isHuman), the glowing Mythics included', S.AGENTS.filter((a) => a.look.person).every((a) => C.isHuman(a.look)));

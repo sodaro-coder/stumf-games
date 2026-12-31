@@ -44,8 +44,8 @@ const SMOOTH = +(process.env.SMOOTH ?? 3);
 // (third round: the far face was dark and coarse, the eyes bare and staring, cuffs and hems jagged, the scalp showed through thinned hair. The face now keeps most of
 // its triangles at both levels (HEADW: what a collapse on the head costs against one elsewhere), eyes are whole, brows stay at the low level and lashes at the mid
 // one, cloth keeps more and its open edges are held ten times as stiff, hair keeps more cards.)
-const LEVELS = [null, { skin: [0.42, 7600], hair: [0.6, 2300], cloth: [0.75, 2400], shoes: [0.25, 1000], gloves: [0.35, 700], eye: [1, 400], brows: [1, 200], lashes: [1, 400], teeth: [0, 0], beard: [0.38, 700], hood: [0.5, 1400] },
-  { skin: [0.14, 2400], hair: [0.28, 1000], cloth: [0.35, 700], shoes: [0.07, 280], gloves: [0.1, 200], eye: [1, 400], brows: [1, 200], lashes: [0, 0], teeth: [0, 0], beard: [0.16, 320], hood: [0.2, 520] }], HEADW = [1, 6, 16], HANDW = [1, 0.6, 0.35], FULL = { teeth: 2400 };
+const LEVELS = [null, { skin: [0.42, 7600], hair: [0.6, 2300], cloth: [0.75, 2400], shoes: [0.25, 1000], gloves: [0.35, 700], eye: [1, 400], brows: [1, 200], lashes: [1, 400], teeth: [0, 0], beard: [0.38, 700], hood: [0.5, 1400], log: [0.5, 1600], lining: [0.4, 900], logend: [1, 140] },
+  { skin: [0.14, 2400], hair: [0.28, 1000], cloth: [0.35, 700], shoes: [0.07, 280], gloves: [0.1, 200], eye: [1, 400], brows: [1, 200], lashes: [0, 0], teeth: [0, 0], beard: [0.16, 320], hood: [0.2, 520], log: [0.2, 600], lining: [0.15, 300], logend: [1, 140] }], HEADW = [1, 6, 16], HANDW = [1, 0.6, 0.35], FULL = { teeth: 2400 };
 const NH = HELPERS.length, hi = (n) => NB + HELPERS.findIndex((h) => h.n === n), BN = [...BONES, ...HELPERS.map((h) => h.n)];
 const below = (root) => { const out = new Set([bi(root)]); for (let i = 0; i < NB; i++) { let k = i; while (k >= 0 && !out.has(k)) k = PARENT[k]; if (k >= 0) out.add(i); } return out; };
 // the bone each bone points along (its main child)
@@ -280,6 +280,34 @@ function padCloth(w, pos, J, tk = null) {
   return out;
 }
 
+// ---- a log costume's pictures (no pack has bark): bark plates split by vertical furrows (a stretched cell pattern, wrapping round the log), grey-green lichen in patches;
+// its normal map from the same heights; the sawn end's growth rings. Made here, written once to temporary files for texture() to size and save
+let barkPaths = null;
+function barkFiles() { if (barkPaths) return barkPaths; const W = 1024, H = 1024, CX = 30, CY = 9; let s = 777; const R = () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) ^ Math.imul(s ^ (s >>> 13), 3266489909), (s ^= s >>> 16) >>> 0) / 4294967296);
+  const pts = []; for (let j = 0; j < CY + 2; j++) for (let i = 0; i < CX; i++) pts.push([(i + 0.2 + 0.6 * R()) / CX, (j - 1 + 0.2 + 0.6 * R()) / CY, R()]);
+  const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const vn = (x, y, f, sd) => { const h = (a, b) => { const q = Math.sin(a * 127.1 + b * 311.7 + sd * 74.7) * 43758.5453; return q - Math.floor(q); }, X = x * f, Y = y * f, x0 = Math.floor(X), y0 = Math.floor(Y), u = X - x0, v = Y - y0, w = (i) => ((i % f) + f) % f, a = h(w(x0), y0), b = h(w(x0 + 1), y0), c = h(w(x0), y0 + 1), d = h(w(x0 + 1), y0 + 1), su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v); return (a * (1 - su) + b * su) * (1 - sv) + (c * (1 - su) + d * su) * sv; };   // (wraps across u)
+  const Hm = new Float32Array(W * H), tone = new Float32Array(W * H), cell = new Float32Array(W * H);
+  // furrowed bark: long ridges up the log between deep furrows, wandering and splitting (the ridge count across the log, warped by noise that changes slowly up it),
+  // broken across here and there; each ridge's face rough and fibrous
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = x / W, v = y / H, NR = 21, wq = 1.6 * (vn(u, v * 0.35, 4, 1) - 0.5) + 0.9 * (vn(u, v * 0.7, 9, 2) - 0.5) + 0.45 * (vn(u, v * 1.4, 19, 3) - 0.5), q = u * NR + wq, ri = Math.floor(q), fq = q - ri, rid = Math.abs(fq - 0.5) * 2;
+    const wide = 0.22 + 0.3 * vn(u, v * 1.5, 13, 4), fur = sm(wide - 0.04, wide + 0.12, 1 - rid + 0.12 * (vn(u, v, 40, 13) - 0.5)), cut = vn(((ri % NR) + NR) % NR / NR, v * 1.0, NR, 5) * 7 + v * 4, brk = sm(0.0, 0.06, Math.abs((cut - Math.floor(cut)) - 0.5) * 2 - 0.86) * 0 + (1 - 0.85 * (1 - sm(0.03, 0.11, Math.abs(cut - Math.round(cut)))) * sm(0.55, 0.75, vn(u, v, 7, 6))), cr = 1 - 0.55 * (1 - sm(0.0, 0.04, Math.abs(vn(u, v * 0.3, 70, 14) - 0.5))) * sm(0.3, 0.6, vn(u, v, 12, 15));   // (cr: thin cracks wandering up a ridge's face)
+    const lump = vn(u, v, 48, 7) * 0.4 + vn(u, v, 128, 8) * 0.25 + vn(u, v * 0.12, 320, 12) * 0.35;   // (the last: fibres up the ridge)
+    Hm[y * W + x] = fur * cr * (0.45 + 0.55 * lump); tone[y * W + x] = vn(u, v, 6, 9); cell[y * W + x] = vn(((ri % NR) + NR) % NR / NR, v * 0.5, NR, 10); }
+  const c = createCanvas(W, H), g = c.getContext('2d'), id = g.createImageData(W, H), d = id.data;
+  for (let i = 0; i < W * H; i++) { const h = Hm[i], t = tone[i], lich = sm(0.74, 0.8, vn((i % W) / W, Math.floor(i / W) / H, 34, 11)) * sm(0.5, 0.75, h) * 0.35, k = 0.82 + 0.36 * cell[i];
+    let r = (22 + 84 * h) * k * (0.9 + 0.2 * t), gg = (17 + 72 * h) * k * (0.9 + 0.2 * t), b = (13 + 60 * h) * k * (0.92 + 0.16 * t); r += (104 - r) * lich; gg += (112 - gg) * lich; b += (90 - b) * lich;
+    d[i * 4] = r; d[i * 4 + 1] = gg; d[i * 4 + 2] = b; d[i * 4 + 3] = 255; }
+  g.putImageData(id, 0, 0); const cp = join(tmpdir(), 'kysgo_bark.png'); writeFileSync(cp, c.toBuffer('image/png'));
+  const n = g.createImageData(W, H), nd = n.data, K = 5; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const hx = (Hm[y * W + (x + 1) % W] - Hm[y * W + (x + W - 1) % W]) * K, hy = (Hm[Math.min(H - 1, y + 1) * W + x] - Hm[Math.max(0, y - 1) * W + x]) * K, l = Math.hypot(hx, hy, 1), o = (y * W + x) * 4; nd[o] = 128 - 127 * hx / l; nd[o + 1] = 128 + 127 * hy / l; nd[o + 2] = 128 + 127 / l; nd[o + 3] = 255; }
+  g.putImageData(n, 0, 0); const np = join(tmpdir(), 'kysgo_bark_n.png'); writeFileSync(np, c.toBuffer('image/png'));
+  const E = 512, ce = createCanvas(E, E), ge = ce.getContext('2d'), ie = ge.createImageData(E, E), de = ie.data;   // the sawn end: rings, a few checks (radial cracks), the bark's edge
+  const checks = [0.4, 2.1, 3.7, 5.2]; for (let y = 0; y < E; y++) for (let x = 0; x < E; x++) { const dx = (x + 0.5) / E * 2 - 1, dy = (y + 0.5) / E * 2 - 1, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx), rw = r * 23 + vn(a / 6.2832 + 0.5, r, 12, 7) * 1.6, ring = 0.5 + 0.5 * Math.cos(rw * 6.2832), late = sm(0.7, 1.0, ring);
+    let ck = 0; for (const q of checks) { let da = Math.abs(a - q); da = Math.min(da, 6.2832 - da); ck = Math.max(ck, (1 - sm(0.006, 0.02, da * r)) * sm(0.3, 0.6, r) * sm(0.97, 0.85, r)); }
+    let R0 = 196 - 46 * late, G0 = 152 - 40 * late, B0 = 100 - 30 * late; const bark = sm(0.9, 0.95, r); R0 += (60 - R0) * bark; G0 += (44 - G0) * bark; B0 += (30 - B0) * bark; R0 *= 1 - 0.7 * ck; G0 *= 1 - 0.7 * ck; B0 *= 1 - 0.7 * ck; const o = (y * E + x) * 4; de[o] = R0; de[o + 1] = G0; de[o + 2] = B0; de[o + 3] = 255; }
+  ge.putImageData(ie, 0, 0); const ep = join(tmpdir(), 'kysgo_logend.png'); writeFileSync(ep, ce.toBuffer('image/png'));
+  return (barkPaths = { bark: cp, nrm: np, end: ep }); }
+
 async function build(spec) {
   // 1. the body's shape
   const v = Float64Array.from(base.v);
@@ -435,15 +463,57 @@ async function build(spec) {
       for (const f of obj.faces) for (const [vi, ti] of f.c) { const k = ov[vi * 3] < 0 ? 0 : 1; if (ti >= 0 && ov[vi * 3 + 2] > fr[k] - 0.003) { acc[k][0] += obj.vt[ti * 2]; acc[k][1] += obj.vt[ti * 2 + 1]; acc[k][2]++; } }
       iris = [acc[0][0] / acc[0][2], acc[0][1] / acc[0][2], acc[1][0] / acc[1][2], acc[1][1] / acc[1][2]].map((x) => +x.toFixed(4)); }   // where each pupil is in the eye texture (the middle of each ball's front ring)
     const med = tex && o.neutral && (o.kind || 'cloth') === 'cloth' ? medOf(tex, g.U) : 0;
+    const nmap = o.nmap ? (await texture(o.nmap, (o.texKey || name) + '_nrm', o.size || 1024))[0] : null;   // (a part's own normal map, e.g. bark: linear, people.js loads it so)
     if (o.kind === 'skin') for (const q of new Set([g, gLow])) { q.C = new Uint8Array(q.n); for (let j = 0; j < q.n; j++) q.C[j] = Math.round(255 * scalp[q.VI[j]]); }
     for (let lv = 0; lv < 3; lv++) { const all = g.I.length / 3, want = lv ? budget(name, o.kind || 'cloth', lv)(all) : Math.min(all, (process.env.FULLTEETH ? 0 : (spec.full && spec.full[name]) || FULL[name]) || all); if (want < 12) continue; const src = lv === 2 ? gLow : g; let wt = null; if (lv && o.kind === 'skin') { const hb = bi('Head'), nk = bi('Neck'); wt = new Float32Array(src.n); for (let i = 0; i < src.n; i++) { let h = 0, f = 0, tot = 0; for (let k = 0; k < 4; k++) { const w = src.SW[i * 4 + k], b = src.SI[i * 4 + k]; tot += w; if (b === hb) h += w; else if (b === nk) h += w * 0.3; else if (/Hand/.test(BN[b] || '')) f += w; } tot = tot || 1; wt[i] = 1 + (HEADW[lv] - 1) * (h / tot) + (HANDW[lv] - 1) * (f / tot); } }
       const d = lv || want < all ? decimate(src, want, wt, (o.kind || 'cloth') === 'cloth' ? 200 : 20) : g, { put } = LV[lv];
-      LV[lv].parts.push({ name, tex, tw, alpha, ...(iris ? { iris } : {}), ...(o.dye ? { dye: o.dye } : {}), ...(o.fab ? { fab: o.fab } : {}), ...(o.soft ? { soft: true } : {}), ...(o.pat ? { pat: o.pat } : {}), ...(med ? { med } : {}), two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
+      LV[lv].parts.push({ name, tex, tw, alpha, ...(iris ? { iris } : {}), ...(o.dye ? { dye: o.dye } : {}), ...(o.fab ? { fab: o.fab } : {}), ...(o.soft ? { soft: true } : {}), ...(o.pat ? { pat: o.pat } : {}), ...(nmap ? { nmap } : {}), ...(med ? { med } : {}), two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
         color: tex ? null : (mat.color || [0.6, 0.6, 0.6]), kind: o.kind || 'cloth', n: d.n, tris: d.I.length / 3, i32: d.I.BYTES_PER_ELEMENT === 4, pos: put(d.P), nrm: put(d.N), uv: put(d.U), si: put(d.SI), sw: put(d.SW), ...(d.C && d.C.some((x) => x > 0) ? { sc: put(d.C) } : {}), idx: put(d.I) }); } };
   // under a hood or a balaclava the ears are pressed flat to the head (they stood out through the side of a mascot's hood)
   if (spec.wear.some((x) => x.make === 'hood')) { const E = mean(v, groupVerts['joint-l-eye']), ey = E[1], ez = E[2], sm = (a2, b2, x) => { const t = Math.max(0, Math.min(1, (x - a2) / (b2 - a2))); return t * t * (3 - 2 * t); };
     for (const i of groupVerts.body) { const ax = Math.abs(v[i * 3]), y = v[i * 3 + 1], z = v[i * 3 + 2], m = sm(0.6, 0.7, ax) * sm(ey - 0.8, ey - 0.55, y) * sm(ey + 0.6, ey + 0.35, y) * sm(ez - 1.8, ez - 1.4, z) * sm(ez - 0.15, ez - 0.45, z); if (m <= 0) continue; const nx = 0.6 + (ax - 0.6) * 0.3; gv[i * 3] += -Math.sign(v[i * 3]) * (nx - ax) * 10 * m; gv[i * 3 + 1] += (ez - 1.05 - z) * 0.25 * m * 10 * sm(ez - 1.05, ez - 1.5, z); } }
   await add('body', base, gv, (vi) => SKIN[vi], bodyFaces, skinMat, { size: spec.skinSize || 2048, kind: 'skin', ...(skinKey ? { texKey: skinKey } : {}), low: (f) => bodyFaces(f) && !f.c.every((c) => tuck[c[0]] >= (+process.env.LOWTUCK || 0.8)) });   // (the low level keeps only the first centimetre of skin inside an opening: its coarse cloth would let deeper skin through)
+  // ---- a log costume (make: 'log'): a person inside a bark tube from the hips to above the head, open below for the legs, with arm holes round the shoulders and a face
+  // opening; a sawn end on top. The tube stands clear of the body all round (measured from this body's own torso), rides on the spine and the neck, and its lower rim moves a
+  // little with the thighs (the half-turn hip helpers) so a stride or a kneel lifts it instead of passing through it. An outer bark wall, a dark lining 2.2 cm inside, a rim between
+  for (const it of spec.wear) if (it.make === 'log') {
+    const sm = (a2, b2, x) => { const t = Math.max(0, Math.min(1, (x - a2) / (b2 - a2))); return t * t * (3 - 2 * t); }, armW = (i) => { let a = 0; for (const [b, w] of SKIN[i]) if (/Arm|Hand|Shoulder/.test(BN[b] || '')) a += w; return a; };
+    const zB = J.LeftUpLeg.head[2] - (it.below ?? 7), zN = J.Neck.head[2]; let top = -1e9, y0 = 1e9, y1 = -1e9, xw = 0; for (const i of groupVerts.body) { const z = gv[i * 3 + 2]; top = Math.max(top, z); if (z < zB || z > zN + 2 || armW(i) > 0.15) continue; y0 = Math.min(y0, gv[i * 3 + 1]); y1 = Math.max(y1, gv[i * 3 + 1]); xw = Math.max(xw, Math.abs(gv[i * 3])); }
+    const zT = top + (it.over ?? 7), cy = (y0 + y1) / 2, sx = Math.abs(J.LeftArm.head[0]), RX = Math.max(xw + 3, sx + 3.5), RY = Math.max((y1 - y0) / 2 + 3.5, RX * 0.84), TH = 2.2, NA = 80, NZ = Math.ceil((zT - zB) / 2.2) + 1;
+    const E = mean(v, groupVerts['joint-l-eye']), eg = new Float64Array(3); toGame(Float64Array.from(E), eg, 0); const fz = eg[2] - 4.5, FW = it.faceW ?? 9, FH = it.faceH ?? 11.5, HOLE = it.arm ?? 13.5;
+    const rad = (a, z) => 1 + 0.022 * Math.sin(3 * a + 1.3) + 0.014 * Math.sin(5 * a + z * 0.07) + 0.012 * Math.sin(z * 0.11 + 2 * a) + 0.03 * sm(zT - 14, zT, z) * -1;   // (not a pipe: a little lumpy, the top drawn in where it was sawn)
+    const at = (k, j, inner) => { const a = k / NA * 2 * Math.PI, z = zB + (zT - zB) * j / (NZ - 1), r = rad(a, z), o = inner ? TH : 0; return [Math.sin(a) * (RX * r - o), cy + Math.cos(a) * (RY * r - o), z]; };   // (a = 0 at the front)
+    const NV0 = (NA + 1) * NZ, pos = new Float64Array(NV0 * 2 * 3 + (NA + 2) * 3), vt = new Float64Array(NV0 * 2 * 2 + (NA + 2) * 2), wt = [];
+    const Sp = [bi('Hips'), bi('Spine'), bi('Spine1'), bi('Spine2'), bi('Neck')], LH = hi('LeftUpLegHalf'), RH = hi('RightUpLegHalf');
+    const weigh = (p) => { const z = p[2], m = new Map(), put = (b, w) => { if (w > 1e-4) m.set(b, (m.get(b) || 0) + w); }, zS1 = J.Spine1.head[2], zS2 = J.Spine2.head[2], zSp = J.Spine.head[2];
+      // (up the tube: the hips, the spine's three bones, then the neck above the shoulders; the lowest 14 cm also go with the thigh on their side, most at the front)
+      const lo = 1 - sm(zB, zB + 14, z), side = sm(-6, 6, p[0]), fr = 0.45 + 0.55 * sm(cy - RY * 0.3, cy + RY * 0.6, p[1]), leg = lo * 0.42 * fr;
+      let rest = 1 - leg; put(p[0] < 0 ? LH : RH, leg * (0.15 + 0.85 * Math.abs(side * 2 - 1))); put(p[0] < 0 ? RH : LH, leg * 0.15 * (1 - Math.abs(side * 2 - 1))); const lw = [...m.values()].reduce((t, w) => t + w, 0); rest = 1 - lw;
+      const k = z < zSp ? 0 : z < zS1 ? 1 + (z - zSp) / (zS1 - zSp) : z < zS2 ? 2 + (z - zS1) / (zS2 - zS1) : z < zN + 4 ? 3 : 3 + sm(zN + 4, fz, z), i0 = Math.floor(k), f = k - i0; const hd = 0.35 * sm(zN + 4, fz + 4, z); put(Sp[i0], rest * (1 - f) * (1 - hd)); if (f > 0) put(Sp[Math.min(4, i0 + 1)], rest * f * (1 - hd)); put(bi('Head'), rest * hd); return m; };   // (from the neck up the tube goes more and more with the head, so the face stays in its opening when he looks round)
+    const keepCell = (k, j) => { const p = at(k + 0.5, j + 0.5, false), dl = Math.hypot(p[0] - J.LeftArm.head[0], p[1] - J.LeftArm.head[1], p[2] - J.LeftArm.head[2]), dr = Math.hypot(p[0] - J.RightArm.head[0], p[1] - J.RightArm.head[1], p[2] - J.RightArm.head[2]);
+      if (Math.min(dl, dr) < HOLE) return false; if (p[1] > cy && (p[0] / FW) ** 2 + ((p[2] - fz) / FH) ** 2 < 1) return false; return true; };
+    // the holes' edges: every grid point on one is slid (in the wall's own angle and height) onto the hole's outline, so the edge is a smooth curve, not the grid's steps
+    const holes = [J.LeftArm.head, J.RightArm.head].map((c) => ({ k: ((Math.atan2(c[0], c[1] - cy) / (2 * Math.PI) * NA) % NA + NA) % NA, j: (c[2] - zB) / (zT - zB) * (NZ - 1), f: (p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) / HOLE - 1 }));
+    holes.push({ k: 0, j: (fz - zB) / (zT - zB) * (NZ - 1), f: (p) => (p[1] > cy ? Math.hypot(p[0] / FW, (p[2] - fz) / FH) : 9) - 1 });
+    const PK = new Float64Array(NV0), PJ = new Float64Array(NV0); for (let j = 0; j < NZ; j++) for (let k = 0; k <= NA; k++) { PK[j * (NA + 1) + k] = k; PJ[j * (NA + 1) + k] = j; }
+    for (let j = 1; j < NZ - 1; j++) for (let k = 0; k <= NA; k++) { const cells = [[k - 1, j - 1], [k, j - 1], [k - 1, j], [k, j]].map(([a2, b2]) => keepCell(((a2 % NA) + NA) % NA, b2)); if (cells.every(Boolean) || !cells.some(Boolean)) continue;
+      const p0 = at(k, j, false), h = holes.reduce((b2, x) => (x.f(p0) < b2.f(p0) ? x : b2)); let dk = k - h.k; if (dk > NA / 2) dk -= NA; if (dk < -NA / 2) dk += NA; const dj = j - h.j, g = (t) => h.f(at(h.k + dk * t, h.j + dj * t, false));
+      let lo = 0, hi2 = 1; if (g(1) < 0) { hi2 = 1; while (g(hi2) < 0 && hi2 < 3) hi2 += 0.25; lo = hi2 - 0.25; } for (let it2 = 0; it2 < 24; it2++) { const mid = (lo + hi2) / 2; if (g(mid) < 0) lo = mid; else hi2 = mid; }
+      const t = (lo + hi2) / 2; PK[j * (NA + 1) + k] = h.k + dk * t; PJ[j * (NA + 1) + k] = h.j + dj * t; if (k === 0) { PK[j * (NA + 1) + NA] = PK[j * (NA + 1)] + NA; PJ[j * (NA + 1) + NA] = PJ[j * (NA + 1)]; } if (k === NA) { PK[j * (NA + 1)] = PK[j * (NA + 1) + NA] - NA; PJ[j * (NA + 1)] = PJ[j * (NA + 1) + NA]; } }
+    for (const inner of [0, 1]) for (let j = 0; j < NZ; j++) for (let k = 0; k <= NA; k++) { const g0 = j * (NA + 1) + k, q = inner * NV0 + g0, p = at(PK[g0], PJ[g0], inner); pos.set(p, q * 3); vt[q * 2] = PK[g0] / NA; vt[q * 2 + 1] = 0.02 + 0.96 * PJ[g0] / (NZ - 1); wt[q] = weigh(at(PK[g0], PJ[g0], 0)); }
+    const outerF = [], innerF = [], rimF = [], keep = (k, j) => k >= 0 && j >= 0 && j < NZ - 1 && keepCell(((k % NA) + NA) % NA, j), id = (inner, j, k) => inner * NV0 + j * (NA + 1) + k, C2 = (i) => [i, i];
+    for (let j = 0; j < NZ - 1; j++) for (let k = 0; k < NA; k++) { if (!keep(k, j)) continue; const a = id(0, j, k), b = id(0, j, k + 1), c = id(0, j + 1, k + 1), dd = id(0, j + 1, k); outerF.push({ g: 'log', c: [a, b, c, dd].map(C2) }); innerF.push({ g: 'log', c: [a, dd, c, b].map((x) => C2(x + NV0)) });
+      // rims: an edge of a kept cell with no kept cell beyond it (the holes, the open bottom) is closed between the wall and the lining
+      const rim = (p0, p1) => rimF.push({ g: 'log', c: [p0, p1, p1 + NV0, p0 + NV0].map(C2) });
+      if (j === 0 || !keep(k, j - 1)) rim(a, b); if (j < NZ - 2 && !keep(k, j + 1)) rim(c, dd); if (!keep(k - 1, j)) rim(dd, a); if (!keep(k + 1, j)) rim(b, c); }
+    // the sawn end: a disc over the top ring, a little domed, its rings drawn on it; its edge meets the bark wall
+    const c0 = NV0 * 2, endF = []; for (let k = 0; k <= NA; k++) { const p = at(k, NZ - 1, false), q = c0 + k; pos.set(p, q * 3); vt[q * 2] = 0.5 + Math.sin(k / NA * 2 * Math.PI) * 0.47; vt[q * 2 + 1] = 0.5 + Math.cos(k / NA * 2 * Math.PI) * 0.47; wt[q] = weigh(p); }
+    { const q = c0 + NA + 1; pos.set([0, cy, zT + 1.2], q * 3); vt[q * 2] = 0.5; vt[q * 2 + 1] = 0.5; wt[q] = weigh([0, cy, zT]); for (let k = 0; k < NA; k++) endF.push({ g: 'log', c: [C2(c0 + k), C2(q), C2(c0 + k + 1)] }); }
+    const P = barkFiles(), sk = (vi) => wt[vi];
+    await add('log', { vt, faces: outerF }, pos, sk, null, { diffuse: P.bark }, { kind: 'cloth', fab: 'bark', texKey: 'log_bark', size: 1024, nmap: P.nrm, two: false });
+    await add('lining', { vt, faces: [...innerF, ...rimF] }, pos, sk, null, { color: [0.11, 0.075, 0.05] }, { kind: 'cloth', fab: 'felt', two: false });
+    await add('logend', { vt, faces: endF }, pos, sk, null, { diffuse: P.end }, { kind: 'cloth', fab: 'wood', texKey: 'log_end', size: 512, two: false });
+    console.log(spec.name, 'log costume', (2 * RX).toFixed(1), 'x', (2 * RY).toFixed(1), 'cm,', (zT - zB).toFixed(1), 'cm tall, from', zB.toFixed(1), 'cm'); }
   for (const it of spec.wear) if (it.make === 'briefs') {   // trunks: the body's own surface from the hips to the top of the thighs, lifted 4 mm off the skin (no pack has men's swimwear)
     const zh = J.LeftUpLeg.head[2], lo = zh - (it.leg ?? 9), hi = zh + (it.rise ?? 12), ok = (c) => { const z = gv[c[0] * 3 + 2]; return z > lo && z < hi && Math.abs(gv[c[0] * 3]) < 30; };
     // every face that reaches into the band is taken, and the points outside it are brought onto its two edges: straight hems

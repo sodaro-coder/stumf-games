@@ -191,6 +191,7 @@ export const longSleeves = (L) => civLook(L) && !bareSkin(L) && !L.gown && !L.sh
 export function armColours(L, team) {
   const def = team === 'T' ? ['#5e5440', '#2c2824'] : ['#33445c', '#1e2126'];
   if (!L) return def;
+  if (L.model === 'log' && L.person) return [L.person.tint.top, L.gloves];   // the log costume: brown sleeves out of the arm holes, gloves
   if (L.figure) { const sk = L.figure.skin || '#e0b090'; return [sk, sk, true]; }   // a child figure: short sleeves, bare forearms and hands
   if (suitLook(L)) return [L.body, L.body];
   if (civLook(L)) { const sk = L.head || '#c89a74', long = longSleeves(L); return [long ? L.body : sk, L.gloves || sk, !long]; }   // third: the forearm is bare skin, not cloth
@@ -540,7 +541,9 @@ const SPEED = { walk: 1.0, walkBack: 2.3, walkLeft: 2.85, walkRight: 1.45, run: 
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _ax = new THREE.Vector3(), _fw = new THREE.Vector3(), _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 export function makeSoldier(look, team, hq = true) {
   // the default T / CT agents are the plain soldier in their team's uniform; every costume shows: its colours, its headgear
-  const L = look || {}, plainAgent = !!L.plain;
+  let L = look || {};
+  if (L.model === 'log' && L.person && personReady(L.person.n || L.person)) L = { ...L, model: undefined, real: true };   // the log costume: a person in it once the body has loaded (until then, and on the weak tiers, the cartoon log)
+  const plainAgent = !!L.plain;
   const tint = plainAgent && !L.glow ? null : L.body;
   const g = new THREE.Group(), holder = new THREE.Group(); holder.rotation.y = 0; g.add(holder);   // the converted rig already faces -z, like the game's players (measured: the support hand is in front at -z)
   const c = D.c, root = new THREE.Group();

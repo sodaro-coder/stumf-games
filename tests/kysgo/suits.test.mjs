@@ -17,5 +17,12 @@ export default async function () {
     const zc = [110, 128], dT = depth(posOf(n, 'top'), ...zc), d0 = depth(posOf('man_tee', 'top'), ...zc);
     check(n + ': the suit stands well off the body at the chest (padded): its front-to-back depth there against the gamer\'s tee, cm (measured from the built file)', dT > d0 + 5 && spec(n).wear.some((w) => w.pad), dT.toFixed(1) + ' vs ' + d0.toFixed(1));
   }
+  // the log costume
+  const S = await import(new URL('skins.js', K)), cs = readFileSync(new URL('chars.js', K), 'utf8'), lg = S.AGENT_BY_ID.a_t_log.look, ml = meta('man_log'), part = (n) => ml.parts.find((p) => p.name === n);
+  check('the log is a person in a log costume where people are drawn (man_log: bark tube with its own normal map, a lining, a sawn end), keeping its id and the cartoon log for the weak tiers', S.LOG_COSTUME === true && lg.model === 'log' && lg.person && lg.person.n === 'man_log' && part('log') && part('log').nmap && part('lining') && part('logend') && part('body') && part('top'));
+  check('the old cartoon log is kept behind one constant (skins.js LOG_COSTUME): its builder is still there and the costume only replaces it once the body is loaded', /function logBody\(B, hq\)/.test(cs) && /if \(L\.model === 'log' && L\.person && personReady\(/.test(cs) && /\.\.\.\(LOG_COSTUME \? \{ person:/.test(readFileSync(new URL('skins.js', K), 'utf8')));
+  const tube = posOf('man_log', 'log'); let zl = 1e9, zh = -1e9, xm = 0; for (let i = 0; i < tube.length; i += 3) { zl = Math.min(zl, tube[i + 2]); zh = Math.max(zh, tube[i + 2]); xm = Math.max(xm, Math.abs(tube[i])); }
+  const head = posOf('man_log', 'hair'); let ht = -1e9; for (let i = 2; i < head.length; i += 3) ht = Math.max(ht, head[i]);
+  check('the tube runs from the hips to above the head and stands clear of it (measured from the built file: bottom, top, top of the hair, half width, cm)', zh > ht + 3 && zl < 95 && xm > 18 && xm < 30, [zl, zh, ht, xm].map((x) => x.toFixed(1)).join(' '));
   check('plush cloth: matte, a wide soft sheen, a short pile; patterns combine (the hot dog\'s mustard over the zip)', /plush: \{ rough: 1, weave: 'nap'/.test(ps) && /patCode = \(p\)/.test(ps) && /zip: 'if \(vRest\.y > 2\.0\)/.test(ps));
 }
