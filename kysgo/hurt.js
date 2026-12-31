@@ -73,7 +73,7 @@ export function hurtBlast(h, T, k) {
   h.ear = Math.max(h.ear, k); h.aim = Math.min(1, h.aim + k * 0.6); h.pulse = Math.max(h.pulse, k * 0.6); h.stress = Math.min(1, h.stress + 0.3 * k);
   h.vroll += h.flip * T.roll * k * JG * 0.7; h.vpitch += T.jolt * k * JG * 0.5; h.vdip += T.dip * k * JG * 0.5;
 }
-export function hurtShot(h) { h.stress = Math.min(1, h.stress + 0.025); }   // firing: a magazine in anger leaves the hands unsteady
+export function hurtShot(h) { if (h.stress < 0.3) h.stress = Math.min(0.3, h.stress + 0.02); }   // firing alone unsettles the hands a little (a third of the way at most): it takes being hit, or killing, to go further
 // the player killed someone, dist metres away. last: nobody is left to fight (the story's quiet after the last one falls)
 export function hurtKill(h, T, dist, last = false) {
   const K = T.kill, near = dist < K.near; h.stress = Math.min(1, h.stress + (near ? 0.35 : 0.2));
@@ -99,7 +99,7 @@ export function hurtTick(h, T, dt, hp = 100, alive = true, comfort = 2) {
   // distress: how low the health is, times how lately he was hit. Left alone he calms even while still hurt
   const low = alive ? clamp((T.lowHp - hp) / T.lowHp, 0, 1) : 0, rec = Math.max(0, 1 - h.since / T.calmT), d = low * rec;
   h.stress = ease(h.stress, dt, T.stressT);
-  h.dis += clamp(d - h.dis, -dt * 2, dt * 2); const w = alive ? Math.max(d, T.wind * h.stress) : 0; h.wind += clamp(w - h.wind, -dt * 2, dt * 2);
+  h.dis += clamp(d - h.dis, -dt * 2, dt * 2); const w = alive ? Math.max(d, T.wind * clamp((h.stress - 0.3) / 0.5, 0, 1)) : 0; h.wind += clamp(w - h.wind, alive ? -dt * 0.12 : -dt * 2, dt * 2);   // out of breath after a real fight (the story; not from shooting alone), and the breath is the last thing to settle
   o.beatV = T.heart * h.dis * C_VOICE[c]; o.breathV = T.breath * h.wind * C_VOICE[c]; o.voiceV = T.voice * (0.5 + 0.5 * h.painK) * C_VOICE[c]; o.sighV = T.kill.breath * C_VOICE[c];
   if (h.dis > 0.06) { h.beatT -= dt * (62 + 68 * h.dis) / 60; if (h.beatT <= 0) { h.beatT += 1; h.ev |= EV.BEAT; } } else h.beatT = 0;
   if (h.wind > 0.08) { h.brT -= dt * (14 + 30 * h.wind) / 30; if (h.brT <= 0) { h.brT += 0.8 + 0.4 * rnd(h); h.brIn = !h.brIn; h.ev |= h.brIn ? EV.IN : EV.OUT; } } else { h.brT = 0; h.brIn = false; }   // ragged: no two breaths the same length

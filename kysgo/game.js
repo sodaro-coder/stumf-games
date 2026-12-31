@@ -2425,7 +2425,7 @@ export default function start({ cfg, E, N, smoke }) {
         viewYaw = specYaw; viewPitch = specPitch + specKick; viewRoll = -(kcP.lean || 0) * 0.2;
       }
       viewY += (ey - viewY) * Math.min(1, dt * 18); if (Math.abs(ey - viewY) > 1.5) viewY = ey;
-      const shake = camShake > 0 ? (Math.random() - 0.5) * camShake * 0.05 * hShake() : 0;   // hits and blasts shake the view as far as the Hit effects setting allows camShake = Math.max(0, camShake - dt * 2);
+      const shake = camShake > 0 ? (Math.random() - 0.5) * camShake * 0.05 * hShake() : 0; camShake = Math.max(0, camShake - dt * 2);   // hits and blasts shake the view as far as the Hit effects setting allows
       cam.position.set(ex, viewY + (spectating ? 0 : Math.sin(bob * 2) * 0.012 - hurtO.dip), ez); cam.rotation.set(viewPitch + shake, viewYaw + shake, viewRoll);
       if (!spectating) { specId = null; if (svm) svm.visible = false; }
       else {   // the spectated player's viewmodel
@@ -2644,7 +2644,7 @@ export default function start({ cfg, E, N, smoke }) {
           const arc = Math.sin(k * Math.PI);   // R6-style: the gun rolls in and dips slightly on its way up to the eye, then settles dead level
           vm.rotation.z += arc * 0.16 * S.hand; vm.position.y -= arc * 0.014; vm.position.x += arc * 0.01 * S.hand;
         }
-        vm.rotation.x += hurtO.handY; vm.rotation.y += hurtO.handX; vm.rotation.z += hurtO.handR;   // after a fight or a hit the hands shake (hurt.js): the gun's picture only, the aim is not touched here
+        { const hk = 1 - 0.6 * me.ads; vm.rotation.x += hurtO.handY * hk; vm.rotation.y += hurtO.handX * hk; vm.rotation.z += hurtO.handR * hk; }   // after a fight or a hit the hands shake (hurt.js): the gun's picture only, the aim is not touched here; less in the sights, which must not lie about where the rounds go
         if (vm.userData.flash && vm.visible && gunFx.heatOf(myId) > 0.25) { fpWorld(vm.userData.flash.position); gunFx.muzzleAt(myId, _fpv.x, _fpv.y, _fpv.z); }   // a hot barrel smokes from where the muzzle is now
         if (vmArms) { const hold = vmOld && vmOld.visible ? vmOld : vm; vmArms.root.visible = hold.visible; if (hold.visible) poseArms(vmArms, hold, hold === vm ? vmKind : vmOldKind); }   // the hands onto the gun as it now sits (or the one being put away)
         else if (!armsLate && P.hqModels && armsReady()) { armsLate = true; vmKey = ''; setViewModel(); }   // the arms file arrived after the gun was made: once, again with them

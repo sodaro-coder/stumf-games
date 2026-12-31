@@ -97,9 +97,15 @@ export default async function () {
     const f = makeHurt(); hurtKill(f, T, 40); const rf = run(f, T, 3); check('a kill far off: no thinning, no breath, the music dips less', rf.max.thin === 0 && !(rf.ev & EV.SIGH) && rf.max.duck < T.kill.duck * 0.5);
     const l = makeHurt(); hurtKill(l, T, 40, true); const rl = run(l, T, 6); check('the story: quiet after the last one falls, then the score returns', rl.max.duck === T.kill.quiet && rl.last.duck <= T.kill.quietT + 0.02 && (rl.ev & EV.SIGH), `quiet for ${rl.last.duck.toFixed(1)} s`);
     const o = makeHurt(); hurtKill(o, HURT.online, 40, true); check('online there is no such quiet', run(o, HURT.online, 3).max.duck < 0.2);
-    const st = makeHurt(); for (let k = 0; k < 30; k++) hurtShot(st); hurtKill(st, T, 3); const rs = run(st, T, 12);
+    const sh = makeHurt(); for (let k = 0; k < 200; k++) hurtShot(sh); const rsh = run(sh, T, 10);
+    check('shooting alone: the hands are a little unsteady, nobody is out of breath', sh.stress === 0 && rsh.max.handX > 0 && rsh.max.handX <= T.hand * 0.31 && !(rsh.ev & (EV.IN | EV.OUT)), `largest ${deg(rsh.max.handX)}`);
+    const fi = makeHurt(); hurtHit(fi, T, 30, 'chest', 0); hurtKill(fi, T, 3); hurtKill(fi, T, 3); let br = 0, lastBr = 0; for (let s2 = 0; s2 < 60 * 12; s2++) { hurtTick(fi, T, DT, 80, true, 2); if (fi.ev & (EV.IN | EV.OUT)) { br++; lastBr = s2 * DT; } fi.ev = 0; }
+    const fo = makeHurt(); hurtHit(fo, HURT.online, 30, 'chest', 0); hurtKill(fo, HURT.online, 3); hurtKill(fo, HURT.online, 3); const ro = run(fo, HURT.online, 12, { hp: 80 });
+    check('the story, after a real fight (hit once, two kills up close, health still fine): he is heard breathing for a few seconds and then is not; online never', br >= 4 && lastBr > 3 && lastBr < T.stressT + 3 && fi.out.breathV === 0 && !(ro.ev & (EV.IN | EV.OUT)), `${br} breaths, the last at ${lastBr.toFixed(1)} s`);
+    const st = makeHurt(); for (let k = 0; k < 30; k++) hurtShot(st); hurtKill(st, T, 3); hurtKill(st, T, 3); const rs = run(st, T, 12);
     check('after a fight the hands on the gun shake, less each second, and are still again within the table\'s time', rs.max.handX > 0.004 && rs.max.handX <= T.hand * 2.5 && rs.last.handX <= T.stressT + 0.05 && rs.max.swayX === 0 && rs.max.spread === 0, `largest ${deg(rs.max.handX)}, still after ${rs.last.handX.toFixed(1)} s; the aim itself untouched`);
     const src = readFileSync(new URL('game.js', K), 'utf8');
+    check('the game\'s own shake still dies away (the line that ends it is code, not part of a comment)', /\* hShake\(\) : 0; camShake = Math\.max\(0, camShake - dt \* 2\);/.test(src));
     check('the hit marker and the kill feed are as they were', /if \(hud\.hitmark\) hud\.hitmark\('kill'\)/.test(src) && /hud\.feed\(data, myId\)/.test(src) && /hud\.hitmark\(m\.group === 'head' \? 'head' : ''\)/.test(src));
   }
   { // a new life
