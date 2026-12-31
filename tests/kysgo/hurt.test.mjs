@@ -63,6 +63,8 @@ export default async function () {
     check('settings: Full unless told, a bad value is Full or Off, never more than Full', comfortOf({}) === 2 && comfortOf(null) === 2 && comfortOf({ hitFx: 1 }) === 1 && comfortOf({ hitFx: '0' }) === 0 && comfortOf({ hitFx: 9 }) === 2 && comfortOf({ hitFx: 'x' }) === 0);
     check('reduced violence gets Reduced at most and no voice in pain; the other gore levels change nothing', comfortOf({ gore: -1 }) === 1 && comfortOf({ gore: -1, hitFx: 2 }) === 1 && comfortOf({ gore: -1, hitFx: 0 }) === 0 && !painVoice({ gore: -1 }) && painVoice({ gore: 0 }) && painVoice({}) && !painVoice({ hitFx: 0 }) && comfortOf({ gore: 0 }) === 2);
     check('the game\'s own hit shake follows the setting', shakeOf({}) === 1 && shakeOf({ hitFx: 1 }) === 0.4 && shakeOf({ hitFx: 0 }) === 0 && voiceOf({ hitFx: 0 }) === 0 && voiceOf({ gore: -1 }) === 0.5);
+    const src = readFileSync(new URL('game.js', K), 'utf8'), ui = readFileSync(new URL('ui.js', K), 'utf8');
+    check('the setting is saved with the others, has its row in Settings (Full, Reduced, Off) and is read every frame; rumble on a hit still goes through the vibration setting', /hitFx: 2 \}/.test(src) && /<select data-k="hitFx"><option value="2">Full<\/option><option value="1">Reduced[^<]*<\/option><option value="0">Off<\/option>/.test(ui) && /hurtTick\(hurtFx, HT\(\), dt, me\.hp, me\.alive, comfortOf\(S\)\)/.test(src) && /padBuzz\('hit', \(m\.dmg \| 0\) \/ 60 \* \(m\.group === 'head' \? 1\.3 : 1\)\)/.test(src) && /function padBuzz\(kind, amount\) \{ try \{ const k = padNum\('padVibe', 1, 0, 1\); if \(k > 0\)/.test(src));
   }
   { // sight
     const T = HURT.story, h = makeHurt(); let lo = 9, hi = 0, jump = 0, prev = 0;
