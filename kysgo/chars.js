@@ -1821,19 +1821,78 @@ function logBody(B, hq) {
   const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.016, 0.8, 12), M.bat); bat.position.set(hd.x - 0.05, hd.y - 0.35, hd.z + 0.25); bat.rotation.z = 0.7; add(B.Spine1 || B.Spine, bat);
 }
 
+// hats as made things: a surface turned from (around, down) parameters with its own colour per vertex (seams, stitching, creases,
+// crust), so a cap reads as six cotton panels and a bun as baked bread, not as a smooth shell of one colour
+function paramGeo(nu, nv, at, wrap = true) {   // at(u in [0,1), v in [0,1]) -> [x, y, z, r, g, b]
+  const cu = wrap ? nu : nu + 1, P = new Float32Array(cu * (nv + 1) * 3), Cc = new Float32Array(cu * (nv + 1) * 3), ix = [];
+  for (let j = 0; j <= nv; j++) for (let i = 0; i < cu; i++) { const o = at(i / nu, j / nv), k = (j * cu + i) * 3; P[k] = o[0]; P[k + 1] = o[1]; P[k + 2] = o[2]; Cc[k] = o[3]; Cc[k + 1] = o[4]; Cc[k + 2] = o[5]; }
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * cu + i, b = j * cu + (wrap ? (i + 1) % nu : i + 1), c = a + cu, d = b + cu; ix.push(a, c, b, b, c, d); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('vcol', new THREE.BufferAttribute(Cc, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
+}
+const gs = (x, w) => Math.exp(-(x / w) * (x / w)), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const hash3 = (x, y, z) => { const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return h - Math.floor(h); };
+// a six-panel cotton cap on a person's head: the crown puffs between its seams, the seams and two rows of top-stitching beside each are drawn darker,
+// the front stands taller than the back, a cloth band at the edge, a curved stitched brim (tipped down, its sides bent down) turned by `turn`
+function capParts(c, turn) {
+  const C = new THREE.Color(c), RX = 0.095, RY = 0.099, RZ = 0.119, Y0 = 0.262, Z0 = -0.03, crown = paramGeo(48, 18, (u, v) => {
+    const th = u * Math.PI * 2, ph = v * Math.PI / 2, pu = (u * 6 + 0.5) % 1, seam = Math.min(pu, 1 - pu), ps = th + turn;
+    const r = 1 + 0.016 * Math.sin(Math.PI * pu) * Math.sin(2 * ph) * (0.6 + 0.4 * Math.sin(ph)) - 0.004 * gs(seam, 0.03) * Math.sin(ph * 2), back = 1 - 0.05 * (1 - Math.cos(th)) / 2 * sm(0, 1, Math.cos(ph) + 0.2);
+    let k = 1 - 0.13 * gs(seam, 0.014) * sm(0.04, 0.2, v) - 0.06 * (gs(seam - 0.06, 0.01)) * sm(0.04, 0.2, v) - 0.1 * gs(v - 1, 0.12) + 0.05 * (hash3(u * 40, v * 20, 1) - 0.5);
+    k *= 1 - 0.12 * gs(Math.cos(th) + 1, 0.4) * sm(0.6, 1, v);   // (the back's adjuster gap shades a little)
+    const cp = Math.pow(Math.cos(ph), 0.7), sp = Math.pow(Math.sin(ph), 0.85);   // (a flatter top and straighter sides than a dome: a cap, not a helmet)
+    return [-Math.sin(ps) * sp * r * RX, Y0 - 0.019 * (1 - Math.cos(ps)) / 2 * Math.sin(ph) ** 2 + cp * r * RY * back, Z0 - Math.cos(ps) * sp * r * RZ, C.r * k, C.g * k, C.b * k]; });   // (its edge runs down from the forehead to the back of the skull)
+  const rIn = (ps) => 1 / Math.hypot(Math.sin(ps) / RX, Math.cos(ps) / RZ), BW = 1.0, top = [], parts = [crown];
+  for (const sd of [1, -1]) parts.push(paramGeo(36, 8, (u, v) => {   // the brim's top (sd 1) and its darker underside, 4 mm apart, stitched in rows
+    const b = (u * 2 - 1) * BW, ps = turn + b, ri = rIn(ps) * 0.99, L = 0.082 * Math.pow(Math.max(0, Math.cos(b / BW * 1.5)), 0.8) + 0.002, rr = ri + L * v, y = Y0 + 0.003 - L * v * 0.2 - 0.016 * (b / BW) ** 2 * v + sd * 0.002;
+    const k = sd > 0 ? 1 - 0.2 * [0.3, 0.5, 0.7, 0.9].reduce((a, q) => a + gs(v - q, 0.025), 0) - 0.1 * gs(v - 1, 0.06) : 0.62;
+    return [-Math.sin(ps) * rr, y, Z0 - Math.cos(ps) * rr, C.r * k, C.g * k, C.b * k]; }, false));
+  if (parts[2]) { const ix = parts[2].index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } parts[2].computeVertexNormals(); }   // (the underside faces down)
+  parts.push(paramGeo(36, 1, (u, v) => { const b = (u * 2 - 1) * BW, ps = turn + b, ri = rIn(ps) * 0.99, L = 0.082 * Math.pow(Math.max(0, Math.cos(b / BW * 1.5)), 0.8) + 0.002, rr = ri + L, y = Y0 + 0.003 - L * 0.2 - 0.016 * (b / BW) ** 2 + (v - 0.5) * 0.004, k = 0.7; return [-Math.sin(ps) * rr, y, Z0 - Math.cos(ps) * rr, C.r * k, C.g * k, C.b * k]; }, false));   // its edge
+  parts.push(paramGeo(48, 2, (u, v) => { const th = u * Math.PI * 2 + turn, r = 1.003, k = 0.86 - 0.08 * v; return [-Math.sin(th) * r * RX, Y0 - 0.019 * (1 - Math.cos(th)) / 2 + 0.007 - v * 0.007, Z0 - Math.cos(th) * r * RZ, C.r * k, C.g * k, C.b * k]; }));   // the band at its edge
+  parts.push(paramGeo(12, 6, (u, v) => { const th = u * Math.PI * 2, ph = v * Math.PI / 2, k = 0.85; return [Math.sin(th) * Math.sin(ph) * 0.011, Y0 + RY * 0.99 - 0.002 + Math.cos(ph) * 0.004, Z0 + Math.cos(th) * Math.sin(ph) * 0.011, C.r * k, C.g * k, C.b * k]; }));   // the covered button on top
+  return parts;
+}
+// a soft bread bun half, standing beside the head: crust browned where the oven reached it, the cut face pale crumb turned to the head
+function bunHalf(c, sd) {
+  const C = new THREE.Color(c), crust = new THREE.Color('#a8602a'), crumb = new THREE.Color(c).lerp(new THREE.Color('#fbeacb'), 0.6), o = new THREE.Color();
+  return paramGeo(32, 20, (u, v) => {
+    const th = u * Math.PI * 2, ph = v * Math.PI, sx = Math.sin(ph) * Math.sin(th), sz = Math.sin(ph) * Math.cos(th), sy = Math.cos(ph), lump = 1 + 0.035 * Math.sin(th * 3 + v * 5) * Math.sin(ph) + 0.02 * (hash3(u * 9, v * 9, sd) - 0.5);
+    let x = sx * 0.06 * lump, z = sz * 0.085 * lump, y = sy * 0.16 * (1 - 0.12 * sy * sy); const cut = -sd * x > 0.022;   // (the side towards the head is sliced flat)
+    if (cut) x = -sd * 0.022 + (x + sd * 0.022) * 0.12;
+    const ex = sm(-0.2, 0.9, sd * sx * 0.7 + sy * 0.5 + 0.2), k = 0.92 + 0.12 * hash3(u * 23, v * 17, 3 + sd);
+    if (cut) o.copy(crumb).multiplyScalar(0.95 + 0.08 * hash3(u * 31, v * 29, sd)); else o.copy(C).lerp(crust, 0.78 * ex).multiplyScalar(k);
+    return [x, y, z, o.r, o.g, o.b]; });
+}
+// fur: shells over a shape, each a little further out and thinner (alpha-tested noise), darker at the root and lighter at the tips, so a fur hat reads as fur and not as a cap
+let furTex = null, furMat = null;
+function furShells(geos, c, n = 9, h = 0.011) {
+  if (!furTex) { const N = 64, d = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { const v = Math.floor(Math.pow(hash3(i % N, Math.floor(i / N), 7.3), 0.8) * 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+    furTex = new THREE.DataTexture(d, N, N); furTex.wrapS = furTex.wrapT = THREE.RepeatWrapping; furTex.repeat.set(14, 7); furTex.magFilter = THREE.NearestFilter; furTex.minFilter = THREE.LinearMipmapLinearFilter; furTex.generateMipmaps = true; furTex.needsUpdate = true;
+    furMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true, alphaMap: furTex, alphaTest: 0.5, side: THREE.DoubleSide }), 'dyn'); }
+  const C = new THREE.Color(c), out = []; for (const g0 of geos) { const g = g0.index ? g0.toNonIndexed() : g0.clone(); if (!g.attributes.normal) g.computeVertexNormals(); const P = g.attributes.position, Nn = g.attributes.normal, m = P.count;
+    for (let k = 1; k <= n; k++) { const t = k / n, pos = new Float32Array(m * 3), col = new Float32Array(m * 4), lv = 0.62 + 0.55 * t, a = 1.9 - 1.25 * t;   // (pass where noise * a > 0.5: every texel at the root, the longest hairs only at the tips)
+      for (let i = 0; i < m; i++) { const dd = h * t * (0.75 + 0.5 * hash3(P.getX(i) * 50, P.getY(i) * 50, P.getZ(i) * 50)); pos[i * 3] = P.getX(i) + Nn.getX(i) * dd; pos[i * 3 + 1] = P.getY(i) + Nn.getY(i) * dd - 0.003 * t * t; pos[i * 3 + 2] = P.getZ(i) + Nn.getZ(i) * dd; col[i * 4] = Math.min(1, C.r * lv); col[i * 4 + 1] = Math.min(1, C.g * lv); col[i * 4 + 2] = Math.min(1, C.b * lv); col[i * 4 + 3] = a; }
+      const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.BufferAttribute(pos, 3)); s.setAttribute('normal', Nn.clone()); s.setAttribute('uv', g.attributes.uv.clone()); s.setAttribute('color', new THREE.BufferAttribute(col, 4)); out.push(s); } }
+  return out.length ? new THREE.Mesh(mergeFlat(out), furMat) : null;
+}
+function mergeFlat(gs0) { let n = 0; for (const g of gs0) n += g.attributes.position.count; const names = Object.keys(gs0[0].attributes), A = {}; for (const k of names) A[k] = new Float32Array(n * gs0[0].attributes[k].itemSize);
+  let o = 0; for (const g of gs0) { for (const k of names) A[k].set(g.attributes[k].array, o * g.attributes[k].itemSize); o += g.attributes.position.count; } const g = new THREE.BufferGeometry(); for (const k of names) g.setAttribute(k, new THREE.BufferAttribute(A[k], gs0[0].attributes[k].itemSize)); return g; }
+
 // joke agents keep their signature headgear, worn over the soldier's helmet (local origin = the head bone)
 let hatMat = null;
 function hat(head, L, onHead = false, personHead = false) {   // onHead: on a bare human head (the face must stay open), not over the soldier's helmet
   if (!hatMat) hatMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'dyn');
-  const c = L.hatColor || '#333', parts = [];
+  const c = L.hatColor || '#333', parts = [], extra = [];
   const add = (geo, col, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
     geo.applyMatrix4(_m.compose(_v.set(x, y, z), _q.setFromEuler(new THREE.Euler(rx, ry, rz)), _s.set(sx, sy, sz)));
     const n = geo.attributes.position.count, cc = new THREE.Color(col), arr = new Float32Array(n * 3); { const lum = 0.2126 * cc.r + 0.7152 * cc.g + 0.0722 * cc.b; if (lum > 0.6) cc.multiplyScalar(0.6 / lum); }   // (white hats glowed in sun, like white cloth: people.js WHITE_MAX)
-    for (let i = 0; i < n; i++) arr.set([cc.r, cc.g, cc.b], i * 3);
+    const vc = geo.attributes.vcol; if (vc) { const k = cc.r + cc.g + cc.b > 0 ? 1 : 1; for (let i = 0; i < n; i++) { const lum = 0.2126 * vc.getX(i) + 0.7152 * vc.getY(i) + 0.0722 * vc.getZ(i), q = lum > 0.6 ? 0.6 / lum : k; arr[i * 3] = vc.getX(i) * q; arr[i * 3 + 1] = vc.getY(i) * q; arr[i * 3 + 2] = vc.getZ(i) * q; } geo.deleteAttribute('vcol'); }   // (its own colours per vertex: seams, stitching, crust)
+    else for (let i = 0; i < n; i++) arr.set([cc.r, cc.g, cc.b], i * 3);
     geo.setAttribute('color', new THREE.BufferAttribute(arr, 3)); parts.push(geo.index ? geo.toNonIndexed() : geo);
   };
   switch (L.hat) {
-    case 'bun': add(new THREE.CapsuleGeometry(0.075, 0.24, 3, 8), c, -0.14, 0.14, 0, 0, 0, 0.1, 1, 1, 0.8); add(new THREE.CapsuleGeometry(0.075, 0.24, 3, 8), c, 0.14, 0.14, 0, 0, 0, -0.1, 1, 1, 0.8); break;
+    case 'bun': if (personHead) { for (const sd of [-1, 1]) add(bunHalf(c, sd), c, sd * 0.118, 0.17, 0.012, 0, 0, -sd * 0.07); break; }   // a soft bread roll each side of the hood, cut face in, stopping above the shoulders (they were two capsules as tall as the head)
+      add(new THREE.CapsuleGeometry(0.075, 0.24, 3, 8), c, -0.14, 0.14, 0, 0, 0, 0.1, 1, 1, 0.8); add(new THREE.CapsuleGeometry(0.075, 0.24, 3, 8), c, 0.14, 0.14, 0, 0, 0, -0.1, 1, 1, 0.8); break;
     case 'swirl': for (let k = 0; k < 3; k++) add(new THREE.TorusGeometry(0.11 - k * 0.028, 0.048 - k * 0.009, 6, 14), c, 0, 0.3 + k * 0.07, 0, Math.PI / 2); add(new THREE.ConeGeometry(0.035, 0.09, 8), c, 0.01, 0.52, 0); break;
     case 'curlers': if (personHead) {   // rollers set in rows over the skull, each with its hair wound round it (they were five loose bars floating over the head)
         const hc = (L.person && L.person.tint && L.person.tint.hair) || (L.face && L.face.hairColor) || '#cfcfd4', R = 0.129;
@@ -1860,13 +1919,15 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
           add(new THREE.SphereGeometry(0.0095, 10, 8), pad, Bq.x, Bq.y, Bq.z, 0, 0.5, 0, 1, 1, 1.5); }                                        // the microphone's foam, beside the mouth
         break; }
       add(new THREE.TorusGeometry(0.135, 0.014, 6, 16, Math.PI), c, 0, 0.18, 0); for (const sd of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 12), c, sd * 0.135, 0.13, 0, 0, 0, Math.PI / 2); add(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), c, -0.11, 0.08, -0.08, 0.9, 0, 0); break;
-    case 'toque': if (L.ushanka && personHead) {   // the fur hat on a person's head, at its own measure (see 'cap'): a round fur crown down to a finger above the brows, the flaps turned up all round it as one soft roll and tied on top, a brass badge
-        const dk = '#' + new THREE.Color(c).multiplyScalar(0.78).getHexString(), roll = '#' + new THREE.Color(c).multiplyScalar(0.92).getHexString();
-        add(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), dk, 0, 0.268, -0.03, 0, 0, 0, 0.096, 0.098, 0.119);
-        add(new THREE.TorusGeometry(1, 0.2, 10, 24), roll, 0, 0.288, -0.03, Math.PI / 2, 0, 0, 0.093, 0.116, 0.135);   // (2 cm thick, 5 cm high: from the brows' height to the top of the forehead)
-        add(new THREE.SphereGeometry(1, 8, 6), roll, 0, 0.364, -0.03, 0, 0, 0, 0.022, 0.008, 0.012);   // the tie on top
-        add(new THREE.CylinderGeometry(0.012, 0.012, 0.006, 10), '#a8843a', 0, 0.29, -0.172, Math.PI / 2);   // the badge
-        break; }
+    case 'toque': if (L.ushanka && personHead) {   // the fur hat on a person's head, at its own measure (see 'cap'): a round crown down to a finger above the brows, the flaps turned up all round as one soft roll, the ear flaps tied up on top, a brass badge; fur shells over all of it (furShells)
+        const dk = '#' + new THREE.Color(c).multiplyScalar(0.62).getHexString(), base = [];
+        const sh = (geo, x, y, z, rx, ry, rz, sx, sy, sz) => { add(geo.clone(), dk, x, y, z, rx, ry, rz, sx, sy, sz); geo.applyMatrix4(_m.compose(_v.set(x, y, z), _q.setFromEuler(new THREE.Euler(rx, ry, rz)), _s.set(sx, sy, sz))); base.push(geo); };
+        sh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), 0, 0.268, -0.03, 0, 0, 0, 0.094, 0.094, 0.116);
+        sh(new THREE.TorusGeometry(1, 0.2, 10, 28), 0, 0.293, -0.03, Math.PI / 2, 0, 0, 0.093, 0.118, 0.13);   // the roll: 2 cm thick, from the brows' height to the top of the forehead
+        for (const sd of [-1, 1]) sh(new THREE.SphereGeometry(1, 12, 8, sd > 0 ? Math.PI - 0.6 : -0.6, 1.2, 0.22, 0.95), 0, 0.268, -0.03, 0, 0, 0, 0.094 * 1.1, 0.094 * 1.05, 0.116 * 1.08);   // the ear flaps, folded up over the crown's sides to meet at the top   // the ear flaps, folded up over the crown
+        add(new THREE.SphereGeometry(1, 8, 6), '#3a2a1c', 0, 0.36, -0.03, 0, 0, 0, 0.012, 0.006, 0.01);   // the tie on top
+        add(new THREE.CylinderGeometry(0.012, 0.012, 0.006, 10), '#a8843a', 0, 0.29, -0.181, Math.PI / 2);   // the badge, on the fur
+        extra.push(furShells(base, c)); break; }
       if (L.ushanka && onHead) {   // a fur hat: a low crown, the flaps folded up all round and tied on top, a brass badge
         const fur = '#' + new THREE.Color(c).multiplyScalar(1.28).getHexString();
         add(new THREE.SphereGeometry(0.125, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.222, 0, 0, 0, 0, 0.97, 0.74, 1.1);
@@ -1875,10 +1936,11 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
         add(new THREE.BoxGeometry(0.1, 0.07, 0.022), fur, 0, 0.262, -0.137, -0.08);                                             // the front flap
         add(new THREE.CylinderGeometry(0.014, 0.014, 0.008, 10), '#b08a3a', 0, 0.262, -0.151, Math.PI / 2);                     // the badge
         break; }
-      if (personHead) {   // a chef's toque on a person's head: a straight band round the brow, the tall crown swelling out above it and domed over, turned as one smooth shape (it was a 14-sided drum under a squashed ball)
-        const pr = [[0.098, 0.232], [0.1, 0.236], [0.1, 0.3], [0.098, 0.306], [0.104, 0.32], [0.118, 0.37], [0.13, 0.43], [0.134, 0.47], [0.128, 0.505], [0.108, 0.535], [0.07, 0.552], [0.03, 0.558], [0, 0.56]].map(([r, y]) => new THREE.Vector2(r, y));
-        add(new THREE.LatheGeometry(pr, 32), c, 0, -0.03, 0.005, 0, 0, 0, 0.88, 0.93, 0.94);
-        for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; add(new THREE.CapsuleGeometry(0.007, 0.12, 3, 6), c, Math.sin(a) * 0.104, 0.342, 0.005 + Math.cos(a) * 0.111, 0.07 * Math.cos(a), 0, -0.07 * Math.sin(a)); }   // its pleats
+      if (personHead) {   // a chef's toque on a person's head: a straight band round the brow, the tall crown swelling out above it in soft pleats and domed over (one smooth shape with its folds in it, darker in each fold)
+        const pr = [[0.098, 0.232], [0.1, 0.236], [0.1, 0.3], [0.098, 0.306], [0.104, 0.32], [0.118, 0.37], [0.13, 0.43], [0.136, 0.47], [0.132, 0.5], [0.116, 0.53], [0.08, 0.55], [0.035, 0.558], [0.001, 0.56]], C2 = new THREE.Color(c);
+        const at = (t) => { const f = t * (pr.length - 1), i0 = Math.min(pr.length - 2, Math.floor(f)), w = f - i0; return [pr[i0][0] + (pr[i0 + 1][0] - pr[i0][0]) * w, pr[i0][1] + (pr[i0 + 1][1] - pr[i0][1]) * w]; };
+        add(paramGeo(64, 36, (u, v) => { const [r0, y] = at(v), th = u * Math.PI * 2, pl = sm(0.31, 0.36, y) * (1 - sm(0.5, 0.545, y)), wv = Math.cos(th * 18 + 0.4 * Math.sin(th * 3)), r = r0 * (1 + 0.03 * pl * wv) + 0.004 * (1 - pl) * sm(0.5, 0.56, y) * Math.sin(th * 7), k = 1 - 0.16 * pl * Math.max(0, -wv) - 0.06 * gs(y - 0.306, 0.006) + 0.03 * (hash3(u * 30, v * 30, 2) - 0.5);
+          return [Math.sin(th) * r, y, Math.cos(th) * r, C2.r * k, C2.g * k, C2.b * k]; }), c, 0, -0.03, 0.005, 0, 0, 0, 0.88, 0.93, 0.94);
         break; }
       add(new THREE.CylinderGeometry(0.115, 0.1, 0.12, 14), c, 0, 0.3, 0); add(new THREE.SphereGeometry(0.14, 14, 9), c, 0, 0.4, 0, 0, 0, 0, 1, 0.6, 1); break;   // tall chef's hat
     case 'bob': if (onHead) {   // a shell of hair open at the face (the opening is 46 degrees either side of straight ahead), with its inside closed so no gap shows at the cheeks
@@ -1893,18 +1955,15 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
     case 'shemagh': if (L.plain) break; add(new THREE.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), c, 0, 0.17, 0.005, 0, 0, 0, 1.04, 1, 1.06); add(new THREE.BoxGeometry(0.25, 0.085, 0.07), c, 0, 0.075, -0.115); add(new THREE.BoxGeometry(0.13, 0.2, 0.03), c, 0.02, 0.0, 0.13, 0.25, 0, 0.1); break;   // head wrap, face cloth, tail down the back
     case 'helmet': if (L.plain && !L.human) break; add(new THREE.SphereGeometry(0.155, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.17, 0.01, 0, 0, 0, 1.06, 0.92, 1.12); add(new THREE.CylinderGeometry(0.165, 0.17, 0.03, 16), c, 0, 0.17, 0.01, 0, 0, 0, 1, 1, 1.08);
       if (L.visor) add(new THREE.BoxGeometry(0.23, 0.07, 0.025), '#0e1014', 0, 0.13, -0.16, 0.12); break;
-    case 'cap': if (personHead) {   // on a person's head, at its own measure (the skull is 7.8 cm to the side and 9.8 front to back at the band, its middle 3.5 cm forward of the bone; brows at 0.24, hair to 0.345): a soft crown down to a finger above the brows, a stiff brim. capTurn: worn turned (radians; Ricky's sits sideways)
-        const a = L.capTurn || 0, sa = Math.sin(a), ca = Math.cos(a), dk = '#' + new THREE.Color(c).multiplyScalar(0.82).getHexString();
-        add(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.262, -0.03, 0, 0, 0, 0.095, 0.098, 0.119);
-        add(new THREE.CylinderGeometry(1, 1.02, 1, 20, 1, true), dk, 0, 0.268, -0.03, 0, 0, 0, 0.096, 0.016, 0.12);   // the band
-        add(new THREE.SphereGeometry(0.011, 6, 4), dk, 0, 0.361, -0.03);   // the button on top
-        add(new THREE.CylinderGeometry(0.074, 0.074, 0.007, 16), c, -sa * 0.122, 0.262, -0.03 - ca * 0.122, 0.13 * ca, 0, -0.13 * sa, 1, 1, 1.08);   // the brim, tipped down a little
+    case 'cap': if (personHead) {   // on a person's head, at its own measure (the skull is 7.8 cm to the side and 9.8 front to back at the band, its middle 3.5 cm forward of the bone; brows at 0.24, hair to 0.345): six cotton panels down to a finger above the brows, a curved stitched brim. capTurn: worn turned (radians; Ricky's sits sideways)
+        for (const g of capParts(c, L.capTurn || 0)) add(g, c, 0, 0, 0);
         break; }
       add(new THREE.SphereGeometry(0.135, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), c, 0, 0.22, 0); add(new THREE.CylinderGeometry(0.1, 0.1, 0.014, 14), c, 0, 0.26, -0.11, 0, 0, 0, 1.05, 1, 1.1); break;
     default: break;
   }
   if (L.eyes && onHead) for (const sd of [-1, 1]) { add(new THREE.SphereGeometry(0.036, 10, 7), '#ffffff', sd * 0.046, 0.278, -0.098); add(new THREE.SphereGeometry(0.017, 8, 5), '#111111', sd * 0.046, 0.274, -0.131); }
   else if (L.eyes) for (const sd of [-1, 1]) { add(new THREE.SphereGeometry(0.04, 10, 7), '#ffffff', sd * 0.05, 0.15, -0.13); add(new THREE.SphereGeometry(0.019, 8, 5), '#111111', sd * 0.05, 0.15, -0.168); }
+  for (const m of extra) if (m) head.add(m);
   if (!parts.length) return;
   let n = 0; for (const p of parts) n += p.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
