@@ -113,8 +113,9 @@ async function materials() {
       for (const sm of ms) { const m = sm.material, part = sm.userData.part, lv = hq ? T.shade || 1 : 0; n++; let sh; try { sh = compile(m); } catch (e) { bad += name + '/' + part.name + ' ' + e.message + ' '; continue; }
         if (hq !== !!m.isMeshStandardMaterial) bad += name + '/' + part.name + ' type ';
         if (!/shTex/.test(sh.fragmentShader)) bad += name + '/' + part.name + ' unlit ';
-        if (hq && part.kind === 'skin' && !/pDirect\(directLight, geometryNormal/.test(sh.fragmentShader)) bad += name + ' skin light hook ';
-        if (hq && part.kind === 'skin' && (lv > 1) !== /pz = texture2D\(pZone, vMapUv\)/.test(sh.fragmentShader)) bad += name + ' skin zones ';
+        const veil = !!(looks.find((l) => l.n === name) || {}).veil;   // (Death's face in its hood takes none of the skin's own light: people.js look.veil)
+        if (hq && part.kind === 'skin' && !veil && !/pDirect\(directLight, geometryNormal/.test(sh.fragmentShader)) bad += name + ' skin light hook ';
+        if (hq && part.kind === 'skin' && !veil && (lv > 1) !== /pz = texture2D\(pZone, vMapUv\)/.test(sh.fragmentShader)) bad += name + ' skin zones ';
         if (hq && part.kind === 'skin' && (lv > 1) !== !!m.normalMap) bad += name + ' pores ';
         if (hq && part.kind === 'hair' && !part.soft && (/pKK\(normalize\(pT \+ N/.test(sh.fragmentShader) !== (lv > 1) || !/pDirect\(directLight/.test(sh.fragmentShader))) bad += name + ' hair strands ';
         if (m.map && m.map.image === undefined && part.tex) bad += name + '/' + part.name + ' map ';

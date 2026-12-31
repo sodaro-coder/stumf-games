@@ -45,7 +45,7 @@ function tube(S, pts, ra, rb, bi, col, sides = 14, per = 6) {
       for (let q = 0; q < sides; q++) { const t = q / sides * Math.PI * 2, cs = Math.cos(t), sn = Math.sin(t); _v.copy(R.c).addScaledVector(e1, cs * R.a * ck).addScaledVector(e2, sn * R.b * ck).addScaledVector(R.d, sg * h * sk); _a.copy(e1).multiplyScalar(cs * ck / R.a).addScaledVector(e2, sn * ck / R.b).addScaledVector(R.d, sg * sk / h).normalize(); nr.push(S.pt(_v, _a, R.col, R.b0, R.b1, R.w)); }
       for (let q = 0; q < sides; q++) { const a = row[q], b = row[(q + 1) % sides], c = nr[q], d = nr[(q + 1) % sides]; if (sg > 0) { S.tri(a, c, b); S.tri(b, c, d); } else { S.tri(a, b, c); S.tri(b, d, c); } } row = nr; }
     const tip = S.pt(_v.copy(R.c).addScaledVector(R.d, sg * h), _a.copy(R.d).multiplyScalar(sg), R.col, R.b0, R.b1, R.w);
-    for (let q = 0; q < sides; q++) { const a = row[q], b = row[(q + 1) % sides]; if (sg > 0) S.tri(a, b, tip); else S.tri(b, a, tip); } }
+    for (let q = 0; q < sides; q++) { const a = row[q], b = row[(q + 1) % sides]; if (sg > 0) S.tri(b, a, tip); else S.tri(a, b, tip); } }   // (the last small ring to the tip: wound the other way from the cone it replaced, or the dome's top was a hole)
 }
 // an ellipsoid at c (radii r), turned by quaternion q, driven by one bone
 function blob(S, c, r, q, bone, col, w = 16, h = 12, cut = 1) {
