@@ -37,6 +37,7 @@ import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldi
 import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
+import { setPeopleTier } from './people.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
 import { createGunFx, portOf } from './gunfx.js';
@@ -429,7 +430,7 @@ export default function start({ cfg, E, N, smoke }) {
     // ~40 fps even at reduced resolution. Remembered per device.
     const gfx = new GraphicsSettingsManager(S.quality, { overrides: S }), AUTO = gfx.auto;
     let Q = gfx.q, P = gfx.p;
-    setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
+    setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
     if (P.hqModels) loadArms('hi');   // the real first-person arms (Medium and up; Performance keeps the built ones)
     if (P.chars) loadChars(P.hqModels ? true : undefined);   // the real soldiers: Medium and up only
     // free every other WebGL context first (menu backdrop, map and item pictures): browsers cap how many can exist
@@ -668,7 +669,7 @@ export default function start({ cfg, E, N, smoke }) {
     // tier switches that live outside the map: post defines and target, models, the dynamic player shadows
     let dsh = null;
     const applyTier = () => {
-      Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile);
+      Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
       if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); }   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
       applyTier.done = true;
       if (P.chars) loadChars(P.hqModels ? true : undefined);   // a step down from Ultra swaps the 2K soldiers for the 1K ones

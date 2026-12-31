@@ -3,7 +3,9 @@
 // other licence line, and none is another owner's character (assets inventory, Dec 30 2026; build.mjs refuses
 // anything on excluded.json).
 const shape = (sex, race = 'caucasian', age = 'young', muscle = 'average', weight = 'average') => [[`macrodetails/universal-${sex}-${age}-${muscle}muscle-${weight}weight`, 1], [`macrodetails/${race}-${sex}-${age}`, 1]];
-const face = (eye = 'brown', brow = 'eyebrow001', lash = 'eyelashes01') => [{ item: 'low-poly', material: 'materials/' + eye, kind: 'eye', as: 'eyes', keepBody: true }, { item: brow, alpha: true, kind: 'hair', as: 'brows', keepBody: true, neutral: true }, { item: lash, alpha: true, kind: 'hair', as: 'lashes', keepBody: true }];
+// eyes, brows and lashes (soft: fine hairs drawn blended, not cut out), and the teeth and tongue behind the lips
+const face = (eye = 'brown', brow = 'eyebrow001', lash = 'eyelashes01') => [{ item: 'low-poly', material: 'materials/' + eye, kind: 'eye', as: 'eyes', keepBody: true }, { item: brow, alpha: true, soft: true, kind: 'hair', as: 'brows', keepBody: true, neutral: true }, { item: lash, alpha: true, soft: true, kind: 'hair', as: 'lashes', keepBody: true },
+  { item: 'teeth_base', kind: 'teeth', as: 'teeth', keepBody: true, size: 512 }, { item: 'tongue01', kind: 'teeth', as: 'tongue', keepBody: true, size: 512 }];
 const hair = (item) => ({ item, alpha: true, kind: 'hair', as: 'hair', neutral: true });
 const top = (item, puff = 0.5) => ({ item, as: 'top', neutral: true, puff }), legs = (item) => ({ item, as: 'legs', neutral: true }), shoes = (item = 'toigo_ankle_boots_male') => ({ item, as: 'shoes', neutral: true }), gloves = () => ({ item: 'toigo_gloves_short', as: 'gloves', neutral: true });
 // a plain tee and jeans: the two pieces of one MakeHuman outfit, each dyed by itself (its chest logo is painted out of the texture). They replace
@@ -26,3 +28,45 @@ export const PEOPLE = [
   { name: 'woman_office', shape: shape('female', 'caucasian', 'young', 'average', 'max'), skin: 'middleage_caucasian_female', wear: [...face('blue', 'eyebrow010', 'eyelashes02'), hair('bob01'), LONG, legs('toigo_wool_pants'), shoes('toigo_ankle_boots_female')] },
   { name: 'woman_old_dress', shape: shape('female', 'caucasian', 'old'), skin: 'old_caucasian_female', wear: [...face('grey', 'eyebrow011', 'eyelashes02'), hair('bob02'), { item: 'toigo_dress_with_tiered_skirt', as: 'dress' }, shoes('toigo_ankle_boots_female')] },
 ];
+
+// ---- a face of their own for each body: MakeHuman's face shapes (targets/<part>/<name>), mild values so nobody is a
+// caricature; '*' stands for both sides (l- and r-). No one here is modelled on a real person.
+const F = (o) => Object.entries(o).flatMap(([t, w]) => (t.includes('*') ? [[t.replace('*', 'l'), w], [t.replace('*', 'r'), w]] : [[t, w]]));
+export const FACES = {
+  // the gamer: young, lean, a narrow nose turned up a little, ears that stand out
+  man_tee: F({ 'head/head-oval': 0.5, 'nose/nose-scale-horiz-decr': 0.3, 'nose/nose-point-up': 0.3, 'chin/chin-prominent-incr': 0.2, 'cheek/*-cheek-volume-decr': 0.4, 'mouth/mouth-scale-horiz-decr': 0.2, 'eyes/*-eye-height2-incr': 0.25, 'ears/*-ear-wing-incr': 0.3 }),
+  // the mime and the cone: a long face, a long nose with a bump, high cheekbones
+  man_gloves: F({ 'head/head-rectangular': 0.5, 'nose/nose-scale-vert-incr': 0.4, 'nose/nose-hump-incr': 0.4, 'chin/chin-height-incr': 0.4, 'cheek/*-cheek-bones-incr': 0.4, 'eyebrows/eyebrows-angle-up': 0.3, 'mouth/mouth-scale-horiz-incr': 0.2 }),
+  // the chef: square and heavy, a broad nose, a scowl
+  man_polo: F({ 'head/head-square': 0.6, 'head/head-fat-incr': 0.3, 'nose/nose-volume-incr': 0.5, 'nose/nose-scale-horiz-incr': 0.4, 'chin/chin-width-incr': 0.5, 'chin/chin-bones-incr': 0.4, 'neck/neck-double-incr': 0.3, 'cheek/*-cheek-volume-incr': 0.4, 'eyebrows/eyebrows-angle-down': 0.4, 'mouth/mouth-angles-down': 0.4 }),
+  // an old man: a longer, drooping nose, larger ears, bags under the eyes, hollow cheeks, thin lips
+  man_sweater: F({ 'head/head-age-incr': 0.5, 'head/head-diamond': 0.3, 'nose/nose-scale-vert-incr': 0.4, 'nose/nose-point-down': 0.4, 'ears/*-ear-scale-incr': 0.4, 'ears/*-ear-lobe-incr': 0.4, 'eyes/*-eye-bag-incr': 0.5, 'cheek/*-cheek-volume-decr': 0.4, 'mouth/mouth-upperlip-volume-decr': 0.4, 'chin/chin-jaw-drop-incr': 0.2 }),
+  man_work: F({ 'head/head-round': 0.3, 'head/head-scale-depth-incr': 0.2, 'nose/nose-flaring-incr': 0.2, 'chin/chin-prominent-incr': 0.3, 'cheek/*-cheek-bones-incr': 0.3, 'mouth/mouth-lowerlip-volume-incr': 0.2, 'eyes/*-eye-height2-decr': 0.2 }),
+  // the suit: a narrow jaw under wide cheekbones, a cleft chin, low brows
+  man_suit: F({ 'head/head-invertedtriangular': 0.5, 'nose/nose-greek-incr': 0.3, 'nose/nose-width3-decr': 0.3, 'chin/chin-cleft-incr': 0.5, 'chin/chin-prominent-incr': 0.3, 'cheek/*-cheek-bones-incr': 0.5, 'eyes/*-eye-corner2-up': 0.2, 'mouth/mouth-scale-horiz-incr': 0.3, 'eyebrows/eyebrows-trans-down': 0.3 }),
+  man_trunks: F({ 'head/head-triangular': 0.4, 'nose/nose-scale-vert-decr': 0.3, 'nose/nose-point-up': 0.4, 'ears/*-ear-wing-incr': 0.6, 'chin/chin-prognathism-decr': 0.4, 'chin/chin-width-decr': 0.3, 'mouth/mouth-scale-horiz-decr': 0.2, 'cheek/*-cheek-volume-decr': 0.2, 'neck/neck-scale-horiz-decr': 0.3 }),
+  man_trunks_big: F({ 'head/head-round': 0.6, 'head/head-fat-incr': 0.6, 'neck/neck-double-incr': 0.6, 'nose/nose-volume-incr': 0.4, 'nose/nose-scale-horiz-incr': 0.3, 'cheek/*-cheek-volume-incr': 0.6, 'chin/chin-width-incr': 0.3, 'mouth/mouth-scale-horiz-incr': 0.2, 'eyes/*-eye-bag-incr': 0.3, 'eyes/*-eye-height2-decr': 0.3 }),
+  // Florida Man: a man's face under the mullet. A wide, heavy jaw and chin, a nose with a bump, low straight brows, thin lips, a thick neck
+  man_shorts: F({ 'head/head-square': 0.55, 'chin/chin-width-incr': 0.55, 'chin/chin-bones-incr': 0.5, 'chin/chin-prominent-incr': 0.4, 'chin/chin-jaw-drop-incr': 0.3, 'nose/nose-hump-incr': 0.5, 'nose/nose-scale-horiz-incr': 0.3, 'nose/nose-volume-incr': 0.3, 'cheek/*-cheek-bones-incr': 0.4, 'eyebrows/eyebrows-trans-down': 0.5, 'eyebrows/eyebrows-angle-down': 0.3, 'mouth/mouth-upperlip-volume-decr': 0.4, 'mouth/mouth-lowerlip-volume-decr': 0.2, 'mouth/mouth-angles-down': 0.2, 'eyes/*-eye-height2-decr': 0.3, 'neck/neck-scale-horiz-incr': 0.4 }),
+  woman_tee: F({ 'head/head-oval': 0.4, 'nose/nose-scale-horiz-decr': 0.3, 'nose/nose-point-up': 0.3, 'nose/nose-scale-vert-decr': 0.2, 'chin/chin-width-decr': 0.3, 'cheek/*-cheek-bones-incr': 0.3, 'eyes/*-eye-height2-incr': 0.3, 'eyes/*-eye-corner2-up': 0.2, 'mouth/mouth-lowerlip-volume-incr': 0.3, 'mouth/mouth-cupidsbow-incr': 0.3 }),
+  // the manager: a round face, a tight mouth turned down, brows drawn together
+  woman_office: F({ 'head/head-round': 0.3, 'nose/nose-scale-vert-incr': 0.2, 'nose/nose-point-down': 0.2, 'chin/chin-prominent-incr': 0.3, 'mouth/mouth-scale-horiz-incr': 0.3, 'mouth/mouth-angles-down': 0.5, 'mouth/mouth-upperlip-volume-decr': 0.4, 'eyebrows/eyebrows-angle-down': 0.4, 'cheek/*-cheek-volume-incr': 0.3, 'neck/neck-double-incr': 0.3, 'eyes/*-eye-corner2-down': 0.2 }),
+  // grandma: age in the nose, ears, eyes and cheeks; a mouth that still smiles
+  woman_old_dress: F({ 'head/head-age-incr': 0.5, 'nose/nose-scale-vert-incr': 0.3, 'nose/nose-point-down': 0.3, 'ears/*-ear-lobe-incr': 0.4, 'ears/*-ear-scale-incr': 0.3, 'eyes/*-eye-bag-incr': 0.6, 'cheek/*-cheek-volume-decr': 0.3, 'cheek/*-cheek-trans-down': 0.4, 'mouth/mouth-upperlip-volume-decr': 0.5, 'mouth/mouth-lowerlip-volume-decr': 0.3, 'mouth/mouth-angles-up': 0.3, 'chin/chin-jaw-drop-incr': 0.2, 'neck/neck-double-incr': 0.4 }),
+};
+
+// ---- hair: which style each body wears (in place of the one in its spec above). Styles with strands that show.
+const H = (item, o = {}) => ({ item, alpha: true, kind: 'hair', as: 'hair', neutral: true, ...o });
+export const HAIR = {
+  // the gamer: a full short cut with loose strands over it (the cap covers the scalp, the strand cards break its outline)
+  man_tee: [H('short02'), H('cortu_short_messy_hair', { as: 'hair_top', dye: 'hair' })],
+  man_work: [H('afro01')],
+  man_trunks: [H('short01')],
+  man_sweater: [H('short04')], man_gloves: [H('short02')],
+  // Florida Man's mullet: slicked back and short on top and at the sides, long at the back (long hair kept only behind the ears, shortened to the shoulders)
+  man_shorts: [H('short04'), H('long01', { as: 'hair_back', dye: 'hair', cut: 'back', narrow: 9.5, trim: 0.14, squash: 0.6 })],
+};
+// garments with no real cut-outs: drawn solid
+export const OPAQUE = new Set(['namuhekam_male_polo_shirt']);
+// what each garment is made of (people.js FAB: roughness, weave, sheen). Anything not listed is cotton.
+export const FABRIC = { 'male_casualsuit04:legs': 'denim', 'male_casualsuit02:top': 'knit', toigo_fisherman_sweater: 'wool', toigo_wool_pants: 'wool', male_elegantsuit01: 'wool', cortu_jeans_shorts: 'denim', cortu_cargo_pants: 'canvas', male_worksuit01: 'canvas', toigo_ankle_boots_male: 'leather', toigo_ankle_boots_female: 'leather', shoes02: 'leather', toigo_gloves_short: 'leather', namuhekam_male_polo_shirt: 'knit' };
