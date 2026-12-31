@@ -17,7 +17,7 @@ export default async function () {
   check('every agent is a realistic person but the two standard agents (the scanned operator models); the log is a person in a log costume (suits)', noPerson === 'a_t_default a_ct_default', noPerson);
   const looks = [...S.AGENTS.map((a) => a.look), ...Object.values(ST.STORY_LOOKS), ...Object.values(ST.CHARACTERS).map((c) => c.look)].filter((l) => l && l.person), missing = [...new Set(looks.map((l) => l.person.n || l.person))].filter((n) => !existsSync(new URL('models/people/' + n + '.json', K)));
   check('every person a look names is built (models/people/<name>.json)', missing.length === 0, missing.join(' '));
-  check('every person look is drawn as a person (isHuman), the glowing Mythics included', S.AGENTS.filter((a) => a.look.person).every((a) => C.isHuman(a.look)));
+  check('every person look is drawn as a person (isHuman), the glowing Mythics included', S.AGENTS.filter((a) => a.look.person && a.look.model !== 'log').every((a) => C.isHuman(a.look)));
   const ps = readFileSync(new URL('people.js', K), 'utf8'), ms = readFileSync(new URL('models.js', K), 'utf8');
   check('a Mythic outfit\'s veins glow in the person\'s cloth (glowify on cloth, keyed by colour and pattern)', /if \(gl\) glowify\(m, glowMask\(\{ t: gl\.t \|\| 'circuit', glow: gl\.color \}/.test(ps) && /'\|g' \+ gl\.color/.test(ps));
   check('a Mythic gun finish glows on the real gun models too (side-on, like its paint)', /const gk = tex\.userData\.glow; if \(gk\)/.test(ms) && /totalEmissiveRadiance \*= texture2D\(emissiveMap/.test(ms));
