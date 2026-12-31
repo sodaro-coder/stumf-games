@@ -1510,6 +1510,7 @@ const vmClamp = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#includ
   .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.45));'); };
 // a real model's material as the game draws it: worn (Medium and up), and tamed for the first-person view
 const realMats = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap()];
+const TP_GUN = [0.5, 0.55, 0.55];   // metalness at most, the reflection map's share, roughness at least
 function realMat(m, hands) {
   const wear = HQ && m.isMeshStandardMaterial && !m.transparent, C = realMats[(hands ? 1 : 0) + (wear ? 2 : 0)];
   if (!wear && !hands) return m;
@@ -1518,6 +1519,10 @@ function realMat(m, hands) {
   c.onBeforeCompile = (sh, r) => { if (prev) prev.call(c, sh, r); if (hands) vmClamp(sh); if (wear) wearPatch(sh, U); };   // (the clamp first: the wear then works on the clamped roughness)
   c.customProgramCacheKey = () => (key ? key.call(m) : '') + (hands ? '-vmgun' : '') + (wear ? '-wear' : '');
   if (wear) { c.extensions = { ...(c.extensions || {}), derivatives: true }; c.userData.wear = U; }
+  // In another player's hands, under the map's sun: the files call nearly everything bare metal (metalness 0.95 and up), so a blued or painted receiver had no colour
+  // of its own and showed only the sun's wide glare and the pale sky: light grey to white in daylight, brighter than skin beside it. Gun finishes are a dark coat over
+  // the steel: half the metal, and less of the sky in it. (The gun in your own hands keeps the file's values: it is lit apart, by drawVm.)
+  if (!hands && c.isMeshStandardMaterial) { const G = TP_GUN; c.metalness = Math.min(c.metalness, G[0]); c.envMapIntensity = G[1]; c.roughness = Math.max(c.roughness, G[2]); }
   C.set(m, c); return c;
 }
 let armMatC = null;
