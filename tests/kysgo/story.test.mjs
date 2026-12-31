@@ -270,24 +270,29 @@ export async function beats() {
   A.match.kill(en()[0], A.me, 'nova', false, false); A.step(0.5); const early = said(A).length; A.step(12); const one = said(A).length;
   A.match.kill(en()[0], A.me, 'nova', false, false); A.match.kill(en()[0], A.me, 'nova', false, false); A.step(14);
   check('Wiener kills for the first time in Take Fourteen: his line follows, a moment later, once', before === 0 && early === 0 && one === 1 && said(A).length === 1, `${before} before, ${early} at once, ${one} after, ${said(A).length} after three kills`);
-  const B = mission('m2', { char: 'ricky' }); B.toObj(1); B.skip(); B.step(8); const eb = [...B.match.enemies].map((id) => B.match.players.get(id)).filter((e) => e && e.alive);
-  B.match.kill(eb[0], B.me, 'ak47', false, false); B.step(10); const notHis = said(B).length; const mate = [...B.match.players.values()].find((p) => p.squad && p.char === 'wiener');
-  B.match.kill(eb[1], mate, 'nova', false, false); B.step(12);
-  check('somebody else\'s kill does not set it off; an AI Wiener\'s does', notHis === 0 && !!mate && mate.bot && said(B).length === 1, `${notHis} then ${said(B).length}`);
+  const B = mission('m2', { char: 'ricky' }); B.toObj(1); B.skip(); B.step(0.3); const eb = [...B.match.enemies].map((id) => B.match.players.get(id)).filter((e) => e && e.alive), mate = [...B.match.players.values()].find((p) => p.squad && p.char === 'wiener');
+  const fresh = !B.match.fkDone; B.match.kill(eb[0], B.me, 'ak47', false, false); const notHis = B.match.fkDone;   // (asked at once: the AI Wiener is fighting too, and his own first kill would set it off, rightly)
+  B.match.kill(eb[1], mate, 'nova', false, false); const his = B.match.fkDone; let gb = 0; while (!said(B).length && gb++ < 240) { B.match.talkEnd = Math.min(B.match.talkEnd || 0, B.match.clock); B.step(0.25); }
+  check('somebody else\'s kill does not set it off; an AI Wiener\'s does', fresh && !notHis && !!mate && mate.bot && his && said(B).length === 1, `after Ricky's kill: ${notHis}, after Wiener's: ${his}, said ${said(B).length}`);
   const D = mission('m5', { char: 'wiener' }); D.toObj(1); D.skip(); wipe(D); D.step(12); const L = mission('m2', { char: 'wiener', obj: 2 }); L.step(1.2); L.skip(); L.step(3); wipe(L); L.step(10);
   check('not in any other mission, and not again from a save past the shooting goal', said(D).length === 0 && said(L).length === 0);
   // 3. shouts when a player drops under 25 health
   const all = new Set(Object.values(ST.LOW_HEALTH).flat());
   const S = mission('m5'); S.toObj(1); S.skip(); S.step(9); const foe = () => [...S.match.enemies].map((id) => S.match.players.get(id)).find((e) => e && e.alive);
   const shouts = () => S.evs.filter((e) => e.type === 'bark' && e.data.say);
-  const hit = (to) => { S.me.hp = 60; S.me.alive = true; S.me.armor = 0; const f = foe(), d = S.match.diff.enemyDmg; S.match.damage(S.me, f, (60 - to) / d, 'ak47', 'chest', false); };
-  S.match.talkEnd = 0; hit(40); const none = shouts().length; hit(18); const first = shouts().slice();
+  // one hit from an enemy that takes the player from 60 to the given health. The fight around it goes on by itself, so the
+  // things the rule looks at are put in a known state first: an enemy to be hit by, squadmates standing, no silence being held
+  const hit = (to) => { S.me.hp = 60; S.me.alive = true; S.me.armor = 0; for (const q of S.match.players.values()) if (q.squad && q.bot) { q.alive = true; q.downed = false; q.hp = q.maxHp || 100; q.x = S.me.x + 2; q.z = S.me.z + 2; } if (S.match.state) S.match.state.hushUntil = 0;
+    const f = foe() || S.match.enemy([S.me.x + 20, S.me.z + 20]), d = S.match.diff.enemyDmg; S.match.damage(S.me, f, (60 - to) / d, 'ak47', 'chest', false); };
+  // (counted hit by hit: the fight goes on between them, and a real hit may earn a real shout of its own)
+  const got = (to) => { const n = shouts().length; hit(to); return shouts().slice(n); }, quiet = () => { S.match.talkEnd = 0; S.match.lowAt = 0; };
+  quiet(); const none = got(40).length, first = got(18);
   check('a player drops under 25: the nearest squadmate shouts one of their three lines, heard as well as read', none === 0 && first.length === 1 && all.has(first[0].data.text) && ST.LOW_HEALTH[first[0].data.who].includes(first[0].data.text) && first[0].data.who !== S.me.char && first[0].data.low === 'me' && /if \(data\.say\) say\(\{ who: data\.who, text: data\.text \}, false, true\);/.test(cl), first.map((e) => `${e.data.who}: ${e.data.text}`).join(' | ') + ` (health ${Math.round(S.me.hp)})`);
-  hit(18); hit(10); const soon = shouts().length; S.step(WORDS.beats.lowHealth.every + 0.5); S.match.talkEnd = 0; hit(18); const later = shouts().length;
-  check('not more often than the words file allows', soon === 1 && later === 2, `${soon} within ${WORDS.beats.lowHealth.every} s, ${later} after`);
-  S.step(WORDS.beats.lowHealth.every + 0.5); S.match.talk([['wiener', 'A scripted line that takes a few seconds to say out loud.']]); hit(18); const overTalk = shouts().length;
-  S.step(WORDS.beats.lowHealth.every + 8); S.match.sceneT = 5; hit(18); const overScene = shouts().length; S.match.sceneT = 0;
-  check('never over a scripted line or a scene', overTalk === 2 && overScene === 2, `${overTalk} ${overScene}`);
+  S.match.talkEnd = 0; const soon = got(18).length + got(10).length, due = S.match.lowAt - S.match.clock; S.match.lowAt = S.match.clock; S.match.talkEnd = 0; const later = got(18).length;
+  check('not more often than the words file allows', soon === 0 && Math.abs(due - WORDS.beats.lowHealth.every) < 0.2 && later === 1, `${soon} right after, next allowed in ${due.toFixed(1)} s, ${later} once that has passed`);
+  quiet(); S.match.talk([['wiener', 'A scripted line that takes a few seconds to say out loud.']]); const overTalk = got(18).length;
+  quiet(); S.match.sceneT = 5; const overScene = got(18).length; S.match.sceneT = 0; quiet(); const againAfter = got(18).length;
+  check('never over a scripted line or a scene (and again once they are over)', overTalk === 0 && overScene === 0 && againAfter === 1, `${overTalk} ${overScene} ${againAfter}`);
   const Vc = mission('v1'); Vc.toObj(1); Vc.skip(); Vc.step(3); const vf = [...Vc.match.enemies].map((id) => Vc.match.players.get(id)).find((e) => e && e.alive); Vc.me.hp = 30; Vc.match.talkEnd = 0; if (vf) Vc.match.damage(Vc.me, vf, 10, 'knife', 'chest', false);
   check('the Velvet Rope is left as it was (no shouts added)', !!vf && Vc.me.hp < 25 && !Vc.evs.some((e) => e.type === 'bark' && e.data.say), `health ${Math.round(Vc.me.hp)}`);
 }
@@ -422,6 +427,8 @@ export async function notes() {
   check('the song is heard where the story points at it (the captain\'s belt, the phone tree, the long call)', (dirOf(by('m12'), '(The captain has a Brotherhood radio') || {}).music === 'hold' && (dirOf(by('m19'), 'Thank you for calling.') || {}).music === 'hold' && (dirOf(by('s5'), '(A glass room.') || {}).music === 'hold2' && (dirOf(by('s5'), '(The song stops.') || {}).music === '');
   const i1 = by('i1'); check('Twelve Winters Ago: the new clue answers, no strike (shell flashes, then snow)', i1.objectives.map((o) => o.answer).filter(Boolean).join('|') === 'BLUE SEAL 0600|RELAY 4.47|FOLDER K-7: ALERT' && i1.objectives[2].options.join('|') === 'FOLDER K-1: ALERT|FOLDER K-7: ALERT|FOLDER K-7: LAUNDRY' && (dirOf(i1, '(The whole valley goes white.)') || {}).vision === 'shells');
   check('labels: label books in Returns, shipping seals in Clean-Up; Pudding has his name', by('m23').objectives[2].item === 'label book' && by('s1').objectives[2].item === 'shipping seal' && ST.CHARACTERS.recruit.short === 'Pudding');
+  const L = mission('s6', { char: 'cancer' }); L.step(0.5); const looks = Object.fromEntries([...L.match.players.values()].filter((p) => p.squad).map((p) => [p.char, p.lookAs]));
+  check('Two O\'Clock: Dale, Wiener and Pudding wear their year-later looks, each a real body with a plain fallback', looks.cancer === 'dale_later' && looks.wiener === 'wiener_off' && looks.recruit === 'pudding_home' && !looks.igor && ['dale_later', 'wiener_off', 'pudding_home'].every((k) => ST.STORY_LOOKS[k] && ST.STORY_LOOKS[k].person && ST.STORY_LOOKS[k].body && ST.STORY_LOOKS[k].head) && ST.STORY_LOOKS.dale_later.head === ST.CHARACTERS.ricky.look.head && ST.STORY_LOOKS.dale_later.face.hair !== 'none', JSON.stringify(looks));
   check('Dale has his son\'s skin tone', ST.CHARACTERS.cancer.look.head === ST.CHARACTERS.ricky.look.head, ST.CHARACTERS.cancer.look.head);
   // friendly guards: caught, he is walked back; nobody opens fire and nobody runs in
   const T = mission('i1', { char: 'igor' }); T.skip(); T.step(0.5); const st = T.match.state, from = st.from.me.slice(), g0 = T.match.enemies.size, guard = T.match.players.get(st.guards[0]);

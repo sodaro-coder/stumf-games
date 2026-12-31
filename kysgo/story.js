@@ -122,6 +122,10 @@ export const STORY_LOOKS = {
   suit: { person: { n: 'man_suit', skin: 'young_darkskinned_male_diffuse', tint: { hair: '#1a1410', brows: '#1a1410' } }, body: '#1c1c20', legs: '#1c1c20', head: '#b8875e', hat: 'none', shoes: '#0e0e10', face: { hair: 'buzz', hairColor: '#1a1410', beard: 'none' } },
   winter_a: { body: '#d6dad6', legs: '#c4c8c4', head: '#d8b896', hat: 'helmet', hatColor: '#dcdedc' },
   winter_b: { body: '#c8d0c4', legs: '#b6beb2', head: '#caa486', hat: 'helmet', hatColor: '#a8b2a2' },
+  // Two O'Clock, a year on: Dale has hair and wears Ricky's purple, Wiener is out of the suit, Pudding is in his own clothes
+  dale_later: { person: { n: 'man_sweater', skin: 'old_darkskinned_male_diffuse', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#2a2622', hair: '#8a8580', brows: '#8a8078' } }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'none', shoes: '#2a2622', face: { hair: 'short', hairColor: '#8a8580', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' } },
+  wiener_off: { person: { n: 'man_polo', skin: 'middleage_lightskinned_male_diffuse', tint: { top: '#e8e2d0', legs: '#5a4a3a', shoes: '#3a3028', hair: '#3a2618', brows: '#3a2618' } }, body: '#e8e2d0', legs: '#5a4a3a', head: '#d39b7a', hat: 'none', shoes: '#3a3028', face: { hair: 'buzz', hairColor: '#3a2618', beard: 'mustache', beardColor: '#4a2e1a' } },
+  pudding_home: { person: { n: 'man_tee', skin: 'young_lightskinned_male_diffuse', tint: { top: '#6a8a9a', legs: '#3a4458', shoes: '#e4e4e0', hair: '#c8a060', brows: '#9a7a48' } }, body: '#6a8a9a', legs: '#3a4458', head: '#d8a882', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#c8a060', beard: 'none', browColor: '#9a7a48' } },
   // the Velvet Rope's dancers, now the Brotherhood's: bikinis, big hair, and bomb vests
   dancer_a: { body: '#d8a07a', legs: '#d8a07a', head: '#d8a07a', bikini: '#ff2fa0', hat: 'bob', hatColor: '#f2d060', bombvest: true },
   dancer_b: { body: '#7a4e36', legs: '#7a4e36', head: '#7a4e36', bikini: '#30e0ff', hat: 'bob', hatColor: '#1a1210', bombvest: true },
@@ -415,7 +419,7 @@ export const CHAPTERS = [
       ] },
     // A year later. Nobody is armed and nothing attacks. Ricky is the one missing now (his player is Pudding); Cancer is
     // back, under his own name. The three goals stand where the old ones stood, so a save made here still fits.
-    { id: 's6', tier: 6, absent: ['ricky'], somber: true, calm: true, lead: 'cancer', names: { cancer: 'Dale' }, sceneCap: 300, loadout: { all: { guns: [], noKnife: true, armor: false } },
+    { id: 's6', tier: 6, absent: ['ricky'], somber: true, calm: true, lead: 'cancer', names: { cancer: 'Dale' }, look: { cancer: 'dale_later', wiener: 'wiener_off', recruit: 'pudding_home' }, sceneCap: 300, loadout: { all: { guns: [], noKnife: true, armor: false } },
       objectives: [
         { kind: 'reach', zone: 'Park' },
         { kind: 'reach', zone: 'Fountain' },
