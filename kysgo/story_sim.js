@@ -5,7 +5,7 @@
 import { Match, moveStep } from './sim.js';
 import { W_BY_ID, MODES, PHYS } from './data.js';
 import { lineTime } from './story_time.js';
-import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS } from './story.js';
+import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS, LOW_HEALTH, FIRST_KILL, cast } from './story.js';
 
 const ENEMY_GUNS = [['glock', 'mac10'], ['mac10', 'galil'], ['galil', 'ak47', 'mp9'], ['ak47', 'galil', 'p90'], ['ak47', 'm4a4', 'p90'], ['ak47', 'm4a4', 'ssg08'], ['ak47', 'awp', 'm4a1s']];
 const ENEMY_NAMES = ['Brother Dribbles', 'Crossover Carl', 'Airball Ahmed', 'Benchwarmer Bob', 'Free Throw Frank', 'Layup Larry', 'Turnover Tony', 'Brick Brian', 'Double Dribble Dave', 'Technical Foul Ted', 'Shot Clock Steve', 'Rebound Ron'];
@@ -451,6 +451,7 @@ export class StoryMatch extends Match {
   }
   // stealth blown: every guard wakes up and a few more come running (the objective carries on)
   alarm2() { const st = this.state; if (!st || st.spotted) return; st.spotted = true; this.event('banner', { text: 'SPOTTED', sub: 'they know you\'re here' }); for (const id of st.guards || []) { const e = this.players.get(id); if (e) { e.passive = false; e.guard = null; } } this.spawnWave(2); this.push(true); }
+  bossBark(k) { const l = (BOSS.barks || {})[k]; if (l && l.length) this.event('bark', { who: 'boss', name: 'Ballin', text: l[Math.floor(this.rng() * l.length)] }); }   // one of his lines for that move, at random (story_words.js, Ballin' Arena)
   bark(p, what) { const l = (BARKS[p.char] || {})[what]; if (l && l.length) this.event('bark', { who: p.char, name: CHARACTERS[p.char].short, text: l[Math.floor(this.rng() * l.length)] }); }
   detonate(n) {
     if (n.poison) {   // Captain Cancer's canister: a green cloud that hurts and slows the Brotherhood only
@@ -507,6 +508,7 @@ export class StoryMatch extends Match {
     if (b.bossKey === 'father') return this.fatherTick(b, dt);
     if (b.bossKey === 'reaper') return this.reaperTick(b, dt);
     const frac = b.hp / b.maxHp, ph = BOSS.phases.filter((p) => frac <= p.at).pop() || BOSS.phases[0], A = BOSS.attacks, speed = ph.speed || 1;
+    const pi = BOSS.phases.indexOf(ph); if (pi !== (b.phaseI | 0)) { b.phaseI = pi; const l = (BOSS.barks || {})['phase' + (pi + 1)]; if (l && l.length) this.talk(cast(l, 'boss')); }   // a line as each phase starts
     for (const k of Object.keys(b.cd)) b.cd[k] -= dt * speed;
     const targets = this.humans().concat([...this.players.values()].filter((p) => p.squad && p.bot && p.alive)); if (!targets.length) return;
     const far = targets.slice().sort((a, c) => Math.hypot(c.x - b.x, c.z - b.z) - Math.hypot(a.x - b.x, a.z - b.z))[0];
@@ -531,16 +533,16 @@ export class StoryMatch extends Match {
       b.yaw = Math.atan2(-(far.x - b.x), -(far.z - b.z));
       this.event('bark', { who: 'boss', name: 'Ballin', text: 'Feel the GOY-BEAM!' }); this.push(true); return;
     }
-    if (ph.attacks.includes('minions') && b.cd.minions <= 0) { b.cd.minions = A.minions.cd; this.spawnWave(Math.round(A.minions.count * this.diff.minions)); this.event('bark', { who: 'boss', name: 'Ballin', text: 'Get off the bench, boys!' }); }
+    if (ph.attacks.includes('minions') && b.cd.minions <= 0) { b.cd.minions = A.minions.cd; this.spawnWave(Math.round(A.minions.count * this.diff.minions)); this.bossBark('minions'); }
     if (ph.attacks.includes('dunk') && b.cd.dunk <= 0) {   // leap at the furthest player: a shockwave ring (jump it)
       b.cd.dunk = A.dunk.cd; const tx = far.x, tz = far.z; b.x = tx + 1.5; b.z = tz + 1.5; b.y = this.W.groundAt(b.x, b.z, 20);
       for (const p of this.players.values()) if (p.alive && p.team !== 'T' && Math.hypot(p.x - b.x, p.z - b.z) < A.dunk.radius && p.onGround !== false && p.vy <= 0.5) this.damage(p, b, A.dunk.dmg, 'dunk', 'legs', false);
-      this.event('explode', { x: b.x, y: b.y, z: b.z, r: A.dunk.radius, quake: true });
+      this.event('explode', { x: b.x, y: b.y, z: b.z, r: A.dunk.radius, quake: true }); this.bossBark('dunk');
     }
     const ball = (aim, spread = 0) => { const dx = aim.x - b.x + spread, dz = aim.z - b.z, d = Math.hypot(dx, dz) || 1, v = Math.min(18, 6 + d * 0.6); this.balls.push({ x: b.x, y: b.y + 3.2, z: b.z, vx: dx / d * v, vy: 7, vz: dz / d * v, bounces: 0, age: 0, dmg: A.rocket_ball.dmg, r: A.rocket_ball.radius }); };
     if (ph.attacks.includes('triple_ball') && b.cd.triple_ball <= 0) { b.cd.triple_ball = A.triple_ball.cd; for (const s of [-4, 0, 4]) ball(far, s); }
     else if (ph.attacks.includes('rocket_ball') && b.cd.rocket_ball <= 0) { b.cd.rocket_ball = A.rocket_ball.cd; ball(far); }
-    if (ph.attacks.includes('fart_bomb') && b.cd.fart_bomb <= 0) { b.cd.fart_bomb = A.fart_bomb.cd; this.effects.push({ type: 'poison', x: b.x, y: b.y, z: b.z, r: A.fart_bomb.radius, t: A.fart_bomb.dur, dps: A.fart_bomb.dps, owner: b.id, hurtsSquad: true }); this.send('fx', this.effects); this.onLocal('fx', this.effects); this.event('bark', { who: 'boss', name: 'Ballin', text: 'Gas station is OPEN.' }); }
+    if (ph.attacks.includes('fart_bomb') && b.cd.fart_bomb <= 0) { b.cd.fart_bomb = A.fart_bomb.cd; this.effects.push({ type: 'poison', x: b.x, y: b.y, z: b.z, r: A.fart_bomb.radius, t: A.fart_bomb.dur, dps: A.fart_bomb.dps, owner: b.id, hurtsSquad: true }); this.send('fx', this.effects); this.onLocal('fx', this.effects); this.bossBark('gas'); }
   }
   // a rescued squadmate is back: a real player gets their character and control back where the cell was; otherwise the AI one
   freeChar(c, at) {
@@ -577,7 +579,7 @@ export class StoryMatch extends Match {
   fatherTick(b, dt) {
     const B = BOSSES.father, foe = this.bossFoe(b); if (!foe) return;
     const frac = b.hp / b.maxHp, ph = frac < 0.3 ? 2 : frac < 0.65 ? 1 : 0, sp = [1, 1.18, 1.32][ph];
-    if (ph !== b.phase) { b.phase = ph; const l = B.phaseLines[ph]; if (l) this.talk([l]); }
+    if (ph !== b.phase) { b.phase = ph; const l = B.phaseLines[ph]; if (l) this.talk(l); }
     b.vuln = Math.max(0, b.vuln - dt); b.cdT -= dt * sp;
     const d = Math.hypot(foe.x - b.x, foe.z - b.z), dx = (foe.x - b.x) / (d || 1), dz = (foe.z - b.z) / (d || 1);
     const a = b.act;

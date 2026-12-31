@@ -5,11 +5,14 @@
 // same party picks loadouts and readies up. It only draws what the host says; game.js forwards the events and calls
 // tick() every frame, and shot() while a cutscene plays.
 import * as THREE from '../sdk/three.module.min.js';
-import { CHARACTERS, MISSIONS, CHAPTERS, SQUAD } from './story.js';
+import { CHARACTERS, MISSIONS, CHAPTERS, SQUAD, CARDS } from './story.js';
 import { lineTime, spoken } from './story_time.js';
 
-const COLORS = { headliner: '#d070ff', radio: '#a8b4bc', dad: '#c8a050', danny: '#f2b080', doctor: '#cfe0ea', nurse: '#cfe0ea', enemy: '#c8c8c8', wiener: '#e8613a', cancer: '#9ad0ff', ricky: '#c07aff', igor: '#8fd06a', recruit: '#d8d8a0', boss: '#ff3b3b', command: '#ffb04a', tape: '#9ad0ff', squad: '#ffffff' };
-const VOICE = { headliner: [1.35, 0.9], radio: [0.85, 1.25], dad: [0.55, 0.92], danny: [1.7, 1.1], doctor: [0.95, 0.95], nurse: [1.15, 1.0], bouncer: [0.6, 1.0], boss: [0.6, 1.0], ricky: [1.2, 1.05], igor: [0.75, 0.95], cancer: [0.9, 0.95], tape: [0.88, 0.92], wiener: [0.8, 1.05], command: [1.0, 1.15], recruit: [1.25, 1.1] };
+const COLORS = { headliner: '#d070ff', radio: '#a8b4bc', dad: '#c8a050', danny: '#f2b080', doctor: '#cfe0ea', nurse: '#cfe0ea', enemy: '#c8c8c8', wiener: '#e8613a', cancer: '#9ad0ff', ricky: '#c07aff', igor: '#8fd06a', recruit: '#d8d8a0', boss: '#ff3b3b', command: '#ffb04a', tape: '#9ad0ff', squad: '#ffffff',
+  dale: '#9ad0ff', hold: '#b8c0c8', door: '#7ed9a0', support: '#b8c0c8', maya: '#ffd070', death: '#d6d2c6', clerk: '#cfe0ea', director: '#ffd23a', voiceover: '#a8b4bc', kid_tv: '#f2b080', ricky_six: '#c07aff', gary: '#8fd06a', igor_real: '#a8b4bc', accountant: '#c8c8c8', chef: '#e8c080', captain: '#a8c8e0', bouncer: '#c8a0a0' };
+const VOICE = { headliner: [1.35, 0.9], radio: [0.85, 1.25], dad: [0.55, 0.92], danny: [1.7, 1.1], doctor: [0.95, 0.95], nurse: [1.15, 1.0], bouncer: [0.6, 1.0], boss: [0.6, 1.0], ricky: [1.2, 1.05], igor: [0.75, 0.95], cancer: [0.9, 0.95], tape: [0.88, 0.92], wiener: [0.8, 1.05], command: [1.0, 1.15], recruit: [1.25, 1.1],
+  dale: [0.9, 0.95], hold: [1.1, 0.85], door: [1.3, 1.05], support: [1.25, 1.1], maya: [1.75, 1.05], death: [0.4, 0.85], clerk: [1.1, 1.0], director: [1.05, 1.25], voiceover: [0.9, 1.5], kid_tv: [1.3, 1.1], ricky_six: [1.8, 1.05], gary: [0.8, 1.0], igor_real: [0.65, 0.9], accountant: [0.95, 1.0] };
+const BODY = { dale: 'cancer', tape: 'ricky', gary: 'igor' };   // a voice whose face is someone in the squad (Dale is Cancer under his own name; Gary is who Igor was), or with no body here: the shot goes to them
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stage = (t) => /^\(.*\)$|^\*.*\*$/.test(String(t).trim());   // "(laughing)", "*coughs*": a stage direction, not spoken
 
@@ -290,8 +293,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     const l = cutQ[0]; if (!l) { cam.init = false; return null; }
     const chars = (S && S.chars) || [], squad = chars.map((c) => posOf(c.id)).filter(Boolean);
     const avg = (k) => (squad.length ? squad.reduce((s, p) => s + p[k], 0) / squad.length : 0), cx = avg('x'), cy = avg('y'), cz = avg('z');
-    const LISTENER = { tape: 'ricky' };   // a voice with no body here: the shot goes to whoever it's for
-    const lis = LISTENER[l.who] ? chars.find((q) => q.char === LISTENER[l.who] && q.alive) : null;
+    const lis = BODY[l.who] ? chars.find((q) => q.char === BODY[l.who] && q.alive) : null;
     const who = l.who === 'boss' ? (S && S.boss ? posOf(S.boss.id) : null) : (() => { const c = chars.find((q) => q.char === l.who && q.alive) || lis; return c ? posOf(c.id) : null; })();
     const title = !!$('.sc-title').textContent && lineIdx <= 1;   // cleared after the first line
     const cam1 = l.o && l.o.cam, me = posOf(myId);
@@ -370,9 +372,9 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     status(t) { $('.sc-card em').textContent = t; },
     reward(t) { $('.sc-card .rw').textContent = t || ''; },
     hideCard() { const c = $('.sc-card'); c.style.opacity = 0; setTimeout(() => { if (c.style.opacity === '0') c.style.display = 'none'; }, 650); },
-    chapterCard(ci, reward) { const c = CHAPTERS[ci]; if (!c) return; if (c.id === 'c9') return card('Operation Ballin\' Out', 'Tapes From My Pops', 'for Dale', 'thanks for playing · Side B unlocked', reward || '');   // the main story's ending
+    chapterCard(ci, reward) { const c = CHAPTERS[ci]; if (!c) return; if (c.id === 'c9') return card(CARDS.mainEnd[0], CARDS.mainEnd[1], CARDS.mainEnd[2], CARDS.mainEnd[3], reward || '');   // the main story's ending
       card(`Chapter ${ci + 1} complete`, c.name, c.hub || '', '', reward || ''); },
-    finalCard(reward, chapter) { if (chapter && CHAPTERS.findIndex((c) => c.id === chapter) > CHAPTERS.findIndex((c) => c.id === 'c9')) card('Side B', 'Still Ticking', 'for Dale', 'thanks for playing', reward || ''); else card('Operation Ballin\' Out', 'Tapes From My Pops', 'for Dale', 'thanks for playing', reward || ''); },
+    finalCard(reward, chapter) { const k = chapter && CHAPTERS.findIndex((c) => c.id === chapter) > CHAPTERS.findIndex((c) => c.id === 'c9') ? CARDS.end : CARDS.mainEnd; card(k[0], k[1], k[2], k[3], reward || ''); },
     // the chapter hub: the same party between chapters. Pick a character, change your loadout, ready up.
     hub(st) {
       const h = $('.sc-hub'); if (!st) { h.style.display = 'none'; h.innerHTML = ''; return; }

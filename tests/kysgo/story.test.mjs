@@ -162,3 +162,51 @@ export async function walk() {
   const took = T.match.clock - t0;
   check('the next scene waits for the lines spoken on the way', T.match.obj === 1 && need > 5 && took >= need - 1, `objective changed after ${took.toFixed(1)} s, lines need ${need.toFixed(1)} s`);
 }
+
+// ---- the new script: every word comes from story_words.js --------------------------------------------------------------
+// the campaign as v1 saves know it: 37 missions in this order with this many goals each (a save is a mission index and a goal index)
+export const V1 = [['m1', 3], ['m2', 3], ['w3', 4], ['w4', 4], ['w5', 7], ['r1', 7], ['m5', 4], ['m6', 2], ['v1', 7], ['m7', 3], ['m8', 3], ['m9', 2], ['m10', 3], ['m11', 3], ['m12', 2], ['m13', 3], ['m14', 3], ['m15', 2], ['m16', 2], ['o1', 7], ['m18', 3], ['m19', 3], ['i1', 4], ['m20', 3], ['m21', 2], ['m22', 3], ['m23', 4], ['m24', 2], ['m25', 3], ['m26', 2], ['m27', 3], ['s1', 4], ['s2', 3], ['s3', 3], ['s4', 4], ['s5', 4], ['s6', 3]];
+export async function words() {
+  console.log('story: the script lives in one file (story_words.js) and every slot of every mission takes its text from it');
+  const { WORDS } = await import(new URL('story_words.js', K)); const ST = await import(new URL('story.js', K)); const { spoken } = await import(new URL('story_time.js', K));
+  const { readFileSync } = await import('node:fs'); const idx = JSON.parse(readFileSync(new URL('vo/index.json', K), 'utf8'));
+  check('the same 37 missions in the same order with the same number of goals', MISSIONS.length === 37 && V1.every(([id, n], i) => MISSIONS[i].id === id && MISSIONS[i].objectives.length === n), MISSIONS.map((m) => m.id).join(' '));
+  const txt = (ls) => (ls || []).map((l) => l[1]).join('\n'), bad = [], kept = [], lines = []; let slots = 0, keeps = 0;
+  const same = (where, have, want, mine) => {   // have: what the game plays; want: the slot in the words file
+    slots++;
+    if (want === 'keep') { keeps++; kept.push(where); if (!have || !have.length) bad.push(where + ' (kept slot is empty)'); return; }
+    if (txt(have) !== txt(want)) bad.push(where); if ((have || []).some((l) => l[0] === 'stage')) bad.push(where + ' (a stage direction with nobody in shot)');
+    for (const l of have || []) lines.push(l);
+  };
+  for (const M of MISSIONS) {
+    const w = WORDS.missions[M.id]; if (!w) { bad.push(M.id + ' (not in the words file)'); continue; }
+    if (M.name !== w.name || M.intro !== w.intro || !M.name) bad.push(M.id + ' name/intro');
+    same(M.id + '.in', M.cut.in, w.in); same(M.id + '.out', M.cut.out, w.out);
+    if (w.obj.length !== M.objectives.length) bad.push(M.id + ' goal count');
+    M.objectives.forEach((o, i) => { const g = w.obj[i] || {};
+      if (o.hint !== g.hint || !o.hint) bad.push(`${M.id}#${i} goal text`);
+      for (const k of ['say', 'scene', 'done']) { if (g[k] || o[k]) same(`${M.id}#${i}.${k}`, o[k], g[k] || []); }
+      if ((o.points || []).length !== (g.points || []).length) bad.push(`${M.id}#${i} points`);
+      (o.points || []).forEach((p, j) => { const gp = (g.points || [])[j] || {}; if (p.zone !== gp.zone) bad.push(`${M.id}#${i} point ${j} zone`); same(`${M.id}#${i}.point${j}`, p.say, gp.say); });
+    });
+  }
+  check('every slot plays exactly the words file\'s lines (no slot left with the old text)', bad.length === 0 && slots > 200, `${slots} slots, ${lines.length} lines${bad.length ? '; wrong: ' + bad.slice(0, 12).join(', ') : ''}`);
+  check('only the Velvet Rope keeps slots as they were', keeps === 7 && kept.every((k) => k.startsWith('v1')), kept.join(' '));
+  const src = readFileSync(new URL('story.js', K), 'utf8'), block = src.slice(src.indexOf('export const CHAPTERS'), src.indexOf('// the words go in')), inline = (block.match(/\['[a-z_]+', '(?:[^'\\]|\\.){12,}'/g) || []).length;
+  const keptLines = MISSIONS.find((m) => m.id === 'v1'); let kl = keptLines.cut.in.length; keptLines.objectives.forEach((o, i) => { for (const k of ['say', 'scene', 'done']) if ((WORDS.missions.v1.obj[i] || {})[k] === 'keep') kl += o[k].length; });
+  check('story.js itself holds no lines but those kept ones', inline > 0 && inline <= kl, `${inline} lines written in story.js, ${kl} kept`);
+  check('chapters take their names from the words file', ST.CHAPTERS.every((c) => c.name === WORDS.chapters[c.id].name && c.name), ST.CHAPTERS.map((c) => c.name).join(' | '));
+  // directions that change play must have come across with the new lines, or a level cannot be finished
+  const dirs = (M, f) => { const out = []; const walk = (ls) => (ls || []).forEach((l) => { if (l[2] && f(l[2])) out.push(l[2]); }); walk(M.cut.in); walk(M.cut.out); M.objectives.forEach((o) => { walk(o.say); walk(o.scene); walk(o.done); }); return out; };
+  const by = (id) => MISSIONS.find((m) => m.id === id);
+  check('the scenes still hand over what the levels need (Combat Medic, the canisters, the Switch, the capture)', dirs(by('w5'), (o) => o.unlock === 'wiener').length === 1 && by('w5').objectives[6].scene.some((l) => l[2] && l[2].unlock) && by('o1').objectives[3].scene.some((l) => l[2] && l[2].unlock === 'cancer') && by('r1').objectives[2].scene.some((l) => l[2] && l[2].give && l[2].give[1] === 'glock_sw') && dirs(by('w3'), (o) => o.capture === 'wiener').length === 1);
+  check('the hospital fight still ends by its own scene', ST.BOSSES.reaper.end.some((l) => l[2] && l[2].bossEnd) && ST.BOSSES.reaper.fall.some((l) => l[2] && l[2].fullhp) && ST.BOSSES.father.after.length > 0 && ST.BOSSES.father.miss.length === 3);
+  const names = new Set(); for (const l of lines) names.add(l[0]); const unnamed = [...names].filter((w) => !ST.CHARACTERS[w] && w !== 'boss' && !(w in ST.SPEAKERS));
+  check('every speaker has a name to show', unnamed.length === 0, unnamed.join(' ') || [...names].length + ' speakers');
+  // voices: a recording is found by speaker and exact spoken text, so a changed line can never play its old recording
+  const spokenLines = lines.filter((l) => !/^\(.*\)$|^\*.*\*$/.test(String(l[1]).trim()) && l[0] !== 'credits'), rec = spokenLines.filter((l) => idx[l[0] + '|' + spoken(l[1])]);
+  const g = readFileSync(new URL('game.js', K), 'utf8');
+  check('a line is voiced from a recording only when speaker and text match it exactly; the rest fall back to the browser voice', /const id = VO && VO\[\(o\.who \|\| 'announcer:classic'\) \+ '\|' \+ text\]; if \(!id \|\| !ensure\(\)\) return false;/.test(g) && rec.length < spokenLines.length, `${spokenLines.length} spoken lines in the new slots, ${rec.length} have a recording with the same words, ${spokenLines.length - rec.length} need recording`);
+  check('no old recording was deleted', Object.keys(idx).length >= 767 && Object.values(idx).every((id) => { try { readFileSync(new URL('vo/' + id + '.mp3', K)); return true; } catch (e) { return false; } }), Object.keys(idx).length + ' recordings');
+  check('fight shouts, the low-health shouts and Wiener\'s line come from the same file', ST.BARKS === WORDS.barks && ST.LOW_HEALTH === WORDS.lowHealth && ST.FIRST_KILL[1] === 'Huh. That\'s one of our hats.' && Object.values(WORDS.lowHealth).every((l) => l.length === 3));
+}
