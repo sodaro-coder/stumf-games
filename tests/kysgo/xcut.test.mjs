@@ -53,5 +53,6 @@ export default async function () {
     check('spent cases on the ground follow the profile\'s casings (it was never read: always 28)', fx.stats().cases === 5 && fy.stats().cases === 28, `${fx.stats().cases} / ${fy.stats().cases}`);
     const src = readFileSync(new URL('game.js', K), 'utf8');
     check('game: the profile\'s casings reach the effects; tickDecoys makes no set, key list or key string a frame; rigFor checks its inputs before building a key', /casings: \(\) => P\.casings/.test(src) && !/\[\.\.\.decoys\.keys\(\)\]/.test(src) && !/toFixed\(2\) \+ ':' \+ e\.z/.test(src) && /if \(r0 && r0\.kA === agentId && r0\.kT === team/.test(src));
+    const mo = readFileSync(new URL('models.js', K), 'utf8'); check('a gun in a third-person hand is culled (its merged parts too); the first-person gun never is', /o\.castShadow = !hands; o\.frustumCulled = !hands;/.test(mo) && /m\.frustumCulled = list\[0\]\.frustumCulled;/.test(mo));
   } finally { globalThis.fetch = f0; PP.setPeopleRenderer(null); }
 }

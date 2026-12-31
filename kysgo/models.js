@@ -1223,7 +1223,7 @@ function realMerge(src, mid, tierKey, keepRe) {
       for (const n of Object.keys(A0)) geo.setAttribute(n, new THREE.BufferAttribute(out[n], A0[n].itemSize, A0[n].normalized));
       geo.setIndex(new THREE.BufferAttribute(index, 1)); geo.computeBoundingBox(); geo.computeBoundingSphere(); mergeCache.set(ck, geo);
     }
-    const m = new THREE.Mesh(geo, list[0].material); m.name = 'static'; m.castShadow = list[0].castShadow; m.frustumCulled = false; m.renderOrder = list[0].renderOrder; src.add(m);
+    const m = new THREE.Mesh(geo, list[0].material); m.name = 'static'; m.castShadow = list[0].castShadow; m.frustumCulled = list[0].frustumCulled; m.renderOrder = list[0].renderOrder; src.add(m);
     for (const o of list) o.parent.remove(o); saved += list.length - 1;
   }
   const st = realStats.get(mid) || {}; st['merged_' + tierKey] = saved; realStats.set(mid, st);
@@ -1258,7 +1258,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
     const hide = (o) => o.traverse((c) => { if (c.isMesh && c.material !== armMatC && !keep.has(c) && c !== ud.flash && !c.userData.opticPart) c.visible = false; });
     for (const c of g.children) if (!keep.has(c)) hide(c);
     if (ud.leftArm && ud.leftArm.userData.shell) ud.leftArm.userData.shell.visible = false;
-    src.traverse((o) => { if (o.isMesh) { o.castShadow = !hands; o.frustumCulled = false; } });
+    src.traverse((o) => { if (o.isMesh) { o.castShadow = !hands; o.frustumCulled = !hands; } });   // a gun in a third-person hand is culled with its own bounds (it was drawn every frame wherever its holder stood, into the shadow map too); the first-person one never
     if (tw.hideMat) { const re = new RegExp(tw.hideMat); src.traverse((o) => { if (o.isMesh && re.test(o.material.name || '')) o.visible = false; }); }   // a display piece that came with the file: the Deagle's loose cartridge hung in the air under the barrel
     // per-part fixes (REAL_FIT parts): the AK's butt pad is mapped onto a pale, fully metallic patch of the atlas and read
     // as a white block; it is black rubber
