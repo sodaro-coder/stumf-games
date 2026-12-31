@@ -60,7 +60,7 @@ function roomPicture(A, side, m = 52) {
   g.lineCap = g.lineJoin = 'round';
   const mid = -A.room / 2, cx = A.shaft + (A.reach - A.shaft) * 0.5;   // the room's middle
   // the man, lying on his back, feet toward the far end of the room: a big body, a tiny head, the hat and the mustache
-  const P = (v, u) => [X(v), Y(u)], ink = '#fff4e0', line = (pts, w, col = ink) => { g.strokeStyle = col; g.lineWidth = w * m; g.beginPath(); pts.forEach(([v, u], i) => (i ? g.lineTo(...P(v, u)) : g.moveTo(...P(v, u)))); g.stroke(); };
+  const P = (v, u) => [X(v), Y(u)], ink = '#e6d6b4', line = (pts, w, col = ink) => { g.strokeStyle = col; g.lineWidth = w * m; g.beginPath(); pts.forEach(([v, u], i) => (i ? g.lineTo(...P(v, u)) : g.moveTo(...P(v, u)))); g.stroke(); };
   const blob = (v, u, rv, ru, col = ink) => { g.fillStyle = col; g.beginPath(); g.ellipse(...P(v, u), rv * m, ru * m, 0, 0, Math.PI * 2); g.fill(); };
   const hv = cx - 2.3, floorU = mid + 1.25;   // head end, and the room's floor line (the drawing's "down" is away from the boss)
   line([[A.shaft + 0.5, floorU + 0.28], [A.reach - 0.5, floorU + 0.28]], 0.1, '#ffd23a');   // the mat he lies on
