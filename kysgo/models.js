@@ -1345,9 +1345,17 @@ function realAnchors(g, F, mid, cg) {
         for (let i = 0; i < pts.length; i += 3) if (Math.abs(pts[i + 1] - yA) < 0.012 && pts[i + 2] > za && pts[i + 2] < zb && Math.abs(pts[i]) < 0.04) { sz += pts[i + 2]; sx += pts[i]; k++; }
         A = { grip: k > 3 ? new THREE.Vector3(sx / k, yA, sz / k) : new THREE.Vector3(0, yA, zb0 - 0.02) };
       }
-      anchorInfo.set(key, { n, yR, gz, z0, z1, pts: pts.length / 3, mins: mins.map((b) => [+(z0 + (b + 0.5) * 0.01).toFixed(3), +lo[b].toFixed(3)]), grip: A && A.grip ? A.grip.toArray().map((x) => +x.toFixed(3)) : null });
+      anchorInfo.set(key, { n, yR, gz, z0, z1, pts: pts.length / 3, mins: mins.map((b) => [+(z0 + (b + 0.5) * 0.01).toFixed(3), +lo[b].toFixed(3)]), grip: A && A.grip ? A.grip.toArray().map((x) => +x.toFixed(3)) : null });   // (foreBack, foreR are added below)
       if (A) { let sy = 0, k = 0; for (let i = 0; i < pts.length; i += 3) if (pts[i + 2] > z1 - 0.02 && Math.abs(pts[i]) < 0.04) { sy += pts[i + 1]; k++; } if (k > 3) A.butt = new THREE.Vector3(0, sy / k, z1 - 0.005); }   // the butt plate: the middle of the rearmost 2 cm
       if (A && ud.fore) { const b = Math.floor((ud.fore.z - z0) / 0.01); let m = Infinity; for (let d = -3; d <= 3; d++) if (b + d >= 0 && b + d < n) m = Math.min(m, lo[b + d]); if (isFinite(m) && m > yR - 0.06) A.fore = new THREE.Vector3(ud.fore.x, m, ud.fore.z); }
+      // the handguard as a hand finds it: how far in front of the grip it starts (the first place, going forward from the
+      // grip, clear of everything that hangs 5 cm or more under the receiver line: the magazine, the trigger guard), and its
+      // half width where the hand closes (from the points within 5 cm above its underside, from there to 12 cm further forward)
+      if (A) { let last = -1; for (let b = 0; b < n; b++) { const z = z0 + (b + 0.5) * 0.01, d = A.grip.z - z; if (d > 0.04 && d < 0.26 && lo[b] < yR - 0.05) last = Math.max(last, d); }
+        A.foreBack = Math.min(0.3, Math.max(0.15, (last > 0 ? last : 0.12) + 0.05));
+        const zb = A.grip.z - A.foreBack, yu = (ud.fore ? (A.fore || ud.fore).y : yR); const ws = []; for (let i = 0; i < pts.length; i += 3) if (pts[i + 2] < zb + 0.02 && pts[i + 2] > zb - 0.12 && pts[i + 1] > yu - 0.004 && pts[i + 1] < yu + 0.05 && Math.abs(pts[i]) < 0.045) ws.push(Math.abs(pts[i]));
+        { const us = []; for (let b = 0; b < n; b++) { const z = z0 + (b + 0.5) * 0.01; if (z < zb + 0.005 && z > zb - 0.1 && isFinite(lo[b])) us.push(lo[b]); } if (us.length > 3) { us.sort((a, b) => a - b); const u = us[Math.floor(us.length * 0.6)]; if (u > yR - 0.05) A.foreY = u; } }   // its underside there (most of those slices: a vertical grip or a rail cover hangs lower)
+        if (ws.length > 12) { ws.sort((a, b) => a - b); A.foreR = Math.min(0.028, Math.max(0.017, ws[Math.floor(ws.length * 0.75)])); } }   // (three quarters of the points lie inside it: rails and sling loops stand out further)
     } catch (e) { A = null; anchorInfo.set(key, { err: String(e) }); }
     anchorCache.set(key, A);
   }
@@ -1355,6 +1363,7 @@ function realAnchors(g, F, mid, cg) {
   ud.grip0 = ud.grip0 || ud.grip.clone(); ud.grip.copy(A.grip);
   if (A.fore && ud.fore && ud.leftHand) { const d = A.fore.clone().sub(ud.fore); ud.fore.copy(A.fore); ud.leftHand.add(d); }
   if (A.butt) ud.butt = A.butt.clone();
+  if (A.foreBack) ud.foreBack = A.foreBack; if (A.foreR) ud.foreR = A.foreR; if (A.foreY !== undefined) ud.foreY = A.foreY;
   ud.anchored = mid; sockets(g);
 }
 // Hand sockets on every gun (third person): grip_R (the middle of the pistol grip, where the right palm closes), support_L

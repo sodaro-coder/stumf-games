@@ -154,10 +154,14 @@ function halfUpdate() { const u = this.userData; this.position.copy(u.of.positio
   this.quaternion.copy(u.q).multiply(_hi.identity().slerp(_hq, u.k)); OM.call(this); }
 function limbUpdate() { const u = this.userData; this.position.copy(u.of.position); this.scale.copy(u.of.scale); const tw = limbTwist(u); this.quaternion.copy(u.of.quaternion).multiply(_ht.setFromAxisAngle(u.a, -tw * (1 - u.k))); OM.call(this); }
 function twistUpdate() { const u = this.userData, a = u.a; _hq.copy(u.of.quaternion).multiply(u.qi); let ang = 2 * Math.atan2(_hq.x * a.x + _hq.y * a.y + _hq.z * a.z, _hq.w); if (ang > Math.PI) ang -= 2 * Math.PI; else if (ang < -Math.PI) ang += 2 * Math.PI; this.quaternion.setFromAxisAngle(a, ang * u.k); OM.call(this); }
+// the sculpted hands measure 21.1 cm from the wrist joint to the middle fingertip on a 180.6 cm body (0.117 of the height; the
+// norm is ~0.108 from the wrist crease, a centimetre nearer the fingers): the hand bones are a little smaller, 20.3 cm
+const HAND_K = 0.96;
 function personRig(P, bones) {
   const m = P.meta, r0 = bones[0].userData; if (r0.personRig) return r0.personRig; if (!m.rest) return bones;
   if (!P.hipsOff) P.hipsOff = new THREE.Vector3().fromArray(m.rest, 0).sub(bones[0].position);   // how far this body's hips rest from the rig's: the clips' hip path is moved by it (personClips)
   for (let i = 0; i < m.bones.length; i++) bones[i].position.fromArray(m.rest, i * 3);
+  for (let i = 0; i < m.bones.length; i++) if (/^(Left|Right)Hand$/.test(m.bones[i].n || m.bones[i])) bones[i].scale.setScalar(HAND_K);
   const all = bones.slice();
   for (const h of m.helpers || []) { const b = new THREE.Bone(), u = b.userData; b.name = h.n; u.of = bones[h.of]; u.q = new THREE.Quaternion().fromArray(h.q).normalize();
     u.a = new THREE.Vector3().fromArray(h.a); u.qi = u.q.clone().invert();
