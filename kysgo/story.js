@@ -359,12 +359,12 @@ export const CHAPTERS = [
         { kind: 'boss', zone: 'Court' },
         { kind: 'clear', zone: 'Court', count: 6 },
       ] },
-    { id: 'm26', somber: true, map: 'stadium', tier: 6,
+    { id: 'm26', map: 'stadium', tier: 6, together: true,   // four handles: the AI squad walks at the pot's corners
       objectives: [
         { kind: 'carry', hear: true, who: 'cancer', zone: 'Blast Tank' },
         { kind: 'defend', zone: 'Blast Tank', time: 60 },
       ] },
-    { id: 'm27', somber: true, recruitLate: true, map: 'barracks_night', tier: 6, calm: true, absent: ['cancer'],
+    { id: 'm27', map: 'barracks_night', tier: 6, calm: true,   // the false happy ending: all four, and the credits
       objectives: [
         { kind: 'explore', hear: true, points: [{ zone: 'Infirmary' }, { zone: 'Mess Hall' }, { zone: 'Watchtower' }, { zone: 'Armory' }] },
         { kind: 'interact', sceneAfter: true, targets: 1, zone: 'Bunks' },
@@ -402,16 +402,21 @@ export const CHAPTERS = [
       ] },
   ] },
   { id: 'c12', map: 'overpants', missions: [
-    { id: 's5', tier: 6, absent: ['cancer'],
+    // Overpants Park ends on the long call. noSkip: that closing scene cannot be skipped the first time it is played (pause
+    // and quit always work; a co-op player who leaves holds nobody up). sceneCap: seconds a scene here may run (120 elsewhere).
+    // endClear: nobody is left shooting when it starts. The lines marked press wait for the player (story_sim.js press).
+    { id: 's5', tier: 6, absent: ['cancer'], somber: true, noSkip: 'out', sceneCap: 600, endClear: true,
       objectives: [
         { kind: 'reach', zone: 'Park' },
         { kind: 'clear', zone: 'Walkway', count: 16 },
         { kind: 'defuse' },
-        { kind: 'carry', who: 'ricky', zone: 'Canal' },
+        { kind: 'carry', calm: true, hear: true, who: 'ricky', zone: 'Canal' },
       ] },
-    { id: 's6', tier: 6, absent: ['cancer'],
+    // A year later. Nobody is armed and nothing attacks. Ricky is the one missing now (his player is Pudding); Cancer is
+    // back, under his own name. The three goals stand where the old ones stood, so a save made here still fits.
+    { id: 's6', tier: 6, absent: ['ricky'], somber: true, calm: true, lead: 'cancer', names: { cancer: 'Dale' }, sceneCap: 300, loadout: { all: { guns: [], noKnife: true, armor: false } },
       objectives: [
-        { kind: 'clear', zone: 'Fountain', count: 20 },
+        { kind: 'reach', zone: 'Park' },
         { kind: 'reach', zone: 'Fountain' },
         { kind: 'explore', hear: true, points: [{ zone: 'Restrooms' }, { zone: 'Park Stairs' }, { zone: 'CT Spawn' }] },
       ] },

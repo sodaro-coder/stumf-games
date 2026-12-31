@@ -11,7 +11,7 @@
 // Taking in a whole new script: node tools/story/build.mjs <script.json> (overwrites this file).
 export const WORDS = {
   speakers: { command: 'Colonel Brisket', tape: 'Dale (on tape)', doctor: 'Dr. Adebayo', nurse: 'Nurse Kowalczyk', chef: 'The Chili Chef', captain: 'The Captain', bouncer: 'The Bouncer', squad: 'Everyone', credits: '', dad: 'Dad', danny: 'Danny', radio: 'Radio', headliner: 'Mercedes (Headliner)', enemy: 'Guard', hold: 'Hold Line', door: 'Door', support: 'Customer Care', maya: 'Maya', death: 'Death', clerk: 'Clerk', director: 'Director', voiceover: 'Voiceover', kid_tv: 'Kid on TV', ricky_six: 'Ricky, age six', gary: 'Gary', igor_real: 'Igor (the real one)', accountant: 'The Accountant', dale: 'Dale' },
-  cards: { mainEnd: ['Operation Ballin\' Out', 'Thanks for playing!', '', 'Side B unlocked'], end: ['', 'Operation Ballin\' Out', '', ''] },   // [small line, title, line under it, foot]: mainEnd after Tape Four, end after the last level
+  cards: { mainEnd: ['Operation Ballin\' Out', 'Thanks for playing!', '', 'Side B unlocked'], end: ['Operation Ballin\' Out', '', '', ''] },   // [small line, title, line under it, foot]: mainEnd after Tape Four, end after the last level
   ability: { wiener: 'Every squadmate within 10 m back to full health. Learned on a little brother who fell off a lot of stuff.' },
   beats: { silence: 3, firstKill: { mission: 'm2', who: 'wiener', after: 1.5 }, lowHealth: { under: 25, every: 12, reach: 30 } },   // silence: seconds nobody speaks after a firefight; firstKill: where and when Wiener's line plays; lowHealth: when a squadmate shouts
   firstKill: ['wiener', 'Huh. That\'s one of our hats.'],   // Wiener, once, after his first kill in Take Fourteen
@@ -1355,8 +1355,8 @@ export const WORDS = {
       out: [
         ['stage', '(A TV ad. The colors are too bright. It\'s the four of them, walking away from an explosion.)', { cam: 'wide', vision: 'memory' }],
         ['voiceover', 'There\'s a hero in every pack! Some heroes sold separately.'],
-        ['credits', 'OPERATION BALLIN\' OUT'],
-        ['credits', 'Thanks for playing!'],
+        ['credits', 'OPERATION BALLIN\' OUT', { music: 'credits', vision: '', hold: 3 }],
+        ['credits', 'Thanks for playing!', { hold: 4 }],
       ],
     },
     // ---- Side B: Clean-Up
@@ -1565,12 +1565,12 @@ export const WORDS = {
         ['igor', '(radio) I am on roof. No windows. It is all this same steel.'],
         ['wiener', 'Brisket. Open it.'],
         ['command', 'Frank, I\'m Marketing! You want Customer Care. Let me transfer you.'],
-        ['hold', 'You are number. Four hundred. And twelve.'],
+        ['hold', 'You are number. Four hundred. And twelve.', { music: 'hold' }],
         ['stage', '(Ricky\'s phone rings. It\'s two o\'clock.)', { hold: 1.4 }],
         ['ricky', 'Hey, Dad. I\'m stuck behind one of their doors. You ever get through to Customer Care?'],
         ['dale', 'I\'m on with them now, about the bill. I\'ve been on since breakfast. I\'m nine.'],
         ['ricky', 'Don\'t hang up.'],
-        ['stage', '(A glass room. You\'re Dale now. You\'ve got Ricky on one phone and the hold line on the other, on speaker, in your lap.)', { cam: 'pov', hold: 2 }],
+        ['stage', '(A glass room. You\'re Dale now. You\'ve got Ricky on one phone and the hold line on the other, on speaker, in your lap.)', { cam: 'pov', hold: 2, vision: 'call', music: 'hold2' }],
         ['ricky', 'So there\'s this kid up there, Maya, she\'s seven, and her mom goes, no clowns. And I said ma\'am, I\'m a musician. And I can hear them, they\'re doing musical chairs, only they got no music, so it\'s just somebody\'s dad going "and... stop." And one of them\'s cheating. You can tell which one. He\'s the one laughing.'],
         ['dale', 'You\'re coughing.'],
         ['ricky', 'It\'s chili. It\'s spicy.'],
@@ -1615,7 +1615,7 @@ export const WORDS = {
         ['support', 'There you go, that\'s open. Anything else I can help you with?'],
         ['dale', 'No.'],
         ['support', 'You have a great rest of your Sunday.'],
-        ['stage', '(The song stops. On the other phone, boots, running, thirty steps. Then Wiener, close, quiet.)', { hold: 2 }],
+        ['stage', '(The song stops. On the other phone, boots, running, thirty steps. Then Wiener, close, quiet.)', { hold: 2, music: '' }],
         ['wiener', 'Hey. Hey, kid. Get your shoes.'],
         ['stage', '(Black.)', { vision: 'black', hold: 5 }],
       ],
@@ -1679,10 +1679,10 @@ export const WORDS = {
         ['dale', 'Expresso. Says right here, expresso.'],
         ['stage', '(He waits.)', { cam: 'close', hold: 7 }],
         ['stage', '(Black.)', { vision: 'black', hold: 3 }],
-        ['stage', '(Tape hiss. Somebody hits a wrong note on a cheap keyboard.)', { hold: 1.5 }],
+        ['stage', '(Tape hiss. Somebody hits a wrong note on a cheap keyboard.)', { hold: 1.5, music: '' }],
         ['ricky_six', 'No, Dad. You did it wrong.', { hold: 2 }],
-        ['stage', '(Then the song, all of it, with the middle left in.)'],
-        ['stage', '(The title comes up small, once the song has finished.)'],
+        ['stage', '(Then the song, all of it, with the middle left in.)', { music: 'tape', hold: 44 }],
+        ['stage', '(The title comes up small, once the song has finished.)', { title: true, hold: 6 }],
       ],
     },
   },

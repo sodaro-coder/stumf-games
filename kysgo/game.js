@@ -184,6 +184,7 @@ function makeAudio(getVol) {
   };
   const SND = {
     // story sounds
+    key: (v, p) => { tone('sine', 697, 697, 0.16, v * 0.12, p); tone('sine', 1209, 1209, 0.16, v * 0.1, p); },   // a phone key (the tone for 1): the long call's "press one"
     // a round landing, by what it landed on (fx2.js SURFACE.snd): stone cracks, metal rings, wood knocks, soil thumps, cloth and water barely speak
     impact: (v, p, k) => { const r = 0.9 + Math.random() * 0.2;
       if (k === 'metal') { tone('triangle', 2100 * r, 1500 * r, 0.09, v * 0.2, p); burst(0.03, 4200, v * 0.4, p, 4, 'bandpass'); }
@@ -783,7 +784,7 @@ export default function start({ cfg, E, N, smoke }) {
     // level of a chapter ends on the chapter hub: the same party picks characters and loadouts and readies up; the host
     // starts the next chapter. Every checkpoint is saved on the host, so a crash or a quit resumes from there.
     let SC = null, storyMusic = null;
-    const storyUI = () => { if (!SC) { hud.el.classList.add('story'); SC = storyClient({ scene, myId, audio, isHost, onSkip: () => toHost('skipVote', 1), canvas: renderer.domElement, music: (storyMusic = makeMusic(audio)), onDirect: storyDirect }); SC.setCamera(cam); if (W) SC.setWorld(W); } return SC; };
+    const storyUI = () => { if (!SC) { hud.el.classList.add('story'); SC = storyClient({ scene, myId, audio, isHost, onSkip: () => toHost('skipVote', 1), canvas: renderer.domElement, music: (storyMusic = makeMusic(audio)), onDirect: storyDirect, onPress: (i) => toHost('storyPress', i), onPause: () => { if (!uiOpen && !ended) openPause(); }, inputKind: () => (pad.active ? 'pad' : mob ? 'touch' : 'keys') }); SC.setCamera(cam); if (W) SC.setWorld(W); } return SC; };
     // a scene's staging for this player's own character (the host moves the AI ones): stand here, walk there, slow down
     let slowT = 0, slowK = 1;
     function storyDirect(o, zoneAt) {
@@ -845,7 +846,7 @@ export default function start({ cfg, E, N, smoke }) {
         try { if (mapId !== m.map) buildMap(m.map); } catch (e) { toast('Could not build ' + m.name + ': ' + (e.message || e)); }
         resetLevel();
         const old = match, mine = people.find((p) => p.id === myId) || {};
-        match = new StoryMatch({ W, mode, mapId, botLevel, send: (t, d, to) => { if (session) session.send(t, d, to); }, onLocal: local }, { mission: mi, diff: camp.diff, host: mine.char || myChar(), runId: camp.runId, obj: camp.resumeObj || 0 });
+        match = new StoryMatch({ W, mode, mapId, botLevel, send: (t, d, to) => { if (session) session.send(t, d, to); }, onLocal: local }, { mission: mi, diff: camp.diff, host: mine.char || myChar(), runId: camp.runId, obj: camp.resumeObj || 0, seen: storyProgress().unlocked > mi });   // seen: this level has been finished before on this save (its no-skip scene may then be skipped)
         camp.resumeObj = 0; match.hostId = myId; match.killFx = old.killFx; bots = new Bots(match); brkSync();   // (this mission's own glass, props and cover: whole)
         const mp = match.add(myId, hostInfo()); mp.local = true; me.team = mp.team;
         for (const p of people) if (p.id !== myId) match.add(p.id, { ...(camp.info.get(p.id) || { name: 'Player' }), char: p.char || undefined });
@@ -1528,6 +1529,8 @@ export default function start({ cfg, E, N, smoke }) {
       if (!p && !(t === 'campReady' || t === 'campHub' || t === 'loadout')) return;
       if (t === 'ability') { if (match.ability) match.ability(p); return; }
       if (t === 'skipVote') { if (match.skipVote) match.skipVote(p); return; }
+      if (t === 'storyPress') { if (match.pressOne) match.pressOne(p); return; }   // "press one" in a scene that waits for it
+      if (t === 'storyPause') { if (match.hold) match.hold(p, !!d); return; }   // the pause menu opened or closed (a scene stands still while everyone has it open)
       if (t === 'campReady') { if (d === camp.mission) camp.ready.add(peer); return; }
       if (t === 'campHub') { if (camp.phase === 'hub') hubAct(peer, d); return; }
       if (t === 'loadout' && d && typeof d === 'object') { const o = camp.info.get(peer) || {}; camp.info.set(peer, { ...o, loadout: sanitizeLoadout(d.loadout), agent: sanitizeAgent(d.agent), knife: sanitizeKnife(d.knife) }); return; }
@@ -1915,7 +1918,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (em.anim === 'fart' && p) { setTimeout(() => { puff(p.x, p.y + 0.9, p.z, '#9ac84a'); puff(p.x + 0.3, p.y + 0.8, p.z + 0.2, '#8ab83a'); audio.at('smoke', p.x, p.y, p.z, cam, 30); }, 600); }
       }
       if (type === 'matchEnd') finish(data);
-      if (['cut', 'cutSkip', 'skipVotes', 'talk', 'story', 'obj', 'bark', 'focus', 'hold', 'hush'].includes(type)) storyUI().onEvent(type, data);
+      if (['cut', 'cutSkip', 'skipVotes', 'talk', 'story', 'obj', 'bark', 'focus', 'hold', 'hush', 'pressWait', 'pressed', 'sceneHold', 'skipNo'].includes(type)) storyUI().onEvent(type, data);
       if (type === 'hush' && hurtOn()) { hurtFx.duckK = Math.max(hurtFx.duckK, HT().kill.quiet); hurtFx.duckT = Math.max(hurtFx.duckT, Math.min(8, +data.t || 0)); }   // the story's held silence after a firefight: the score stays down for it on every screen (the same quiet hurtKill starts for whoever dropped the last one: joined, not added)
       if (type === 'storyEnd') levelEnd(data);
       if (type === 'checkpoint' && isHost) saveCamp(data.mission, data.obj);
@@ -1953,7 +1956,7 @@ export default function start({ cfg, E, N, smoke }) {
     if (isHost) {
       buildMap(mapId);
       const margs = { W, mode, mapId, botLevel, send: (t, d, to) => { if (session) session.send(t, d, to); }, onLocal: local };
-      match = story ? new StoryMatch(margs, { ...story, runId: camp.runId }) : new Match(margs); match.hostId = myId; brkSync();
+      match = story ? new StoryMatch(margs, { ...story, runId: camp.runId, seen: storyProgress().unlocked > (story.mission | 0) }) : new Match(margs); match.hostId = myId; brkSync();
       try { match.skill = +(localStorage.getItem('kysgo_skill') || 0.4); } catch (e) { match.skill = 0.4; }   // adaptive bots start where you left them
       bots = new Bots(match);
       match.killFx = (by, weapon) => funnyKey(weapon === 'knife' ? (by.knife || {})[by.team] : (Object.values(by.inv).find((i) => i && i.wid === weapon) || {}).skin);
@@ -1961,7 +1964,7 @@ export default function start({ cfg, E, N, smoke }) {
       mp.local = true; me.team = mp.team; match.spawn(mp); match.sendInv(mp);
       if (session) {
         session.on('_join', () => {});
-        for (const t of ['hello', 'pose', 'shot', 'buy', 'nade', 'pickup', 'drop', 'dropc4', 'ammo', 'chat', 'emote', 'ability', 'skipVote', 'campReady', 'campHub', 'loadout']) session.on(t, (d, peer) => hostRecv(t, d, peer));
+        for (const t of ['hello', 'pose', 'shot', 'buy', 'nade', 'pickup', 'drop', 'dropc4', 'ammo', 'chat', 'emote', 'ability', 'skipVote', 'storyPress', 'storyPause', 'campReady', 'campHub', 'loadout']) session.on(t, (d, peer) => hostRecv(t, d, peer));
         session.on('_leave', (_, peer) => { if (camp.party.delete(peer) && camp.phase === 'hub') broadcastHub(); camp.ready.delete(peer); if (match) { match.remove(peer); const r = rigs.get(peer); if (r) { dropRig(r); rigs.delete(peer); } if (lobby) lobby.update({ players: [...match.players.values()].filter((q) => !q.bot).length }); } });
       }
       if (solo) startMatch(); else showLobbyPanel();
@@ -2245,7 +2248,9 @@ export default function start({ cfg, E, N, smoke }) {
       if (match) simHost(dt);
       if (SC) {
         SC.tick(dt, (x, z) => W.groundAt(x, z, 60), performance.now() / 1000);
-        const aBtn = E.input.touch.buttons.has('jump'); if (SC.cutscene && aBtn && !SC.aWas) SC.skip(); SC.aWas = aBtn;   // controller A skips a line
+        const aBtn = E.input.touch.buttons.has('jump') || (SC.waiting && E.input.touch.tapped.has('nade')); if (SC.cutscene && aBtn && !SC.aWas) SC.skip(); SC.aWas = aBtn;   // controller A skips a line, or is the "press one" a scene waits for (A is the grenade tap on the bumper-jumper layout)
+        if (SC.cutscene && !uiOpen && !ended && E.input.touch.tapped.has('menu')) openPause();   // Start / the pause button work during a scene too (game input is off while one plays)
+        if (mode === 'story') { const pz = uiOpen === 'pause'; if (pz !== !!SC.pzWas) { SC.pzWas = pz; toHost('storyPause', pz ? 1 : 0); } }
       }
       if (!match) {
         for (const p of st.players.values()) {   // between network updates everything glides: position, facing, aim and crouch

@@ -4,11 +4,11 @@ const K = new URL('../../kysgo/', import.meta.url);
 const { StoryMatch } = await import(new URL('story_sim.js', K)); const { Bots } = await import(new URL('bots.js', K)); const { MISSIONS } = await import(new URL('story.js', K));
 
 // one story mission, played headless: the local player is moved to each marker and holds USE, enemies of the stage are removed
-export function mission(id, { char = 'ricky', diff = 'normal', obj = 0, seed = 7, W: W0 = null } = {}) {
+export function mission(id, { char = 'ricky', diff = 'normal', obj = 0, seed = 7, W: W0 = null, seen = false } = {}) {
   const m = MISSIONS.find((q) => q.id === id), W = W0 || world(m.map);
   let s = seed; const rng = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   const evs = [];
-  const match = new StoryMatch({ W, mode: 'story', mapId: m.map, botLevel: 'normal', send: () => {}, rng, onLocal: (t, d) => { if (t === 'ev') evs.push({ type: d.type, data: d.data }); } }, { mission: m.index, diff, host: char, obj });
+  const match = new StoryMatch({ W, mode: 'story', mapId: m.map, botLevel: 'normal', send: () => {}, rng, onLocal: (t, d) => { if (t === 'ev') evs.push({ type: d.type, data: d.data }); } }, { mission: m.index, diff, host: char, obj, seen });
   match.hostId = 'me'; const me = match.add('me', { name: 'T', char }); me.local = true;
   const bots = new Bots(match); match.start();
   const step = (sec) => { for (let t = 0; t < sec; t += 1 / 30) { clock.t += 1 / 30; try { bots.tick(1 / 30); } catch (e) { /* a bot with nothing to do */ } match.tick(1 / 30); } };
@@ -139,16 +139,16 @@ export async function cast() {
   const rc = [...S1.match.players.values()].find((p) => p.char === 'recruit');
   check('he is armed and alive like any squadmate', !!rc && rc.alive && rc.bot && Object.keys(rc.inv || {}).length >= 2, rc ? Object.values(rc.inv).map((v) => v.wid).join(' ') : 'none');
   const M27 = mission('m27'); M27.skip(); M27.step(1);
-  check('Tape Four: he is not there before the script has him arrive', !squad(M27).split(' ').includes('recruit'), squad(M27));
+  check('Tape Four: all four are there and the recruit is not (Cancer used to be missing from it)', squad(M27) === 'cancer igor ricky wiener', squad(M27));
   const C = mission('s1', { char: 'cancer' }); C.skip(); C.step(1);
   check('whoever played Cancer plays the recruit, and no second recruit is added', C.me.char === 'recruit' && squad(C).split(' ').filter((c) => c === 'recruit').length === 1, squad(C));
   const W4 = mission('w4', { char: 'ricky' }); W4.step(0.5);
   check('a featured level remembers who you picked', W4.me.char === 'wiener' && W4.me.homeChar === 'ricky', `${W4.me.char} (home ${W4.me.homeChar})`);
   const { MISSIONS: MS } = await import(new URL('story.js', K)); const { readFileSync } = await import('node:fs'); const g = readFileSync(new URL('game.js', K), 'utf8');
   check('the next level is started with the character you picked', /const own = p\.homeChar \|\| p\.char;/.test(g));
-  check('five levels that end on a loss play no fanfare and show no reward line or banner', MS.filter((m) => m.somber).map((m) => m.id).join(' ') === 'w3 w4 i1 m26 m27' && /if \(!m\.somber\) audio\.play\('win'\)/.test(g) && /SC\.reward\(m\.somber \? '' : rw\)/.test(g));
-  const E = mission('m26'); E.skip(); E.match.complete(); const F = mission('m2'); F.skip(); F.match.complete();
-  check('The Walk ends without a MISSION COMPLETE banner; an ordinary level still shows it', !E.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE') && F.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE'));
+  check('five levels that end on a loss play no fanfare and show no reward line or banner', MS.filter((m) => m.somber).map((m) => m.id).join(' ') === 'w3 w4 i1 s5 s6' && /if \(!m\.somber\) audio\.play\('win'\)/.test(g) && /SC\.reward\(m\.somber \? '' : rw\)/.test(g));
+  const E = mission('w3'); E.skip(); E.match.complete(); const F = mission('m26'); F.skip(); F.match.complete();
+  check('a level that ends on a loss shows no MISSION COMPLETE banner; The Walk, which no longer does, shows it', !E.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE') && F.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE'));
 }
 
 export async function walk() {
@@ -213,7 +213,7 @@ export async function words() {
 
 // ---- saves written before the new script still load where they were ------------------------------------------------------
 // goal kinds that changed on purpose (the goal count did not): Two O'Clock has no fight
-const KIND_NOW = {};
+const KIND_NOW = { 's6#0': 'reach' };
 export async function saves() {
   clock.on();
   console.log('story: a save from before the new script loads at the same mission and the same goal (every mission, every goal)');
@@ -290,4 +290,124 @@ export async function beats() {
   check('never over a scripted line or a scene', overTalk === 2 && overScene === 2, `${overTalk} ${overScene}`);
   const Vc = mission('v1'); Vc.toObj(1); Vc.skip(); Vc.step(3); const vf = [...Vc.match.enemies].map((id) => Vc.match.players.get(id)).find((e) => e && e.alive); Vc.me.hp = 30; Vc.match.talkEnd = 0; if (vf) Vc.match.damage(Vc.me, vf, 10, 'knife', 'chest', false);
   check('the Velvet Rope is left as it was (no shouts added)', !!vf && Vc.me.hp < 25 && !Vc.evs.some((e) => e.type === 'bark' && e.data.say), `health ${Math.round(Vc.me.hp)}`);
+}
+
+// ---- missions 36 and 37: the long call ("press one") and the year after ---------------------------------------------------
+export async function call() {
+  clock.on();
+  console.log('story: Overpants Park ends on the long call: no skip the first time, "press one" waits for a player, pause and leaving never trap anyone');
+  const { lineTime } = await import(new URL('story_time.js', K)); const { readFileSync } = await import('node:fs');
+  const end = (opt = {}) => { const T = mission('s5', { char: 'ricky', ...opt }); T.toObj(4); return T; };   // drive the level to its closing scene
+  const ended = (T) => T.evs.some((e) => e.type === 'storyEnd'), waits = (T) => T.evs.filter((e) => e.type === 'pressWait').length, pressedN = (T) => T.evs.filter((e) => e.type === 'pressed').length;
+  const toWait = (T, n, max = 400) => { let g = 0; while (waits(T) < n && !ended(T) && g++ < max * 4) T.step(0.25); return waits(T) >= n; };
+  const T = end(); const cut = T.evs.filter((e) => e.type === 'cut' && e.data.which === 'out').pop();
+  const total = cut ? cut.data.lines.reduce((s, l) => s + lineTime(l), 0) : 0;
+  check('the level reaches its closing scene: 64 lines, three of them wait for "press one", and it is marked no-skip', !!T.match.result && !!cut && cut.data.lines.length === 64 && cut.data.press.length === 3 && cut.data.noSkip === true && cut.data.press.every((i) => /press one/i.test(cut.data.lines[i].text)), cut ? `${cut.data.lines.length} lines, press at ${cut.data.press.join(' ')}` : 'no scene');
+  check('it runs its whole length (the 120 s cap is raised for this level)', total > 240 && total < T.match.mission.sceneCap && Math.abs(T.match.endT - (1.5 + total + 3)) < 1, `${total.toFixed(0)} s of lines, ends ${T.match.endT.toFixed(0)} s after it starts`);
+  const alive = [...T.match.enemies].map((id) => T.match.players.get(id)).filter((e) => e && e.alive).length;
+  check('nobody is shooting in it, and no banner or fanfare follows (it ends in silence)', alive === 0 && T.match.enemies.size === 0 && !!T.match.mission.somber && !T.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE'), `${alive} enemies`);
+  // skip is refused on a first play
+  const e0 = T.match.endT, k0 = T.evs.length; T.step(1); for (let i = 0; i < 6; i++) { T.match.skipVote(T.me); T.step(0.2); }
+  check('asking to skip does nothing the first time through', !T.evs.slice(k0).some((e) => e.type === 'cutSkip') && T.evs.slice(k0).some((e) => e.type === 'skipNo') && T.match.endT > e0 - 3 && !ended(T), `${(e0 - T.match.endT).toFixed(1)} s passed`);
+  // press one: the scene stops and stays stopped
+  const got1 = toWait(T, 1), w0 = T.match.endT; T.step(90);
+  check('at "press one" the scene stops and does not move on by itself (90 s of nobody pressing)', got1 && T.match.endT === w0 && pressedN(T) === 0 && !ended(T) && T.match.press.wait === true, `waited at line ${T.evs.filter((e) => e.type === 'pressWait').pop().data.i}`);
+  T.match.pressOne([...T.match.players.values()].find((p) => p.bot)); T.step(0.2); const botPress = pressedN(T);
+  T.match.pressOne(T.me); T.step(0.2);
+  check('a player\'s press carries it on (an AI squadmate cannot press)', botPress === 0 && pressedN(T) === 1 && T.match.press.wait === false && T.evs.filter((e) => e.type === 'pressed').pop().data.i === cut.data.press[0]);
+  const got2 = toWait(T, 2); T.match.pressOne(T.me); const got3 = toWait(T, 3); T.step(5); const stuck = !ended(T); T.match.pressOne(T.me); let gd = 0; while (!ended(T) && gd++ < 400) T.step(0.25);
+  check('three presses in all, then the scene plays out and the level ends by itself', got2 && got3 && stuck && pressedN(T) === 3 && ended(T), `${pressedN(T)} presses`);
+  // pause: solo, the scene stands still while the pause menu is open
+  const P = end(); P.step(5); const p0 = P.match.endT; P.match.hold(P.me, true); P.step(30); const held = P.match.endT; P.match.hold(P.me, false); P.step(2);
+  check('solo: opening the pause menu stops the scene, closing it carries on', held === p0 && P.evs.filter((e) => e.type === 'sceneHold').map((e) => e.data.on).join() === 'true,false' && P.match.endT < p0 - 1.5, `${(p0 - held).toFixed(1)} s lost while paused`);
+  // co-op: one player pausing, pressing or leaving never holds the other up
+  const C = mission('s5', { char: 'ricky' }); const p2 = C.match.add('p2', { name: 'B', char: 'wiener' }); C.match.spawn(p2); C.match.loadout(p2); C.toObj(4); C.step(3);
+  const c0 = C.match.endT; C.match.hold(p2, true); C.step(10); const ran = C.match.endT < c0 - 8;
+  toWait(C, 1); C.match.remove('p2'); C.step(1); const stillWaiting = C.match.press.wait, freed = !C.match.pausedIds.has('p2'); C.match.pressOne(C.me); C.step(0.3);
+  check('co-op: a paused player does not stop it for the other; if they leave at "press one" the one who stayed presses', ran && stillWaiting && freed && pressedN(C) === 1 && !C.match.sceneHeld());
+  const C2 = mission('s5', { char: 'ricky' }); const q2 = C2.match.add('p2', { name: 'B', char: 'wiener' }); C2.match.spawn(q2); C2.match.loadout(q2); C2.toObj(4); toWait(C2, 1); C2.match.pressOne(q2); C2.step(0.3);
+  C2.match.hold(C2.me, true); C2.match.hold(q2, true); C2.step(5); const bothHeld = C2.match.sceneHeld(); C2.match.remove('p2'); C2.match.hold(C2.me, false); C2.step(1);
+  check('either player may press; both paused holds it, and a leaver takes their pause with them', pressedN(C2) === 1 && bothHeld && !C2.match.sceneHeld());
+  // a press a moment early is kept
+  const E = end(); let g2 = 0; while (E.match.press.clock < E.match.press.at[0] - 1 && g2++ < 3000) E.step(0.1); E.match.pressOne(E.me); const early = pressedN(E); E.step(1.5);
+  check('a press up to a second early is used when the line arrives', early === 0 && pressedN(E) === 1 && waits(E) === 1 && E.match.press.wait === false);
+  // once the level has been finished, the scene can be skipped
+  const S2 = end({ seen: true }); const cut2 = S2.evs.filter((e) => e.type === 'cut' && e.data.which === 'out').pop(); const k2 = S2.evs.length; S2.step(1); S2.match.skipVote(S2.me); S2.step(1.5);
+  check('on a replay it can be skipped like any other', cut2.data.noSkip === false && S2.evs.slice(k2).some((e) => e.type === 'cutSkip') && ended(S2));
+  const gs = readFileSync(new URL('game.js', K), 'utf8');
+  check('the game tells the level whether it has been finished before, passes presses and pauses to the host, and keeps Start working in a scene', (gs.match(/seen: storyProgress\(\)\.unlocked > /g) || []).length === 2 && /if \(t === 'storyPress'\) \{ if \(match\.pressOne\) match\.pressOne\(p\); return; \}/.test(gs) && /if \(t === 'storyPause'\) \{ if \(match\.hold\) match\.hold\(p, !!d\); return; \}/.test(gs) && /'skipVote', 'storyPress', 'storyPause',/.test(gs) && /if \(SC\.cutscene && !uiOpen && !ended && E\.input\.touch\.tapped\.has\('menu'\)\) openPause\(\);/.test(gs) && /toHost\('storyPause', pz \? 1 : 0\)/.test(gs));
+  // the carry down to the drain is quiet
+  const Q = mission('s5', { char: 'ricky' }); Q.toObj(3); Q.skip(); for (const eid of [...Q.match.enemies]) { const e = Q.match.players.get(eid); if (e && e.alive) Q.match.kill(e, Q.me, 'ak47', false, false); } Q.me.x = Q.me.x; const n0 = Q.match.eid; Q.step(40);
+  check('nobody attacks on the thirty steps down', Q.match.obj === 3 && Q.match.eid === n0, `${Q.match.eid - n0} spawned in 40 s`);
+}
+
+// the screen's side of "press one", with a page that records what is shown: keyboard, controller and touch
+export async function press() {
+  clock.on();
+  console.log('story: "press one" on the screen: a prompt for keyboard, controller and touch, and each one presses');
+  const THREE = await import(new URL('../sdk/three.module.min.js', K)); const { storyClient } = await import(new URL('story_client.js', K)); const { lineTime } = await import(new URL('story_time.js', K));
+  const lines = [{ who: 'hold', name: 'Hold Line', text: 'To stay on the line, press one.' }, { who: 'dale', name: 'Dale', text: '(You press one.)', o: { press: 1 } }, { who: 'dale', name: 'Dale', text: 'They got a machine in the hall here.' }];
+  const D = globalThis.document, AE = globalThis.addEventListener, RE = globalThis.removeEventListener; const out = [];
+  for (const kind of ['keys', 'pad', 'touch']) {
+    const els = new Map(), keys = [];
+    const mk = () => { const e = { style: {}, dataset: {}, L: {}, _cls: new Set(), textContent: '', innerHTML: '', className: '', offsetWidth: 0, appendChild() {}, remove() {}, addEventListener(t, f) { (e.L[t] = e.L[t] || []).push(f); }, querySelectorAll: () => [], classList: { toggle(c, on) { if (on === undefined ? !e._cls.has(c) : on) e._cls.add(c); else e._cls.delete(c); }, add(c) { e._cls.add(c); }, remove(c) { e._cls.delete(c); }, contains: (c) => e._cls.has(c) } };
+      e.style.setProperty = () => {}; e.querySelector = (s) => { if (!els.has(s)) els.set(s, mk()); return els.get(s); }; return e; };
+    const body = mk(); globalThis.document = { ...D, createElement: () => { const e = mk(); e.querySelector = body.querySelector; return e; }, body, head: mk() };
+    globalThis.addEventListener = (t, f) => { if (t === 'keydown') keys.push(f); }; globalThis.removeEventListener = () => {};
+    const sent = [], paused = [], skipped = [];
+    const SC = storyClient({ scene: new THREE.Scene(), myId: 'me', audio: null, isHost: true, canvas: null, music: null, onSkip: () => skipped.push(1), onPress: (i) => sent.push(i), onPause: () => paused.push(1), inputKind: () => kind });
+    const $ = (s) => els.get(s), fire = (s, t) => (($(s) || {}).L || {})[t] && $(s).L[t].forEach((f) => f({ stopPropagation() {}, code: '' })), key = (code) => keys.forEach((f) => f({ code, repeat: false }));
+    const run = (sec) => { for (let t = 0; t < sec; t += 0.1) { clock.t += 0.1; SC.tick(0.1, () => 0, clock.t); } };
+    SC.onEvent('cut', { lines, title: '', which: 'out', noSkip: true, press: [1] });
+    run(1); const before = SC.waiting; run(lineTime(lines[0]) + 0.5);
+    const shown = $('.sc-press').style.display, keyTxt = $('.sc-press').querySelector('kbd').textContent, hint = $('.sc-press').querySelector('span').textContent, lineUp = $('.sc-line p').textContent;
+    run(60); const stays = SC.waiting && $('.sc-line p').textContent === lines[0].text;
+    key('Space'); key('Space'); key('Enter'); key('Enter'); const noSkipKeys = skipped.length === 0 && sent.length === 0;
+    if (kind === 'keys') key('Digit1'); if (kind === 'pad') SC.skip(); if (kind === 'touch') fire('.sc-press', 'pointerdown');
+    const asked = sent.slice(); SC.onEvent('pressed', { i: 1 }); run(0.3); const after = $('.sc-line p').textContent, hidden = $('.sc-press').style.display; run(lineTime(lines[1]) + 0.3); const next = $('.sc-line p').textContent;
+    key('Escape'); fire('.sc-pause', 'pointerdown');
+    out.push({ kind, ok: !before && shown === 'flex' && lineUp === lines[0].text && stays && noSkipKeys && asked.length === 1 && asked[0] === 1 && !SC.waiting && hidden === 'none' && after === lines[1].text && next === lines[2].text && paused.length === 2, keyTxt, hint, n: asked.length, paused: paused.length });
+    if (kind === 'touch') { SC.onEvent('cut', { lines, title: '', which: 'out', noSkip: true, press: [1] }); run(lineTime(lines[0]) + 1.5); const b = sent.length; fire('.sc-cut', 'pointerdown'); out.push({ kind: 'touch (tap anywhere)', ok: sent.length === b + 1, keyTxt: '', hint: '', n: sent.length - b, paused: 0 }); }
+    if (kind === 'keys') { SC.onEvent('cut', { lines, title: '', which: 'out', noSkip: true, press: [1] }); run(1); SC.onEvent('pressed', { i: 1 }); run(lineTime(lines[0]) + 0.5); out.push({ kind: 'a screen that was behind', ok: !SC.waiting && $('.sc-line p').textContent === lines[1].text, keyTxt: '', hint: '', n: 0, paused: 0 }); }
+    SC.dispose();
+  }
+  globalThis.document = D; globalThis.addEventListener = AE; globalThis.removeEventListener = RE;
+  const by = (k) => out.find((o) => o.kind === k) || {};
+  check('keyboard: the prompt shows the 1 key, the scene waits, Space and Enter do not skip, 1 presses, Esc pauses', by('keys').ok && by('keys').keyTxt === '1' && /press 1/.test(by('keys').hint), JSON.stringify(by('keys')));
+  check('controller: the prompt shows A, and A presses', by('pad').ok && by('pad').keyTxt === 'A' && /press A/.test(by('pad').hint), JSON.stringify(by('pad')));
+  check('touch: the prompt says tap, tapping it presses, so does a tap anywhere, and the pause button pauses', by('touch').ok && /tap/.test(by('touch').hint) && by('touch (tap anywhere)').ok, JSON.stringify(by('touch')));
+  check('a screen that had not reached the prompt when someone pressed does not stop at it', by('a screen that was behind').ok);
+}
+
+export async function yearlater() {
+  clock.on();
+  console.log('story: Two O\'Clock (a year later): nobody armed, nothing attacks, Ricky is the one missing, and it ends without a jingle');
+  const ST = await import(new URL('story.js', K)); const { lineTime } = await import(new URL('story_time.js', K)); const { readFileSync } = await import('node:fs');
+  const T = mission('s6', { char: 'cancer' }); T.skip(); T.step(1);
+  const squad = [...T.match.players.values()].filter((p) => p.squad), chars = squad.map((p) => p.char).sort().join(' ');
+  check('the squad is Wiener, Igor, Pudding and Dale; Ricky is not in it', chars === 'cancer igor recruit wiener' && T.me.char === 'cancer' && /\(Dale\)$/.test(T.me.name) && T.match.nameOf('cancer') === 'Dale', chars + ' · ' + T.me.name);
+  const R = mission('s6', { char: 'ricky' }); R.skip(); R.step(1);
+  check('whoever played Ricky plays Pudding', R.me.char === 'recruit' && [...R.match.players.values()].filter((p) => p.squad && p.char === 'recruit').length === 1 && ![...R.match.players.values()].some((p) => p.squad && p.char === 'ricky'), R.me.char);
+  check('nobody carries a weapon', squad.every((p) => Object.keys(p.inv || {}).length === 0 && !(p.nades || []).length && !p.armor), squad.map((p) => Object.values(p.inv || {}).map((v) => v.wid).join('+') || '-').join(' '));
+  let foes = 0, guard = 0; const seen = [];
+  while (!T.match.result && guard++ < 4000) { const mk = T.match.markers.find((q) => !q.done); if (T.match.cutT > 0 || T.match.sceneT > 0) T.match.skipVote(T.me); else if (mk) { T.me.x = mk.x; T.me.z = mk.z; T.me.y = T.W.groundAt(mk.x, mk.z, 60); } foes = Math.max(foes, T.match.enemies.size); if (T.match.state && !seen.includes(T.match.state.kind + T.match.obj)) seen.push(T.match.state.kind + T.match.obj); T.step(0.25); }
+  check('its three goals are walked through with no enemy ever appearing', !!T.match.result && foes === 0 && seen.join(' ') === 'reach0 reach1 explore2', `${seen.join(' ')}, ${foes} enemies`);
+  const cut = T.evs.filter((e) => e.type === 'cut' && e.data.which === 'out').pop(), total = cut ? cut.data.lines.reduce((s, l) => s + lineTime(l), 0) : 0, tape = cut && cut.data.lines.find((l) => l.o && l.o.music === 'tape'), ttl = cut && cut.data.lines.find((l) => l.o && l.o.title);
+  check('the last scene runs whole: the tape plays through with its middle, then the title, small', !!cut && total > 100 && total < T.match.mission.sceneCap && !!tape && tape.o.hold >= 42 && !!ttl && cut.data.lines.indexOf(ttl) === cut.data.lines.length - 1 && cut.data.lines.every((l) => l.who !== 'stage') && Math.abs(T.match.endT - (1.5 + total + 3)) < 1.5, `${total.toFixed(0)} s`);
+  check('Dale\'s lines are under his own name, and the camera finds him', cut.data.lines.filter((l) => l.who === 'dale').length >= 4 && cut.data.lines.filter((l) => l.who === 'dale').every((l) => l.name === 'Dale') && /const BODY = \{ dale: 'cancer'/.test(readFileSync(new URL('story_client.js', K), 'utf8')));
+  let g = 0; while (!T.evs.some((e) => e.type === 'storyEnd') && g++ < 2000) T.step(0.25);
+  const endEv = T.evs.find((e) => e.type === 'storyEnd');
+  check('it ends the campaign in silence: no banner, no fanfare, the small title card', !!endEv && endEv.data.chapterEnd && !T.evs.some((e) => e.type === 'banner' && e.data.text === 'MISSION COMPLETE') && ST.MISSIONS[36].somber && ST.CARDS.end[0] === 'Operation Ballin\' Out' && ST.CARDS.end.slice(1).every((x) => x === '') && ST.CARDS.mainEnd.join('|') === 'Operation Ballin\' Out|Thanks for playing!||Side B unlocked');
+  // the hold song
+  const M = await import(new URL('music.js', K)); const SI = globalThis.setInterval, CI = globalThis.clearInterval; let fn = null, cleared = 0; globalThis.setInterval = (f) => { fn = f; return 7; }; globalThis.clearInterval = () => { cleared++; fn = null; };
+  const made = { square: [], saw: 0, delay: 0, pan: 0, src: 0 }, prm = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} });
+  const node = (k) => { const n = { type: '', connect() {}, disconnect() {}, stop() {}, frequency: prm(), gain: prm(), Q: prm(), delayTime: prm(), pan: prm(), loop: false, buffer: null, start(t) { if (n.type === 'square') made.square.push(t); if (n.type === 'sawtooth') made.saw++; if (k === 'src') made.src++; } }; return n; };
+  const ctx = { currentTime: 0, sampleRate: 8000, createOscillator: () => node('osc'), createGain: () => node('gain'), createBiquadFilter: () => node('f'), createBuffer: (c, len) => ({ getChannelData: () => new Float32Array(len) }), createBufferSource: () => node('src'), createDelay: () => { made.delay++; return node('d'); }, createStereoPanner: () => { made.pan++; return node('p'); } };
+  const mu = M.makeMusic({ ctx: () => ctx, bus: () => node('bus') });
+  const play = (mood, sec) => { made.square.length = 0; made.saw = 0; made.delay = 0; made.pan = 0; mu.set(mood); for (let t = 0; t < sec && fn; t += 0.09) { ctx.currentTime += 0.09; fn(); } return made.square.length; };
+  const one = play('hold', M.HOLD_SECONDS - 0.4), monoDelay = made.delay; mu.set(''); const two = play('hold', M.HOLD_SECONDS * 2 - 0.4); mu.set(''); play('hold2', 3); const twoPhones = made.delay === 1 && made.pan === 2; mu.set('');
+  check('the hold song: one original eight-bar tune, 14 s, that loops; out of two phones one is a breath late', Math.abs(M.HOLD_SECONDS - 14) < 0.05 && one === 26 && two === 52 && monoDelay === 0 && twoPhones, `${M.HOLD_SECONDS.toFixed(2)} s, ${one} notes a time through, ${two} in two`);
+  cleared = 0; const keysNotes = play('tape', M.HOLD_SECONDS * 3 + 6), sung = made.saw;
+  check('the tape plays once and stops by itself: the tune, the sung middle, the tune', keysNotes === 52 && sung === 26 && mu.mood === '' && cleared >= 1, `${keysNotes} keyboard notes, ${sung} sung`);
+  mu.stop(); globalThis.setInterval = SI; globalThis.clearInterval = CI;
 }

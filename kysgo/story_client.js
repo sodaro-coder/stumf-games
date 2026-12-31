@@ -16,7 +16,7 @@ const BODY = { dale: 'cancer', tape: 'ricky', gary: 'igor' };   // a voice whose
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stage = (t) => /^\(.*\)$|^\*.*\*$/.test(String(t).trim());   // "(laughing)", "*coughs*": a stage direction, not spoken
 
-export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDirect, music }) {
+export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDirect, music, onPress, onPause, inputKind }) {
   const css = document.createElement('style');
   css.textContent = `.sc-ui{position:fixed;inset:0;pointer-events:none;z-index:46;font-family:system-ui,sans-serif;color:#fff}
   .sc-obj{position:absolute;right:calc(env(safe-area-inset-right,0px) + 14px);top:62px;max-width:min(330px,40vw);background:linear-gradient(90deg,#0000,#000a 30%);padding:8px 12px 8px 26px;text-align:right;border-right:3px solid #f2a33a}
@@ -122,10 +122,27 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   @media(prefers-reduced-motion:reduce){.sc-line,.sc-card,.sc-vis,.sc-talk,.sc-bark{transition:none}}
   `;
 
+  // "press one", the pause button a scene shows (touch players have no other while the controls are hidden), the two
+  // phones of the long call, and the small title at the very end
+  css.textContent += `
+  .sc-press{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;align-items:center;gap:14px;padding:14px 22px;border-radius:14px;background:#0b0d12e6;border:2px solid #7ed9a0;box-shadow:0 0 40px #7ed9a044;font:800 clamp(15px,2.2vw,20px) system-ui;letter-spacing:.06em;z-index:3;pointer-events:auto;cursor:pointer;animation:scPress 1.6s ease-in-out infinite}
+  .sc-press kbd{display:grid;place-items:center;min-width:46px;height:46px;border-radius:10px;background:#f4f6f8;color:#111;font:900 24px system-ui;box-shadow:0 3px 0 #9aa3ad}
+  @keyframes scPress{50%{box-shadow:0 0 60px #7ed9a088;border-color:#b8f0cc}}
+  .sc-pause{position:absolute;right:calc(env(safe-area-inset-right,0px) + 12px);top:calc(env(safe-area-inset-top,0px) + 10px);width:44px;height:44px;border-radius:50%;display:none;place-items:center;background:#0b0d12aa;border:1.5px solid #ffffff44;color:#fff;font:800 14px system-ui;z-index:3;pointer-events:auto;cursor:pointer}
+  .kc-touch .sc-pause,.sc-cut.noskip .sc-pause{display:grid}
+  .sc-phones{position:absolute;left:50%;bottom:calc(var(--bar,11vh) + 90px);transform:translateX(-50%);display:none;gap:clamp(18px,5vw,60px);z-index:1;pointer-events:none}
+  .sc-phones div{width:clamp(96px,13vw,150px);aspect-ratio:9/17;border-radius:16px;background:#0c0f14;border:2px solid #2a313c;box-shadow:0 8px 30px #000a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;transition:box-shadow .3s,border-color .3s;transform:rotate(-4deg)}
+  .sc-phones div+div{transform:rotate(3deg)}
+  .sc-phones b{font:700 clamp(10px,1.2vw,13px) system-ui;letter-spacing:.08em;color:#cfd6df}.sc-phones i{font:400 clamp(9px,1vw,11px) system-ui;font-style:normal;color:#7b8694}
+  .sc-phones u{text-decoration:none;display:grid;place-items:center;width:34%;aspect-ratio:1;border-radius:50%;background:#1b222c;color:#8d97a5;font:800 clamp(12px,1.6vw,18px) system-ui}
+  .sc-phones div.on{border-color:#9ad0ff;box-shadow:0 0 34px #9ad0ff55,0 8px 30px #000a}.sc-phones div.ask u{background:#7ed9a0;color:#0b0d12}
+  .sc-line p.ttl{font:600 clamp(12px,1.5vw,16px) system-ui;letter-spacing:.34em;text-transform:uppercase;color:#d8dde4}
+  @media(prefers-reduced-motion:reduce){.sc-press{animation:none}}
+  `;
   document.head.appendChild(css);
   const ui = document.createElement('div'); ui.className = 'sc-ui';
   ui.innerHTML = `<div class="sc-vis"></div><div class="sc-watch"></div><div class="sc-unlock"></div><div class="sc-focus"></div><div class="sc-obj"><b></b><span></span><i></i></div><div class="sc-squad"></div><div class="sc-boss"><b></b><div><i></i></div><em></em></div>
-    <div class="sc-talk"></div><div class="sc-bark"></div><div class="sc-cut"><div class="sc-title"></div><div class="sc-line"><b></b><p></p></div><div class="sc-skip">tap / Space / A: skip</div></div>
+    <div class="sc-talk"></div><div class="sc-bark"></div><div class="sc-cut"><div class="sc-title"></div><div class="sc-phones"><div data-ph="ricky"><b>RICKY</b><i>on the line</i></div><div data-ph="hold"><b>CUSTOMER CARE</b><i>on hold · speaker</i><u>1</u></div></div><div class="sc-line"><b></b><p></p></div><div class="sc-press"><kbd>1</kbd><span></span></div><div class="sc-pause" title="Pause">❚❚</div><div class="sc-skip">tap / Space / A: skip</div></div>
     <div class="sc-card"><div><small></small><h1></h1><p></p><em></em><div class="rw"></div></div></div><div class="sc-hub"></div>`;
   document.body.appendChild(ui);
   const $ = (s) => ui.querySelector(s);
@@ -168,6 +185,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     dread: { f: 'saturate(.35) contrast(1.15) brightness(.82) hue-rotate(-8deg)', bg: 'radial-gradient(ellipse at center, transparent 40%, #000a14cc 100%)', o: 1, m: 0.25 },
     dread_dark: { f: 'saturate(.2) contrast(1.25) brightness(.55)', bg: 'radial-gradient(ellipse at center, transparent 25%, #000000f0 95%)', o: 1, m: 0.35 },
     dread_last: { f: 'saturate(.5) contrast(1.1) brightness(.7) sepia(.2)', bg: 'radial-gradient(ellipse at center, #ffd8a011 20%, #000000e8 95%)', o: 1, m: 0.3 },
+    call: { f: 'brightness(.22) saturate(.5) blur(3px)', bg: 'radial-gradient(ellipse at 50% 65%, #1a2430aa 0%, #05070bf0 80%)', o: 1, m: 0.7 },   // a glass room with two phones in a lap: the world is a long way off
     night: { f: 'saturate(.85) brightness(.95) hue-rotate(6deg)', bg: 'radial-gradient(ellipse at center, transparent 55%, #00061888 100%)', o: 1, m: 0 },
     blizzard: { f: 'contrast(.9) brightness(1.05) saturate(.7)', bg: 'radial-gradient(ellipse at center, #ffffff10 30%, #eef3f8b0 100%)', o: 1, m: 0.15 },
     nuke: { f: 'sepia(.4) saturate(1.6) brightness(1.15) contrast(1.2) hue-rotate(-12deg)', bg: 'radial-gradient(ellipse at 50% 90%, #ffb04866 0%, #3a100088 100%)', o: 1, m: 0.5 },
@@ -178,7 +196,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     if (canvas) { canvas.style.transition = 'filter .9s'; canvas.style.filter = v.f; }
     const el = $('.sc-vis'); el.style.background = v.bg; el.style.opacity = v.o;
     if (audio && audio.muffle) audio.muffle(v.m);
-    snow.visible = mode === 'blizzard';
+    snow.visible = mode === 'blizzard'; $('.sc-phones').style.display = mode === 'call' ? 'flex' : 'none';
     if (mode === 'nuke') { const f = document.createElement('div'); f.style.cssText = 'position:absolute;inset:0;background:#fff;opacity:1;transition:opacity 2.5s'; ui.appendChild(f); setTimeout(() => { f.style.opacity = 0; }, 80); setTimeout(() => f.remove(), 2800); if (audio) audio.play('he', 0.4); }
   }
   // snowfall around the camera (the blizzard)
@@ -219,13 +237,22 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   // ---- state ----
   let camRef = null;
   let S = null, cutQ = [], cutT = 0, cutAll = [], cutT0 = 0, talkQ = [], talkT = 0, talkWait = 0, barkT = 0, focusT = 0, groundAt = () => 0, lineIdx = 0, shotT = 0;
+  // a scene's waits: the lines that need "press one" (pressAt), the ones already pressed, the one being waited at (-1: none); a scene that may not be skipped yet; when every player paused it
+  let pressAt = [], pressed = new Set(), waiting = -1, waitT0 = 0, noSkip = false, heldAt = 0;
+  const PHONE = { ricky: 'ricky', hold: 'hold', support: 'hold', door: 'hold' };   // whose phone lights up while they talk
+  const kind = () => { try { return (inputKind && inputKind()) || 'keys'; } catch (e) { return 'keys'; } };
+  const PRESS = { keys: ['1', 'press 1 to stay on the line'], pad: ['A', 'press A to stay on the line'], touch: ['1', 'tap to stay on the line'] };
+  function prompt(on) { const el = $('.sc-press'), k = PRESS[kind()] || PRESS.keys; el.style.display = on ? 'flex' : 'none'; if (on) { el.querySelector('kbd').textContent = k[0]; el.querySelector('span').textContent = k[1]; } const ph = ui.querySelector('[data-ph="hold"]'); if (ph) ph.classList.toggle('ask', !!on); }
+  const press = () => { if (waiting >= 0 && onPress) onPress(waiting); };
   const warm = (lines) => { if (audio && audio.warm) for (const l of lines || []) if (!stage(l.text) && l.who !== 'credits') audio.warm(spoken(l.text), l.who); };   // fetch a scene's voices as it starts, so each line speaks on time
   const say = (l, scene = true, noQueue = false) => { if (!stage(l.text) && l.who !== 'credits' && audio && audio.say) { const v = VOICE[l.who] || [1, 1]; audio.say(spoken(l.text), v[0], v[1], { who: l.who, scene, noQueue }); } };   // each character keeps their own voice; a scene line cuts in, a mid-fight line waits its turn
   function showLine() {
     const l = cutQ[0]; document.body.classList.toggle('sc-cutting', !!l);
     if (!l) { $('.sc-cut').style.display = 'none'; return; }
     $('.sc-cut').style.display = 'block'; $('.sc-line').style.setProperty('--c', COLORS[l.who] || '#fff');
-    $('.sc-line b').textContent = stage(l.text) || l.who === 'credits' ? '' : l.name; const p = $('.sc-line p'); p.textContent = l.text; p.className = l.who === 'credits' ? 'credits' : stage(l.text) ? 'dir' : ''; const ln = $('.sc-line'); ln.style.animation = 'none'; void ln.offsetWidth; ln.style.animation = 'scLineIn .35s ease-out';   // each line fades up
+    const isTitle = !!(l.o && l.o.title);   // the title, small, in place of the direction that calls for it
+    $('.sc-line b').textContent = stage(l.text) || l.who === 'credits' ? '' : l.name; const p = $('.sc-line p'); p.textContent = isTitle ? CARDS.end[0] : l.text; p.className = isTitle ? 'ttl' : l.who === 'credits' ? 'credits' : stage(l.text) ? 'dir' : '';
+    for (const ph of ui.querySelectorAll('.sc-phones [data-ph]')) ph.classList.toggle('on', !stage(l.text) && PHONE[l.who] === ph.dataset.ph); const ln = $('.sc-line'); ln.style.animation = 'none'; void ln.offsetWidth; ln.style.animation = 'scLineIn .35s ease-out';   // each line fades up
     cutT = lineTime(l); lineIdx++; shotT = 0; say(l);
     const o = l.o; if (o) {   // the line's stage directions, on this screen
       if (o.vision != null) vision(o.vision); if (o.music != null && music) music.set(o.music); if (o.sfx && audio) audio.play(o.sfx, 0.9);
@@ -242,18 +269,24 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       const at = o.place || o.walk; if (onDirect && at) onDirect({ place: at }, zoneAt);
     }
   };
-  const endCut = () => { showShadow(''); cutQ = []; $('.sc-title').textContent = ''; showLine(); };
+  const endCut = () => { showShadow(''); cutQ = []; waiting = -1; heldAt = 0; prompt(false); $('.sc-title').textContent = ''; showLine(); };
   const next = () => { if (!cutQ.length) return; cutQ.shift(); if (!cutQ.length) $('.sc-title').textContent = ''; showLine(); };
   // asking to skip: everyone playing has to agree (solo: instant); the host then ends the scene for everyone
   // a skip takes two presses: the first only arms it (one stray click, or a held jump key, used to throw a whole scene away)
   // holdEnd: the level is letting the squad finish talking before it moves on; Enter (twice) skips ahead
   let skipArm = 0, holdEnd = 0; const SKIP_TEXT = 'tap / Space / A: skip';
   const askSkip = (e) => { const now = performance.now(), holding = !cutQ.length && now < holdEnd; if ((!cutQ.length && !holding) || (e && e.repeat)) return; if (!holding && now - cutT0 < 700) return;
+    if (cutQ.length && waiting >= 0) return press();   // the scene is waiting for "press one": a tap or A is that press
+    if (cutQ.length && noSkip) { $('.sc-skip').textContent = 'this one plays through the first time'; return; }
     if (now - skipArm > 2500) { skipArm = now; if (!holding) $('.sc-skip').textContent = 'press again to skip'; return; }
     skipArm = 0; if (holding) holdEnd = 0; if (onSkip) onSkip(); else if (!holding) endCut(); };
   $('.sc-cut').addEventListener('pointerdown', askSkip);
   $('.sc-card').addEventListener('pointerdown', (e) => { if (cutQ.length) askSkip(e); });   // the title card sits over the opening lines: a tap there skips too (phones)
-  const onKey = (e) => { if (cutQ.length ? (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') : (e.code === 'Enter' && performance.now() < holdEnd)) askSkip(e); };
+  $('.sc-press').addEventListener('pointerdown', (e) => { e.stopPropagation(); press(); });
+  $('.sc-pause').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (onPause) onPause(); });
+  const onKey = (e) => { if (cutQ.length && waiting >= 0 && e.code !== 'Escape') { if ((e.code === 'Digit1' || e.code === 'Numpad1') && !e.repeat) press(); return; }   // on a keyboard only the 1 key is "press one"
+    if (cutQ.length && noSkip && e.code === 'Escape') { if (onPause) onPause(); return; }   // Esc pauses (it does not arm a skip that is not on offer)
+    if (cutQ.length ? (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') : (e.code === 'Enter' && performance.now() < holdEnd)) askSkip(e); };
   addEventListener('keydown', onKey);
   function nextTalk() {
     const l = talkQ.shift(), el = $('.sc-talk');
@@ -267,7 +300,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     const pct = (k) => `${Math.round(((S.markers[k] || {}).prog || 0) * 100)}%`;
     const tl = S.kind === 'defend' || S.kind === 'survive' ? `${Math.max(0, S.need - S.have)}s left` : S.kind === 'defuse' ? `${pct(0)} · hold USE` : S.kind === 'revive' ? `${pct(0)} · hold USE on them` : ['stealth', 'carry', 'reach'].includes(S.kind) ? '' : `${S.have} / ${S.need}`;
     $('.sc-obj i').textContent = (S.need ? tl : '') + (S.next ? ` · next: #${S.next}` : '');
-    $('.sc-squad').innerHTML = (S.chars || []).map((c) => { const C = CHARACTERS[c.char] || CHARACTERS.ricky, ab = C.ability; return `<div class="sc-m${c.alive ? '' : ' dead'}" style="--c:${COLORS[c.char] || '#fff'}"><em>${esc(C.short)}${c.id === myId ? ' (you)' : ''}</em><span class="bar"><i style="width:${Math.max(0, Math.min(100, c.hp / (c.max || 100) * 100))}%"></i></span><small>${ab ? (c.lock ? '🔒' : ab.id === 'cancer_nade' ? (c.nade ? 'G' : '–') : c.cd ? (Number.isFinite(+c.cd) ? Math.ceil(+c.cd) : 0) + 's' : 'G') : ''}</small></div>`; }).join('');
+    $('.sc-squad').innerHTML = (S.chars || []).map((c) => { const C = CHARACTERS[c.char] || CHARACTERS.ricky, ab = C.ability; return `<div class="sc-m${c.alive ? '' : ' dead'}" style="--c:${COLORS[c.char] || '#fff'}"><em>${esc(c.name || C.short)}${c.id === myId ? ' (you)' : ''}</em><span class="bar"><i style="width:${Math.max(0, Math.min(100, c.hp / (c.max || 100) * 100))}%"></i></span><small>${ab ? (c.lock ? '🔒' : ab.id === 'cancer_nade' ? (c.nade ? 'G' : '–') : c.cd ? (Number.isFinite(+c.cd) ? Math.ceil(+c.cd) : 0) + 's' : 'G') : ''}</small></div>`; }).join('');
     const b = S.boss; $('.sc-boss').style.display = b ? 'block' : 'none';
     if (b) { $('.sc-boss b').textContent = b.name || 'Osama bin Ballin'; $('.sc-boss i').style.width = Math.max(0, b.hp / b.max * 100) + '%'; $('.sc-boss em').textContent = S.vuln ? 'OPEN: HIT IT NOW' : ''; }
     // the banner only while this player is out of it, not once they're back in
@@ -341,8 +374,12 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   return {
     onEvent(type, data) {
       if (type === 'cut') { { const c = $('.sc-card'); if (c.style.display !== 'none' && c.style.opacity !== '0') { c.style.opacity = 0; setTimeout(() => { if (c.style.opacity === '0') c.style.display = 'none'; }, 650); } }   // the scene starts now: the title card makes way (it hid the first lines)
-        barkT = 0; $('.sc-bark').style.opacity = 0; $('.sc-unlock').style.display = 'none'; cutAll = (data.lines || []).slice(); warm(cutAll); cutQ = cutAll.slice(); cutT0 = performance.now(); lineIdx = 0; $('.sc-title').textContent = data.title || ''; $('.sc-skip').textContent = SKIP_TEXT; skipArm = 0; talkQ = []; talkT = 0; $('.sc-talk').style.opacity = 0; showLine(); }
+        barkT = 0; $('.sc-bark').style.opacity = 0; $('.sc-unlock').style.display = 'none'; cutAll = (data.lines || []).slice(); warm(cutAll); cutQ = cutAll.slice(); cutT0 = performance.now(); lineIdx = 0; $('.sc-title').textContent = data.title || ''; noSkip = !!data.noSkip; pressAt = (data.press || []).slice(); pressed = new Set(); waiting = -1; heldAt = 0; prompt(false); $('.sc-cut').classList.toggle('noskip', noSkip); $('.sc-skip').textContent = noSkip ? '' : SKIP_TEXT; skipArm = 0; talkQ = []; talkT = 0; $('.sc-talk').style.opacity = 0; showLine(); }
       if (type === 'cutSkip') { flushCut(); endCut(); }
+      if (type === 'skipNo' && cutQ.length) $('.sc-skip').textContent = 'this one plays through the first time';
+      // the host says the wait is over: the line after the prompt starts now, on every screen (a screen that had not reached the prompt yet simply will not stop at it)
+      if (type === 'pressed') { pressed.add(data.i); if (waiting === data.i) { let acc = 0; for (let i = 0; i < data.i && i < cutAll.length; i++) acc += lineTime(cutAll[i]); cutT0 = performance.now() - acc * 1000; waiting = -1; prompt(false); if (audio) audio.play('key', 0.8); } }
+      if (type === 'sceneHold') { const now = performance.now(); if (data.on) heldAt = heldAt || now; else if (heldAt) { cutT0 += now - heldAt; heldAt = 0; } }   // every player has the pause menu open: the scene's clock stops with the host's
       if (type === 'hold') { const t = Math.max(0, +data.t || 0); holdEnd = performance.now() + t * 1000; if (t > 6) { const el = $('.sc-bark'); el.style.setProperty('--c', '#9aa6b4'); el.textContent = 'Enter twice: skip ahead'; el.style.opacity = 1; barkT = 4; } }
       if (type === 'skipVotes') $('.sc-skip').textContent = `skip: ${data.n} of ${data.need} want to skip`;
       if (type === 'talk') { warm(data.lines); talkQ.push(...(data.lines || [])); if (talkT <= 0) nextTalk(); }
@@ -367,6 +404,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       return best;
     },
     skip: () => askSkip(),
+    get waiting() { return waiting >= 0; }, get noSkip() { return noSkip && cutQ.length > 0; },
     shot,
     // between levels: a black card with where you are going while the next level loads behind it
     transition(mi, status, reward) { const m = MISSIONS[mi]; if (!m) return; card(`Chapter ${m.chapterIndex + 1} · ${m.chapterName}`, m.name, m.intro || '', status || 'loading…', reward || ''); },
@@ -403,12 +441,15 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     reset() { showShadow(''); for (const e of teles) grp.remove(e.m); teles.length = 0; S = null; cutQ = []; talkQ = []; talkT = 0; showLine(); $('.sc-talk').style.opacity = 0; for (const o of markerObjs.values()) grp.remove(o); markerObjs.clear(); beam.visible = false; balls.forEach((m) => { m.visible = false; }); $('.sc-boss').style.display = 'none'; for (const k of ['.sc-obj span', '.sc-obj b', '.sc-obj i']) $(k).textContent = ''; $('.sc-squad').innerHTML = ''; },
     tick(dt, ga, now) {
       groundAt = ga || groundAt;
-      if (cutQ.length) {   // paced by the clock since the scene arrived (not by frames), so every screen shows the same line
+      if (cutQ.length && !heldAt && waiting < 0) {   // paced by the clock since the scene arrived (not by frames), so every screen shows the same line
         shotT += dt; const el = (performance.now() - cutT0) / 1000; let acc = 0, idx = cutAll.length;
         for (let i = 0; i < cutAll.length; i++) { acc += lineTime(cutAll[i]); if (el < acc) { idx = i; break; } }
-        const cur = cutAll.length - cutQ.length;
-        if (idx >= cutAll.length) endCut(); else if (idx > cur) { cutQ = cutAll.slice(idx); if (idx > 0) $('.sc-title').textContent = ''; showLine(); }
-      }
+        const cur = cutAll.length - cutQ.length, stop = pressAt.find((k) => !pressed.has(k));
+        if (stop != null && idx >= stop) {   // "press one": the line before it stays up, the prompt shows, and nothing moves until the host says somebody pressed
+          if (stop > 0 && cur < stop - 1) { cutQ = cutAll.slice(stop - 1); $('.sc-title').textContent = ''; showLine(); }
+          waiting = stop; waitT0 = performance.now(); prompt(true);
+        } else if (idx >= cutAll.length) endCut(); else if (idx > cur) { cutQ = cutAll.slice(idx); if (idx > 0) $('.sc-title').textContent = ''; showLine(); }
+      } else if (cutQ.length) shotT += dt;
       if (skipArm && performance.now() - skipArm > 2500) { skipArm = 0; if (cutQ.length) $('.sc-skip').textContent = SKIP_TEXT; }
       if (talkT > 0) { talkT -= dt; if (talkT <= 0) { if (talkWait < 3 && audio && audio.talking && audio.talking()) { talkT = 0.1; talkWait += 0.1; } else { talkWait = 0; nextTalk(); } } }   // a voice still speaking (a slow first download) gets up to 3 s more before the next line
       if (barkT > 0) { barkT -= dt; if (barkT <= 0) $('.sc-bark').style.opacity = 0; }

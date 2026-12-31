@@ -16,10 +16,18 @@ const SPEAKERS = { command: 'Colonel Brisket', tape: 'Dale (on tape)', doctor: '
   hold: 'Hold Line', door: 'Door', support: 'Customer Care', maya: 'Maya', death: 'Death', clerk: 'Clerk', director: 'Director', voiceover: 'Voiceover', kid_tv: 'Kid on TV', ricky_six: 'Ricky, age six', gary: 'Gary', igor_real: 'Igor (the real one)', accountant: 'The Accountant', dale: 'Dale' };
 // the tags over walk-and-talk points (who or what is there)
 const LABELS = { m1: { 0: ['Wiener', 'Ricky', 'Cancer', 'Igor'] }, m24: { 0: ['Igor', 'Ricky', 'Wiener', 'Cancer'] }, m27: { 0: ['His bunk', 'The coffee machine', 'The watchtower', 'Wiener'] }, s3: { 0: ['First stall', 'Can stall', 'Tea stall'] }, s6: { 2: ['The benches', 'The grill', 'The vent'] } };
-const CARDS = { mainEnd: ['Operation Ballin\' Out', 'Thanks for playing!', '', 'Side B unlocked'], end: ['', 'Operation Ballin\' Out', '', ''] };   // [small, title, line, foot]
+const CARDS = { mainEnd: ['Operation Ballin\' Out', 'Thanks for playing!', '', 'Side B unlocked'], end: ['Operation Ballin\' Out', '', '', ''] };   // [small, title, line, foot]
 // the three beats: seconds of silence after a firefight before anyone speaks (the same seconds hurt.js drops the score for); who says the
 // first-kill line, where, and how long after the kill; when a squadmate shouts at a badly hurt player (health under, seconds between shouts, metres)
 const BEATS = { silence: 3, firstKill: { mission: 'm2', who: 'wiener', after: 1.5 }, lowHealth: { under: 25, every: 12, reach: 30 } };
+// directions the game needs on a line that the script leaves to the code notes: [mission, start of the line's text, directions].
+// music: 'hold' is the hold song, 'hold2' the same song out of two phones, 'tape' the whole tape with the sung middle,
+// 'credits' the cheerful one; vision: 'call' is the glass room (two phones in a lap); title: the small title in place of the text.
+const DIRS = [
+  ['s5', 'You are number. Four hundred', { music: 'hold' }], ['s5', '(A glass room.', { vision: 'call', music: 'hold2' }], ['s5', '(The song stops.', { music: '' }],
+  ['s6', '(Tape hiss.', { music: '' }], ['s6', '(Then the song, all of it', { music: 'tape', hold: 44 }], ['s6', '(The title comes up small', { title: true, hold: 6 }],
+  ['m27', 'OPERATION BALLIN', { music: 'credits', vision: '', hold: 3 }], ['m27', 'Thanks for playing!', { hold: 4 }],
+];
 const ABILITY = { wiener: 'Every squadmate within 10 m back to full health. Learned on a little brother who fell off a lot of stuff.' };
 
 const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n') + "'";
@@ -53,6 +61,8 @@ o += `  lowHealth: {   // shouted by a squadmate when a player drops under 25 he
 const barks = {}; for (const b of D.barks) (barks[b.who] = barks[b.who] || {})[b.kind] = b.lines;
 o += `  barks: {   // shouts during a fight\n${Object.entries(barks).map(([k, v]) => `    ${k}: ${val(v)},\n`).join('')}  },\n`;
 o += `  chapters: {\n${D.chapters.map((c) => `    ${c.id}: ${val({ name: c.name, tease: c.tease || '', hub: c.hub || '' })},\n`).join('')}  },\n  missions: {\n`;
+const every = (m, f) => { for (const w of ['in', 'out']) (m[w] || []).forEach(f); for (const g of Object.values(m.obj)) { for (const k of ['say', 'scene', 'done']) (g[k] || []).forEach(f); for (const p of g.points || []) p.say.forEach(f); } for (const b of m.boss || []) b.lines.forEach(f); };
+for (const [id, start, dir] of DIRS) { let hit = 0; for (const c of D.chapters) for (const m of c.missions) if (m.id === id) every(m, (l) => { if (!hit && l.text && l.text.startsWith(start)) { l.dir = { ...(l.dir || {}), ...dir }; hit++; } }); if (!hit) console.warn(`direction not placed: ${id} "${start}" (that line is gone from the script)`); }
 for (const c of D.chapters) for (const m of c.missions) {
   const oldM = (OLD.missions || {})[m.id] || {};
   o += `    // ---- ${c.name}: ${m.name}\n    ${m.id}: { name: ${q(m.name)}, intro: ${q(m.intro || '')},\n`;

@@ -28,6 +28,7 @@ export class StoryMatch extends Match {
     this.sceneT = 0; this.skipVotes = new Set(); this.paused = false; this.talkQ = 0;
     this.featured = this.mission.featured || null; this.featuredId = null;   // a character's own story: one player plays, the squad watches
     this.sightRange = this.mission.botSight || 0; this.vision = this.mission.vision || ''; this.music = this.mission.music || ''; this.dirs = []; this.sceneClock = 0; this.slowT = 0; this.slowK = 1; this.tele = []; this.healed = 0;
+    this.firstPlay = !story.seen; this.press = null; this.pausedIds = new Set(); this.frz = false; this.sceneWhich = '';   // seen: this mission has been finished before on the host's save (a scene marked noSkip may then be skipped)
     this.fkDone = this.startObj > 1; this.fkAt = 0; this.lowAt = 0;   // Wiener's first-kill line plays once (a save past the shooting goal has had it); the next time a squadmate may shout at a hurt player
   }
   // permanent unlocks follow campaign progress, so they survive deaths, checkpoints, restarts and saves by construction
@@ -37,6 +38,7 @@ export class StoryMatch extends Match {
     return this.mi > ui || (this.mi === ui && (this.unlockedNow.has(c) || this.obj > (A.unlock.obj | 0)));   // granted inside its level by a scene, or already past that point
   }
   get unlockedNow() { return this._un || (this._un = new Set()); }
+  nameOf(c) { return (this.mission.names || {})[c] || (CHARACTERS[c] || {}).short || c; }   // a level may call someone by another name (Dale, a year later)
   get squadChars() { return SQUAD.filter((c) => !this.absent.has(c)); }
   // ---- the squad ----
   skinFor() { return null; }   // issue kit only: cosmetics stay in multiplayer
@@ -52,7 +54,7 @@ export class StoryMatch extends Match {
         // a human taking a character an AI squadmate had: the AI one steps out
         for (const q of [...this.players.values()]) if (q !== p && q.bot && q.squad && q.char === p.char) this.players.delete(q.id);
       }
-      p.squad = true; p.name = p.bot ? CHARACTERS[p.char].name : `${info.name || 'Player'} (${CHARACTERS[p.char].short})`;
+      p.squad = true; p.name = p.bot ? this.nameOf(p.char) : `${info.name || 'Player'} (${this.nameOf(p.char)})`;
       if (this.featuredId && !p.bot && p.id !== this.featuredId) { p.spectator = true; p.alive = false; }   // joined during someone's story: watch it
       p.maxHp = p.bot ? 100 : Math.round(100 * this.diff.hpMult);   // real players: 1.5x health
       this.broadcastRoster();
@@ -105,7 +107,7 @@ export class StoryMatch extends Match {
   }
   canBuy() { return false; }
   // a player who drops out: their character carries on as an AI squadmate (they can come back and take it over)
-  remove(id) { const p = this.players.get(id); const was = p && p.squad && !p.bot; super.remove(id); this.skipVotes.delete(id); if (was && this.phase !== 'warmup') { this.fillSquad(); for (const q of this.players.values()) if (q.squad && q.bot && !q.inv[1]) { this.spawn(q); this.loadout(q); const h = this.humans()[0]; if (h) { q.x = h.x + 1; q.z = h.z + 1; q.y = this.W.groundAt(q.x, q.z, h.y + 1); } } } }
+  remove(id) { const p = this.players.get(id); const was = p && p.squad && !p.bot; super.remove(id); this.skipVotes.delete(id); this.pausedIds.delete(id); if (was && this.phase !== 'warmup') { this.fillSquad(); for (const q of this.players.values()) if (q.squad && q.bot && !q.inv[1]) { this.spawn(q); this.loadout(q); const h = this.humans()[0]; if (h) { q.x = h.x + 1; q.z = h.z + 1; q.y = this.W.groundAt(q.x, q.z, h.y + 1); } } } }
   // the roster also says who plays which character and which one is the boss (clients dress the models from it)
   broadcastRoster() { this.rosterVer = (this.rosterVer || 0) + 1; this.send('roster', [...this.players.values()].map((p) => ({ id: p.id, name: p.name, team: p.team, bot: p.bot, agent: p.agent, knife: p.knife, att: null, char: p.squad ? p.char : null, boss: p.boss ? p.bossKey || 'ballin' : null, look: p.lookAs || null, scale: p.scale || 1 }))); }
   // the switch Glock fires far faster than a stock one: let its shots past the fire-rate check
@@ -157,9 +159,12 @@ export class StoryMatch extends Match {
       if (Math.hypot(h.x - q.x, h.z - q.z) > 12) { const k = hash(q.id) % 4, pt = this.reach([h.x + [1.6, -1.6, 0.9, -0.9][k], h.z + [1.2, 1.2, -1.6, -1.6][k]]); q.x = pt[0]; q.z = pt[1]; q.y = this.W.groundAt(pt[0], pt[1], h.y + 1); q.vx = q.vz = 0; q.walkTo = null; }
     }
     const lines = this.lines(raw); this.skipVotes.clear(); this.talkEnd = 0;   // a scene clears the lines over play on every screen
-    this.event('cut', { lines, title, which });
-    let acc = 0; this.dirs = lines.map((l) => { const d = { t: acc, o: l.o, who: l.who }; acc += lineTime(l); return d; }).filter((d) => d.o); this.sceneClock = 0;
-    const t = Math.min(120, 1.5 + acc);
+    this.sceneWhich = which; const noSkip = this.noSkipNow();
+    let acc = 0; const at = [], idx = []; this.dirs = lines.map((l, i) => { const d = { t: acc, o: l.o, who: l.who }; if (l.o && l.o.press) { at.push(acc); idx.push(i); } acc += lineTime(l); return d; }).filter((d) => d.o); this.sceneClock = 0;
+    // lines marked press: the scene stops there until a player presses (1, A or a tap). It never moves on by itself.
+    this.press = at.length ? { at, idx, i: 0, clock: 0, wait: false, early: false } : null;
+    this.event('cut', { lines, title, which, noSkip, press: idx });
+    const t = Math.min(this.mission.sceneCap || 120, 1.5 + acc);
     if (which === 'scene') this.sceneT = t;
     return t;
   }
@@ -199,12 +204,26 @@ export class StoryMatch extends Match {
   skipVote(p) {
     if (p && !p.bot && this.state && this.state.heldDone && !(this.cutT > 0) && !(this.sceneT > 0) && !this.result) { this.state.holdUntil = this.clock; return; }   // skipping while the squad finishes talking
     if (!p || p.bot || (this.cutT <= 0 && this.sceneT <= 0 && !(this.result && this.endT > 1))) return;
+    if (this.noSkipNow()) { const m = { type: 'skipNo', data: {} }; if (p.local) this.onLocal('ev', m); else this.send('ev', m, p.id); return; }   // this one is watched through the first time
     this.skipVotes.add(p.id);
     const need = this.humans().length || 1, n = [...this.skipVotes].filter((id) => { const q = this.players.get(id); return q && !q.bot; }).length;
     this.event('skipVotes', { n, need });
-    if (n >= need) { this.skipVotes.clear(); if (this.cutT > 0) this.cutT = 0.01; this.sceneT = 0; this.flushDirs(); this.slowT = 0; this.slowK = 1;   // a skipped scene's slow motion ends with it
+    if (n >= need) { this.skipVotes.clear(); this.press = null; if (this.cutT > 0) this.cutT = 0.01; this.sceneT = 0; this.flushDirs(); this.slowT = 0; this.slowK = 1;   // a skipped scene's slow motion ends with it
       if (this.result) this.endT = Math.min(this.endT, 0.6); this.event('cutSkip', {}); }
   }
+  // a scene the level marks noSkip (story.js: 'in', 'out' or 'scene') cannot be skipped on a first play of the level
+  noSkipNow() { return !!(this.firstPlay && this.mission.noSkip && this.mission.noSkip === this.sceneWhich); }
+  // "press one": any player in the squad may press, so nobody waits on someone who has left. A press a moment early
+  // (that screen's clock runs slightly ahead of the host's) is kept and used as the line arrives.
+  pressOne(p) {
+    const P = this.press; if (!P || !p || p.bot || !p.squad || P.i >= P.at.length) return;
+    if (!P.wait) { if (P.clock >= P.at[P.i] - 1.5) P.early = true; return; }
+    P.wait = false; P.early = false; this.event('pressed', { i: P.idx[P.i], by: p.id }); P.i++; this.push(true);
+  }
+  // a player opened or closed the pause menu. While EVERY player in the game has it open a scene stands still (a solo
+  // player loses nothing by pausing); with anyone still watching it runs on, as a live match does.
+  hold(p, on) { if (!p || p.bot) return; if (on) this.pausedIds.add(p.id); else this.pausedIds.delete(p.id); }
+  sceneHeld() { if (!this.pausedIds.size || !(this.cutT > 0 || this.sceneT > 0 || (this.result && this.phase !== 'done'))) return false; const hs = [...this.players.values()].filter((q) => q.squad && !q.bot); return hs.length > 0 && hs.every((q) => this.pausedIds.has(q.id)); }
   // where a story place name lands on this map: a named zone (hashed, so the same name always means the same place)
   zonePt(name, salt = 0) {
     const zs = this.W.B.zones.length ? this.W.B.zones : [['all', 2, 2, this.W.w - 2, this.W.d - 2]];
@@ -400,6 +419,7 @@ export class StoryMatch extends Match {
   complete() {
     if (this.result) return;
     this.result = { win: true }; this.phase = 'end';
+    if (this.mission.endClear) { for (const id of this.enemies) this.players.delete(id); this.enemies.clear(); this.effects = this.effects.filter((e) => e.type !== 'poison'); this.send('fx', this.effects); this.onLocal('fx', this.effects); this.broadcastRoster(); }   // the closing scene has nobody left shooting in it
     const t = this.cut('out');
     this.endT = t + 3;
     if (!this.mission.somber) this.event('banner', { text: 'MISSION COMPLETE', sub: this.mission.name });
@@ -674,6 +694,14 @@ export class StoryMatch extends Match {
   }
   // ---- per tick ----
   tick(dt) {
+    // a scene stands still while every player has the pause menu open, and while it waits for "press one"
+    if (this.sceneHeld()) { if (!this.frz) { this.frz = true; this.event('sceneHold', { on: true }); } return; }
+    if (this.frz) { this.frz = false; this.event('sceneHold', { on: false }); }
+    const P = this.press;
+    if (P && P.i < P.at.length) {
+      if (!P.wait) { P.clock += dt; if (P.clock >= P.at[P.i]) { P.wait = true; this.event('pressWait', { i: P.idx[P.i] }); if (P.early) { const h = [...this.players.values()].find((q) => q.squad && !q.bot); if (h) this.pressOne(h); } } }
+      if (P.wait) { this.paused = true; for (const p of this.players.values()) if (p.bot && !p.walkTo) { p.vx = p.vz = 0; } return; }
+    }
     this.clock = (this.clock || 0) + dt;
     if (this.cutT > 0) { this.cutT -= dt; if (this.cutT <= 0 && this.phase === 'freeze') { this.phase = 'live'; this.timer = 99999; this.event('round', { n: 1, phase: 'live', score: this.score }); this.begin(this.startObj); } }
     if (this.phase === 'freeze' && this.cutT <= 0 && this.obj < 0) { this.phase = 'live'; this.timer = 99999; this.event('round', { n: 1, phase: 'live', score: this.score }); this.begin(this.startObj); }
@@ -816,7 +844,7 @@ export class StoryMatch extends Match {
         const c = this.players.get(st.who), m = this.markers[1];
         if (!c || !c.alive) break;   // kill() sends everyone back to the checkpoint
         m.x = c.x; m.z = c.z;
-        this.waveT -= dt; if (this.waveT <= 0) { this.waveT = Math.max(8, 14 - this.mission.tier); if (this.enemies.size < 14) this.spawnWave(3); }
+        this.waveT -= dt; if (this.waveT <= 0 && !this.calm(o)) { this.waveT = Math.max(8, 14 - this.mission.tier); if (this.enemies.size < 14) this.spawnWave(3); }   // (a calm carry: thirty steps and nobody shooting)
         this.push(); done = Math.hypot(c.x - st.pt[0], c.z - st.pt[1]) < 4;
         if (done) { c.carrying = false; c.passive = false; }
         break;
@@ -868,7 +896,7 @@ export class StoryMatch extends Match {
       boss: b ? { id: b.id, hp: Math.max(0, Math.round(b.hp)), max: b.maxHp, name: b.bossKey && BOSSES[b.bossKey] ? BOSSES[b.bossKey].name : BOSS.name } : null,
       beam: bm ? { x: bm.x, z: bm.z, dx: bm.dx, dz: bm.dz, len: BOSS.attacks.goy_beam.length, w: BOSS.attacks.goy_beam.width, warn: !!bm.charge, t: +bm.t.toFixed(2) } : null,
       balls: this.balls.map((n) => [+n.x.toFixed(1), +n.y.toFixed(1), +n.z.toFixed(1)]),
-      chars: [...this.players.values()].filter((p) => p.squad && !p.spectator).map((p) => ({ id: p.id, char: p.char, hp: Math.round(p.hp), max: p.maxHp, alive: p.alive, bot: p.bot, cd: Math.max(0, Math.round((this.abilityT.get(p.id) || 0) - (this.clock || 0))), nade: !this.nadeUsed.has(p.id + '|' + this.obj) || (this.state && this.state.kind === 'boss'), lock: !this.unlocked(p.char), speed: p.speedMul || 1, scale: p.scale || 1, down: !!p.downed })),
+      chars: [...this.players.values()].filter((p) => p.squad && !p.spectator).map((p) => ({ id: p.id, char: p.char, name: (this.mission.names || {})[p.char] || undefined, hp: Math.round(p.hp), max: p.maxHp, alive: p.alive, bot: p.bot, cd: Math.max(0, Math.round((this.abilityT.get(p.id) || 0) - (this.clock || 0))), nade: !this.nadeUsed.has(p.id + '|' + this.obj) || (this.state && this.state.kind === 'boss'), lock: !this.unlocked(p.char), speed: p.speedMul || 1, scale: p.scale || 1, down: !!p.downed })),
       featured: this.featured ? { char: this.featured, id: this.featuredId } : null, actors: [...this.players.values()].filter((p) => p.actorId).map((p) => ({ id: p.id, who: p.actorId })), vision: this.vision, music: this.music,
       tele: this.tele.map((t) => ({ k: t.k, x: +t.x.toFixed(2), z: +t.z.toFixed(2), r: t.r, a: t.a || 0, w: t.w || 0, dx: t.dx || 0, dz: t.dz || 0, t: +(t.t || 0).toFixed(2), warn: !!t.warn })), vuln: this.boss ? this.boss.vuln > 0 : false,
       result: this.result,
