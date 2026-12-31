@@ -1,0 +1,16 @@
+import { check } from './env.mjs';
+import { readFileSync } from 'node:fs';
+// Fair skin in sun, the padded trousers' knees, the guns other players hold. What the picture rig measured is in the commit messages and
+// shots/tone_NOTES.txt; these keep the pieces from being undone.
+const K = new URL('../../kysgo/', import.meta.url), src = (f) => readFileSync(new URL(f, K), 'utf8');
+const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), Y = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+export default async function tone() {
+  console.log('tone: fair skin in sun');
+  const P = src('people.js'), m = /const FAIR_SKIN = new THREE\.Color\(([\d.]+), ([\d.]+), ([\d.]+)\)/.exec(P);
+  check('the pale skin photos are scaled per colour (FAIR_SKIN), the dark ones still by DARK_SKIN', !!m && /m\.color\.multiply\(DARK_SKIN\); else m\.color\.multiply\(FAIR_SKIN\)/.test(P) && /const DARK_SKIN = new THREE\.Color\(1\.55, 1\.95, 2\.25\)/.test(P));
+  if (m) { const f = m.slice(1).map(Number), c = [228, 173, 139].map((v) => lin(v / 255)), a = c.map((v, i) => v * f[i]), y0 = Y(...c) * 0.76, y1 = Y(...a);   // a pale cheek on the photo (young_lightskinned_male: mean sRGB 228 173 139)
+    check('same brightness as the old even x0.76 within 2%', Math.abs(y1 / y0 - 1) < 0.02);
+    check('less orange: green at least 0.58 of red, blue at least 0.43 (the photo 0.54 and 0.33; skin is nearer 0.6 and 0.45)', a[1] / a[0] >= 0.58 && a[2] / a[0] >= 0.43); }
+  check('the fair-skin sun term darkens all three colours alike (it took 20% of green and 30% of blue: a flat orange face)', (P.match(/fair \* vec3\(-0\.1\)/g) || []).length === 2 && !/vec3\(-0\.05, -0\.2, -0\.3\)/.test(P));
+  check('on fair skin red, green and blue spread past the terminator closer together, in the parts and in the joined level', (P.match(/mix\(vec3\(0\.2, 0\.1, 0\.06\), vec3\(0\.17, 0\.13, 0\.11\), fair\)/g) || []).length === 2 && (P.match(/mix\(vec3\(0\.85, 0\.66, 0\.58\), vec3\(0\.9, 0\.7, 0\.62\), fair\)/g) || []).length === 2);
+}
