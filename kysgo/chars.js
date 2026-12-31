@@ -163,6 +163,8 @@ const HAT_UP = 0.11, HAT_BACK = 0.03, HAT_FIT = 0.94;
 // toque's band a finger above the brows, a cone's brim there too with the head inside it, a beret as a soft cap over the
 // crown (it was a flat disc), a headset's cups on the ears, curlers in the hair.
 const PHAT = { cap: [0.036, -0.022, 0.95], toque: [-0.002, -0.025, 1.1], cone: [0.002, -0.035, 1.18], beret: [-0.081, -0.035, 0.73, 1.33, 0.81], headset: [0.127, -0.02, 0.76], curlers: [0.036, -0.022, 0.95], ...(globalThis.__PHAT || {}) }, PHAT0 = [0, 0, 1];
+// the squad's own pieces on a person's head: the hot dog's bun against the hood; a cap and the fur hat are drawn to the head's own measure (hat()), so they take no fit
+const PHAT_OWN = { ushanka: [0, 0, 1], bun: [0.045, -0.03, 0.9], cap: [0, 0, 1], ...(globalThis.__PHAT_OWN || {}) }, phatOf = (L) => PHAT_OWN[L.ushanka ? 'ushanka' : L.hat] || PHAT[L.hat];
 const HUMAN_HATS = new Set(['balaclava', 'helmet', 'shemagh', 'none', undefined]);
 // A costume that is a person in ordinary clothes with their own hat or hair (a cardigan and curlers, chef's whites), or
 // in nothing but a pair of trunks. They used to be the armoured soldier painted in the costume's colours, which read as
@@ -574,13 +576,13 @@ export function makeSoldier(look, team, hq = true) {
   if (!human) hat(head, L);
   else if (person && L.person.noHat) { /* their hair is their own now (the mullet and the bob were hats) */ }
   else if ((hatOn || person) && !HUMAN_HATS.has(L.hat)) {   // the hats were modelled for the small built head, whose middle is 5 cm above the head bone; the human skull's middle is 17 cm above it and 3 cm further back (measured on the rest pose), so their own hat is lifted to sit on the skull, not over the eyes
-    const hg = new THREE.Group(); if (person) { const f = (L.hat === 'headset' ? PHAT0 : PHAT[L.hat]) || PHAT0; hg.position.set(0, f[0], f[1]); hg.scale.set(f[2], f[3] ?? f[2], f[4] ?? f[2]); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true, !!person);
+    const hg = new THREE.Group(); if (person) { const f = (L.hat === 'headset' ? PHAT0 : phatOf(L)) || PHAT0; hg.position.set(0, f[0], f[1]); hg.scale.set(f[2], f[3] ?? f[2], f[4] ?? f[2]); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true, !!person);
   }   // the human's headgear is fitted to its head (charbuild.py); a story character's own hat sits on the bare head
   // the gear you bought, worn on top of the uniform: a plate carrier with its pouches, a ballistic helmet
   const chest = new THREE.Group(); chest.visible = false; g.add(chest);
   const vest = gearMesh(vestParts(team)); chest.add(vest);
   const bomb = L.bombvest ? gearMesh(bombVestParts()) : null; if (bomb) { chest.add(bomb); chest.visible = true; }
-  const chain = L.chains && human ? gearMesh(chainParts()) : null; if (chain) { chest.add(chain); chest.visible = true; vest.visible = false; }   // (the human never shows the strap-on vest: it has its own)
+  const chain = L.chains && human ? gearMesh(chainParts(!!person)) : null; if (chain) { chest.add(chain); chest.visible = true; vest.visible = false; }   // (the human never shows the strap-on vest: it has its own)
   const helm = gearMesh(helmetParts(team)); helm.visible = false; head.add(helm);
   const headCol = L.hat === 'balaclava' || (human && !bareHead && !L.hat) ? (L.hatColor || '#22231f') : L.hat === 'helmet' ? (L.hatColor || '#2a3646') : L.head || '#c89a74', armCol = L.arms || L.body || (team === 'CT' ? '#3c4e66' : '#7a6a4a');   // what a severed piece looks like (gore)
   const r = { soldier: true, headCol, armCol, human, humanHelm, ownHat: hatOn && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, chain, tpKey: '', over: null, t: 0, dieDone: false };
@@ -1858,7 +1860,14 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
           add(new THREE.SphereGeometry(0.0095, 10, 8), pad, Bq.x, Bq.y, Bq.z, 0, 0.5, 0, 1, 1, 1.5); }                                        // the microphone's foam, beside the mouth
         break; }
       add(new THREE.TorusGeometry(0.135, 0.014, 6, 16, Math.PI), c, 0, 0.18, 0); for (const sd of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 12), c, sd * 0.135, 0.13, 0, 0, 0, Math.PI / 2); add(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), c, -0.11, 0.08, -0.08, 0.9, 0, 0); break;
-    case 'toque': if (L.ushanka && onHead) {   // a fur hat: a low crown, the flaps folded up all round and tied on top, a brass badge
+    case 'toque': if (L.ushanka && personHead) {   // the fur hat on a person's head, at its own measure (see 'cap'): a round fur crown down to a finger above the brows, the flaps turned up all round it as one soft roll and tied on top, a brass badge
+        const dk = '#' + new THREE.Color(c).multiplyScalar(0.78).getHexString(), roll = '#' + new THREE.Color(c).multiplyScalar(0.92).getHexString();
+        add(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), dk, 0, 0.268, -0.03, 0, 0, 0, 0.096, 0.098, 0.119);
+        add(new THREE.TorusGeometry(1, 0.2, 10, 24), roll, 0, 0.288, -0.03, Math.PI / 2, 0, 0, 0.093, 0.116, 0.135);   // (2 cm thick, 5 cm high: from the brows' height to the top of the forehead)
+        add(new THREE.SphereGeometry(1, 8, 6), roll, 0, 0.364, -0.03, 0, 0, 0, 0.022, 0.008, 0.012);   // the tie on top
+        add(new THREE.CylinderGeometry(0.012, 0.012, 0.006, 10), '#a8843a', 0, 0.29, -0.172, Math.PI / 2);   // the badge
+        break; }
+      if (L.ushanka && onHead) {   // a fur hat: a low crown, the flaps folded up all round and tied on top, a brass badge
         const fur = '#' + new THREE.Color(c).multiplyScalar(1.28).getHexString();
         add(new THREE.SphereGeometry(0.125, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.222, 0, 0, 0, 0, 0.97, 0.74, 1.1);
         add(new THREE.CylinderGeometry(0.131, 0.127, 0.062, 16, 1, true), fur, 0, 0.243, 0, 0, 0, 0, 0.97, 1, 1.1);
@@ -1884,10 +1893,13 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
     case 'shemagh': if (L.plain) break; add(new THREE.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), c, 0, 0.17, 0.005, 0, 0, 0, 1.04, 1, 1.06); add(new THREE.BoxGeometry(0.25, 0.085, 0.07), c, 0, 0.075, -0.115); add(new THREE.BoxGeometry(0.13, 0.2, 0.03), c, 0.02, 0.0, 0.13, 0.25, 0, 0.1); break;   // head wrap, face cloth, tail down the back
     case 'helmet': if (L.plain && !L.human) break; add(new THREE.SphereGeometry(0.155, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.17, 0.01, 0, 0, 0, 1.06, 0.92, 1.12); add(new THREE.CylinderGeometry(0.165, 0.17, 0.03, 16), c, 0, 0.17, 0.01, 0, 0, 0, 1, 1, 1.08);
       if (L.visor) add(new THREE.BoxGeometry(0.23, 0.07, 0.025), '#0e1014', 0, 0.13, -0.16, 0.12); break;
-    case 'cap': if (personHead) {   // a ball cap on a person's head: a round crown that comes down to the brow, a curved peak, a button on top (it was a 14-sided shell and a flat disc)
-        add(new THREE.SphereGeometry(0.135, 32, 12, 0, Math.PI * 2, 0, Math.PI * 0.47), c, 0, 0.212, 0, 0, 0, 0, 0.97, 0.97, 1.05);
-        { const pk = new THREE.CylinderGeometry(0.105, 0.105, 0.012, 28, 1, false, Math.PI * 0.5, Math.PI), P = pk.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); P.setY(i, P.getY(i) - 0.9 * x * x - 0.12 * Math.max(0, -z)); } pk.computeVertexNormals(); add(pk, c, 0, 0.228, -0.1, 0, 0, 0, 0.92, 1, 1.3); }
-        add(new THREE.SphereGeometry(0.014, 10, 6), c, 0, 0.343, 0, 0, 0, 0, 1, 0.5, 1); break; }
+    case 'cap': if (personHead) {   // on a person's head, at its own measure (the skull is 7.8 cm to the side and 9.8 front to back at the band, its middle 3.5 cm forward of the bone; brows at 0.24, hair to 0.345): a soft crown down to a finger above the brows, a stiff brim. capTurn: worn turned (radians; Ricky's sits sideways)
+        const a = L.capTurn || 0, sa = Math.sin(a), ca = Math.cos(a), dk = '#' + new THREE.Color(c).multiplyScalar(0.82).getHexString();
+        add(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.262, -0.03, 0, 0, 0, 0.095, 0.098, 0.119);
+        add(new THREE.CylinderGeometry(1, 1.02, 1, 20, 1, true), dk, 0, 0.268, -0.03, 0, 0, 0, 0.096, 0.016, 0.12);   // the band
+        add(new THREE.SphereGeometry(0.011, 6, 4), dk, 0, 0.361, -0.03);   // the button on top
+        add(new THREE.CylinderGeometry(0.074, 0.074, 0.007, 16), c, -sa * 0.122, 0.262, -0.03 - ca * 0.122, 0.13 * ca, 0, -0.13 * sa, 1, 1, 1.08);   // the brim, tipped down a little
+        break; }
       add(new THREE.SphereGeometry(0.135, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), c, 0, 0.22, 0); add(new THREE.CylinderGeometry(0.1, 0.1, 0.014, 14), c, 0, 0.26, -0.11, 0, 0, 0, 1.05, 1, 1.1); break;
     default: break;
   }
@@ -1977,7 +1989,11 @@ function helmetParts(team) {
 // a suicide vest, the cartoon kind: sticks of dynamite on a harness, wires everywhere, a timer with a red light
 // two gold chains for the human body: round the back of the neck, over the collarbones and down onto the chest (measured on
 // the body's rest pose; local frame: the upper spine bone at 1.393 m up and 0.037 m back, rig facing -z)
-function chainParts() {
+function chainParts(person = false) {
+  if (person) {   // on a person (measured on Ricky in his jacket, from the chest bone): the neck is 9 cm higher and 8 cm further forward than the built body's, the jacket's front 6 cm further out
+    const P = [], loop = (drop, zf, rad, col) => { const pts = [[0, 0.222, 0.004], [0.066, 0.208, -0.062], [0.066, 0.158, -0.146], [0.04, drop + 0.05, zf + 0.012], [0, drop, zf], [-0.04, drop + 0.05, zf + 0.012], [-0.066, 0.158, -0.146], [-0.066, 0.208, -0.062]].map((q) => new THREE.Vector3(...q));
+      P.push(painted(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.5), 56, rad, 5, true), col, 0, 0, 0)); };
+    loop(-0.085, -0.24, 0.0062, '#e2b33a'); loop(-0.02, -0.232, 0.0046, '#f0c95a'); P.push(painted(new THREE.CylinderGeometry(0.021, 0.021, 0.006, 14), '#e8bd48', 0, -0.11, -0.243, Math.PI / 2 - 0.05)); return P; }
   const P = [], at = (x, y, z) => new THREE.Vector3(x, y - 1.393, z - 0.037);
   const loop = (drop, zf, rad, col) => {
     const pts = [at(0, 1.532, 0.158), at(0.074, 1.518, 0.078), at(0.07, 1.476, -0.086), at(0.04, drop + 0.045, zf + 0.007), at(0, drop, zf), at(-0.04, drop + 0.045, zf + 0.007), at(-0.07, 1.476, -0.086), at(-0.074, 1.518, 0.078)];

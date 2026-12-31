@@ -3,8 +3,10 @@
  "gloves01/clothes/toigo_gloves_short",
  "hair01/hair/cortu_short_messy_hair",
  "hair01/hair/culturalibre_hair_05",
+ "makehuman_system_assets/clothes/male_casualsuit01",
  "makehuman_system_assets/clothes/male_casualsuit02",
  "makehuman_system_assets/clothes/male_casualsuit04",
+ "makehuman_system_assets/clothes/male_casualsuit05",
  "makehuman_system_assets/clothes/male_elegantsuit01",
  "makehuman_system_assets/clothes/male_worksuit01",
  "makehuman_system_assets/clothes/shoes02",
@@ -22,6 +24,8 @@
  "makehuman_system_assets/eyes/low-poly",
  "makehuman_system_assets/eyes/materials",
  "makehuman_system_assets/hair/afro01",
+ "makehuman_system_assets/hair/bob01",
+ "makehuman_system_assets/hair/bob02",
  "makehuman_system_assets/hair/long01",
  "makehuman_system_assets/hair/ponytail01",
  "makehuman_system_assets/hair/short01",
@@ -48,5 +52,6 @@
  "shirts01/clothes/toigo_basic_tucked_t-shirt",
  "shirts01/clothes/toigo_fisherman_sweater",
  "shoes01/clothes/toigo_ankle_boots_female",
- "shoes01/clothes/toigo_ankle_boots_male"
+ "shoes01/clothes/toigo_ankle_boots_male",
+ "underwear04/clothes/joepal_crude_low_socks"
 ]

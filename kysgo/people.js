@@ -46,8 +46,10 @@ const FAB = { cotton: { rough: 0.94, weave: 'plain', rep: 120, nrm: 0.35, sheen:
   wool: { rough: 0.98, weave: 'knit', rep: 26, nrm: 0.6, sheen: 0.4 }, leather: { rough: 0.52, weave: 'grain', rep: 14, nrm: 0.35, sheen: 0, env: 0.7 }, rubber: { rough: 0.7, weave: null, sheen: 0 }, lycra: { rough: 0.6, weave: 'plain', rep: 90, nrm: 0.25, sheen: 0.2 } };
 // a pattern laid over a dyed garment (look.pattern = { top: 'stripes' }), drawn from where the cloth is on the body at
 // rest (cm: x across, z up), so it needs no texture and no uv layout: 'stripes' = a mime's black hoops round the chest and
-// the arms; 'bands' = two reflective grey bands round a hi-vis top
+// the arms; 'bands' = two reflective grey bands round a hi-vis top; 'mustard' = a yellow squiggle down the front; 'gown' = small blue dots all over
 const PATTERN = { stripes: 'float ps = vRest.z - max(abs(vRest.x) - 21.0, 0.0); float pk = smoothstep(0.2, 0.3, abs(fract(ps / 6.4) - 0.5)); diffuseColor.rgb *= mix(vec3(0.035), vec3(1.0), pk);',
+  mustard: 'if (vRest.y > 2.0) { float pm = (1.0 - smoothstep(1.5, 1.9, abs(vRest.x - sin(vRest.z * 0.55) * 5.5))) * smoothstep(98.0, 99.5, vRest.z) * (1.0 - smoothstep(141.0, 142.5, vRest.z)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.6, 0.03) * sampledDiffuseColor.g * 1.2, pm); }',   // the hot dog's squiggle of mustard down the chest
+  gown: '{ vec2 pg = fract(vec2(vRest.x + vRest.y * 0.6, vRest.z) / 2.6 + vec2(0.5 * step(0.5, fract(vRest.z / 5.2)), 0.0)) - 0.5; diffuseColor.rgb *= mix(vec3(0.62, 0.76, 0.9), vec3(1.0), smoothstep(0.09, 0.17, length(pg))); }',   // a hospital gown's small blue print
   bands: 'float pb = max(1.0 - smoothstep(2.0, 2.5, abs(vRest.z - 117.0)), 1.0 - smoothstep(2.0, 2.5, abs(vRest.z - 127.5))) * (1.0 - smoothstep(22.0, 23.0, abs(vRest.x))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.63) * sampledDiffuseColor.g, pb);' };
 const KIND = { skin: { roughness: 0.62 }, eye: { roughness: 0.1 }, teeth: { roughness: 0.45, envMapIntensity: 0.3 }, hair: { roughness: 0.95, envMapIntensity: 0.12 }, cloth: { roughness: 0.9 } };
 // ---- the people's own shading, added to the lit material (world.js litPatch 'dyn') at the points three's shader offers.
