@@ -4,8 +4,8 @@ const K = new URL('../../kysgo/', import.meta.url);
 const { StoryMatch } = await import(new URL('story_sim.js', K)); const { Bots } = await import(new URL('bots.js', K)); const { MISSIONS } = await import(new URL('story.js', K));
 
 // one story mission, played headless: the local player is moved to each marker and holds USE, enemies of the stage are removed
-export function mission(id, { char = 'ricky', diff = 'normal', obj = 0, seed = 7 } = {}) {
-  const m = MISSIONS.find((q) => q.id === id), W = world(m.map);
+export function mission(id, { char = 'ricky', diff = 'normal', obj = 0, seed = 7, W: W0 = null } = {}) {
+  const m = MISSIONS.find((q) => q.id === id), W = W0 || world(m.map);
   let s = seed; const rng = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   const evs = [];
   const match = new StoryMatch({ W, mode: 'story', mapId: m.map, botLevel: 'normal', send: () => {}, rng, onLocal: (t, d) => { if (t === 'ev') evs.push({ type: d.type, data: d.data }); } }, { mission: m.index, diff, host: char, obj });
@@ -209,4 +209,36 @@ export async function words() {
   check('a line is voiced from a recording only when speaker and text match it exactly; the rest fall back to the browser voice', /const id = VO && VO\[\(o\.who \|\| 'announcer:classic'\) \+ '\|' \+ text\]; if \(!id \|\| !ensure\(\)\) return false;/.test(g) && rec.length < spokenLines.length, `${spokenLines.length} spoken lines in the new slots, ${rec.length} have a recording with the same words, ${spokenLines.length - rec.length} need recording`);
   check('no old recording was deleted', Object.keys(idx).length >= 767 && Object.values(idx).every((id) => { try { readFileSync(new URL('vo/' + id + '.mp3', K)); return true; } catch (e) { return false; } }), Object.keys(idx).length + ' recordings');
   check('fight shouts, the low-health shouts and Wiener\'s line come from the same file', ST.BARKS === WORDS.barks && ST.LOW_HEALTH === WORDS.lowHealth && ST.FIRST_KILL[1] === 'Huh. That\'s one of our hats.' && Object.values(WORDS.lowHealth).every((l) => l.length === 3));
+}
+
+// ---- saves written before the new script still load where they were ------------------------------------------------------
+// goal kinds that changed on purpose (the goal count did not): Two O'Clock has no fight
+const KIND_NOW = {};
+export async function saves() {
+  clock.on();
+  console.log('story: a save from before the new script loads at the same mission and the same goal (every mission, every goal)');
+  const { readFileSync } = await import('node:fs'); const F = JSON.parse(readFileSync(new URL('./fixtures/story_saves_v1.json', import.meta.url), 'utf8'));
+  check('the saves were made by the old game: all 37 missions, every goal', F.camp.length === V1.reduce((s, v) => s + v[1], 0) && F.progress.length === 38, `${F.camp.length} checkpoint saves, ${F.progress.length} progress saves`);
+  const bad = [], maps = new Map(), Wof = (id) => { if (!maps.has(id)) maps.set(id, world(id)); return maps.get(id); }; let mid = 0;   // one world per map: the match only reads it
+  for (const f of F.camp) {
+    const s = f.save, M = MISSIONS[s.mission], tag = `${f.id}#${s.obj}`;
+    if (!M || M.id !== f.id || M.chapter !== f.chapter) { bad.push(tag + ' is now another mission'); continue; }
+    if (!M.objectives[s.obj]) { bad.push(tag + ' has no such goal'); continue; }
+    // what CONTINUE does with it (ui.js): the same mission index, goal index, difficulty and character
+    let T; try { T = mission(M.id, { char: s.char, diff: s.diff, obj: s.obj, W: Wof(M.map) }); T.step(1.2); T.skip(); T.step(0.3); } catch (e) { bad.push(tag + ' threw ' + (e.message || e)); continue; }
+    const st = T.match.state, want = KIND_NOW[tag] || f.kind;
+    if (T.match.mi !== s.mission || T.match.obj !== s.obj || !st) bad.push(`${tag} started at goal ${T.match.obj}`);
+    else if (st.kind !== want) bad.push(`${tag} is a ${st.kind} goal, the save was made on a ${f.kind}`);
+    else if (!st.hint || st.hint !== M.objectives[s.obj].hint) bad.push(tag + ' has no goal text');
+    else if (!T.me.char || (!T.me.alive && !T.me.spectator)) bad.push(tag + ' leaves the player without a body');
+    if (s.obj > 0) mid++;
+  }
+  check('each one starts at its own mission and goal, with the goal\'s kind, text and a living player', bad.length === 0 && mid >= 90, `${F.camp.length - bad.length} of ${F.camp.length} load (${mid} of them mid-mission)${bad.length ? '; wrong: ' + bad.slice(0, 10).join(', ') : ''}`);
+  // the progress save: how many missions are open, best difficulty per mission index
+  const pb = F.progress.filter((p) => { const pick = Math.min(p.unlocked, MISSIONS.length - 1); return !MISSIONS[pick] || MISSIONS[pick].id !== V1[pick][0] || Object.keys(p.best).some((k) => !MISSIONS[+k]); });
+  const ui = readFileSync(new URL('ui.js', K), 'utf8'), g = readFileSync(new URL('game.js', K), 'utf8');
+  check('progress saves open the same missions; the save keys and their reading are untouched', pb.length === 0 && /export const STORY_KEY = 'cs:story:v1';/.test(g) && /const CAMP_KEY = 'cs:story:camp'/.test(g) && /if \(saved && !MISSIONS\[saved\.mission\]\) saved = null;/.test(ui) && /story: \{ mission: saved\.mission, obj: saved\.obj \| 0, diff: saved\.diff \|\| 'normal', host: saved\.char \|\| s\.char, runId: saved\.runId \}/.test(ui));
+  // abilities are unlocked by campaign position, so a save past the unlocking scene has them and one before it does not
+  const a = mission('w5', { char: 'wiener', obj: 6 }), b = mission('m5', { char: 'wiener', obj: 1 }), c = mission('w5', { char: 'wiener', obj: 2 }); for (const T of [a, b, c]) { T.step(1.2); T.skip(); }
+  check('a save after Combat Medic was learned has it; one before does not', b.match.unlocked('wiener') && !c.match.unlocked('wiener') && a.match.unlocked('wiener'), `w5#6 ${a.match.unlocked('wiener')}, m5#1 ${b.match.unlocked('wiener')}, w5#2 ${c.match.unlocked('wiener')}`);
 }
