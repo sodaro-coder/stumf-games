@@ -64,12 +64,15 @@ PEOPLE.push(
 // the operator under every masked costume (the shemagh, the SWAT team, the four glowing Mythics): a fit man in a long-sleeved combat shirt, canvas trousers, gloves and
 // boots, a knit balaclava over the whole head, open only across the eyes (the game adds the helmet, the visor, the plate carrier and the glow)
 const BALA = { make: 'hood', bala: true, dye: 'hood', fab: 'knit', puff: 0.45, brow: 0.6, neck: 0.75 };
-// the mascot costumes (the hot dog, the banana, the pigeon, the poop): a fleece onesie, its hood up with the face showing, the game's mascot pieces on the hood
-const ONESIE = [HOOD, { ...LONG, fab: 'knit' }, { ...legs('toigo_wool_pants'), fab: 'knit' }, gloves()];
+// the mascot costumes (the hot dog, the banana, the pigeon, the poop): a padded plush suit, its hood up with the face showing, the game's mascot pieces on the hood.
+// The suit stands off the body on foam (build.mjs padCloth: cm over the chest and back, the limbs, a rounder belly) and is smoothed so no muscle shows through it; a zip down
+// the front (people.js pattern 'zip'); the cloth is a short-pile fleece (fab 'plush': matte, a strong soft sheen at grazing angles, a fine pile). It was a knit top and trousers
+const PAD = { torso: 3.4, arm: 2.1, leg: 2.3, belly: 1.6, smooth: 24 }, SUITHOOD = { ...HOOD, puff: 1.7, fab: 'plush', round: true, cowl: 2.6, jaw: 0.5, neck: 0.7, smooth: 12 };   // (round: no ear shows through it; the opening shows the face to the chin, the hood under it; a cowl over the collar)
+const ONESIE = [SUITHOOD, { ...LONG, fab: 'plush', pad: PAD, pat: 'zip' }, { ...legs('toigo_wool_pants'), fab: 'plush', pad: PAD }, gloves()];
 PEOPLE.push(
   { name: 'man_op', shape: blend({ 'young-maxmuscle-averageweight': 0.45, [Y]: 0.4, 'young-averagemuscle-maxweight': 0.15 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }), skin: 'young_caucasian_male', bald: true, wear: [...face('brown', 'eyebrow003'), BALA, { ...LONG, fab: 'canvas' }, { ...JEANS, fab: 'canvas' }, shoes(), gloves()] },
   { name: 'man_mascot', shape: blend({ [Y]: 0.6, 'young-averagemuscle-maxweight': 0.25, 'young-minmuscle-averageweight': 0.15 }, { 'caucasian-young': 0.6, 'asian-young': 0.2, 'african-young': 0.2 }), skin: 'young_caucasian_male2', wear: [...face('green', 'eyebrow001'), ...ONESIE, TRAINERS] },
-  { name: 'woman_mascot', shape: blend({ [Y]: 0.75, 'young-averagemuscle-maxweight': 0.25 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }, 'female'), skin: 'young_caucasian_female', wear: [...face('brown', 'eyebrow009', 'eyelashes02'), { ...HOOD, wide: 0.56 }, ...ONESIE.slice(1), TRAINERS] }   // (the hood's opening narrower: her ears came through its edge),
+  { name: 'woman_mascot', shape: blend({ [Y]: 0.75, 'young-averagemuscle-maxweight': 0.25 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }, 'female'), skin: 'young_caucasian_female', wear: [...face('brown', 'eyebrow009', 'eyelashes02'), { ...SUITHOOD, wide: 0.56 }, ...ONESIE.slice(1), TRAINERS] }   // (the hood's opening narrower: her ears came through its edge),
 );
 
 // ---- a face of their own for each body: MakeHuman's face shapes (targets/<part>/<name>), mild values so nobody is a
