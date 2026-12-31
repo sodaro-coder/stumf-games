@@ -15,17 +15,17 @@ export const groupOf = (url) => { const u = String(url || ''); for (const [re, n
 export function fillOf(built, done, total) { return built ? 0.25 + 0.75 * (total > 0 ? Math.min(1, done / total) : 1) : 0; }
 const CSS = `.kc-load{position:fixed;inset:0;z-index:420;display:grid;place-items:center;background:radial-gradient(1200px 700px at 70% 20%,#222a36,#0b0e13 70%);color:#e9edf3;font-family:"Segoe UI",system-ui,sans-serif;transition:opacity .35s ease}
 .kc-load.out{opacity:0;pointer-events:none}
-.kc-load .bx{width:min(720px,86vw);text-align:left}
-.kc-load .lg{font:900 clamp(34px,5vh,64px)/1 "Segoe UI",system-ui;letter-spacing:.06em}.kc-load .lg i{color:#f2a33a;font-style:normal}
-.kc-load .mp{margin-top:max(14px,1.6vh);font:800 clamp(18px,2.4vh,30px)/1.2 "Segoe UI",system-ui;letter-spacing:.04em}.kc-load .md{color:#9aa4b2;font:600 clamp(14px,1.7vh,22px) system-ui;margin-top:4px}
-.kc-load .bar{position:relative;height:max(8px,.9vh);margin-top:max(22px,2.6vh);border-radius:999px;background:#1b212a;overflow:hidden;box-shadow:inset 0 0 0 1px #ffffff12}
+.kc-load .bx{width:min(900px,86vw);text-align:left}
+.kc-load .lg{font:900 clamp(34px,6vh,72px)/1 "Segoe UI",system-ui;letter-spacing:.06em}.kc-load .lg i{color:#f2a33a;font-style:normal}
+.kc-load .mp{margin-top:max(14px,1.6vh);font:800 clamp(18px,2.8vh,34px)/1.2 "Segoe UI",system-ui;letter-spacing:.04em}.kc-load .md{color:#9aa4b2;font:600 clamp(14px,2vh,26px) system-ui;margin-top:4px}
+.kc-load .bar{position:relative;height:max(8px,.9vh);margin-top:max(22px,2.6vh);border-radius:999px;background:#262d38;overflow:hidden;box-shadow:inset 0 0 0 1px #ffffff22}
 .kc-load .bar i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:linear-gradient(90deg,#d8862a,#f2a33a);transition:width .25s ease}
 .kc-load .bar b{position:absolute;top:0;bottom:0;width:30%;left:0;border-radius:999px;background:linear-gradient(90deg,transparent,#f2a33a,transparent);animation:kcStripe 1.1s linear infinite;will-change:transform}
 .kc-load.counted .bar b{display:none}
 @keyframes kcStripe{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
-.kc-load .now{margin-top:max(10px,1.2vh);font:700 clamp(15px,1.8vh,22px) system-ui;color:#e9edf3;min-height:1.3em}
-.kc-load .gr{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px 18px;color:#8f9aab;font:600 clamp(13px,1.6vh,20px) system-ui;min-height:1.3em}.kc-load .gr span.ok{color:#7ed957}
-.kc-load .tip{margin-top:max(26px,3vh);color:#8f9aab;font:600 clamp(13px,1.6vh,20px)/1.45 system-ui;border-left:3px solid #f2a33a;padding-left:12px}
+.kc-load .now{margin-top:max(10px,1.2vh);font:700 clamp(15px,2.1vh,28px) system-ui;color:#e9edf3;min-height:1.3em}
+.kc-load .gr{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px 18px;color:#8f9aab;font:600 clamp(13px,1.9vh,24px) system-ui;min-height:1.3em}.kc-load .gr span.ok{color:#7ed957}
+.kc-load .tip{margin-top:max(26px,3vh);color:#8f9aab;font:600 clamp(13px,1.9vh,24px)/1.45 system-ui;border-left:3px solid #f2a33a;padding-left:12px}
 @media (prefers-reduced-motion:reduce){.kc-load .bar b{animation:none;width:100%;opacity:.35}.kc-load{transition:none}}`;
 const TIPS = ['A pad works everywhere: LB / RB change tabs, B goes back, the right stick scrolls.', 'Settings > HUD has a Minimal layout: health, ammo, score, and little else.', 'Settings > Controller & touch: deadzones, look speed, the response curve, trigger pulls.', 'Reduced violence and Hit effects are under Settings > Comfort & content.', 'Show FPS: Detail (Settings > Graphics) shows frame times, memory and load time.'];
 export function loadingCard({ THREE = null, title = 'KYS:GO', map = '', mode = '', max = 8, first = '' } = {}) {
