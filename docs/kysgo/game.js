@@ -21,9 +21,7 @@ import { Bots, botNames } from './bots.js';
 import { StoryMatch } from './story_sim.js';
 import { storyClient } from './story_client.js';
 import { makeMusic } from './music.js';
-import { MISSIONS, CHAPTERS, CHARACTERS, SQUAD, BOSS, STORY_LOOKS } from './story.js';
-// the boss in a match: a giant in a basketball jersey and a gold cap
-const BOSS_LOOK = { body: BOSS.model.jersey, legs: BOSS.model.trim, head: '#a8805e', hat: 'cap', hatColor: BOSS.model.trim };
+import { MISSIONS, CHAPTERS, CHARACTERS, SQUAD, BOSS, BOSS_LOOK, STORY_LOOKS } from './story.js';   // (BOSS_LOOK: the boss in a match, a giant in a basketball jersey and a gold cap)
 import { Profile } from './backend.js';
 import { Menu, Hud, injectCss, esc, weaponIcon } from './ui.js';
 import { releaseThumbs, setThumbPeople } from './thumbs.js';
@@ -345,7 +343,8 @@ function webglHelp() {
 export default function start({ cfg, E, N, smoke }) {
   injectCss();
   // installable app (Android / PC: Chrome or Edge install it; iPhone: Add to Home Screen): manifest, icon, offline cache
-  if (!smoke) {
+  // (a preview copy on the same site is never installed and never gets a service worker: tools/preview builds it without sw.js)
+  if (!smoke && !cfg.preview) {
     try { if (!document.querySelector('link[rel=manifest]')) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; document.head.appendChild(l);
       const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = 'icon_192.png'; document.head.appendChild(a);
       const m = document.createElement('meta'); m.name = 'apple-mobile-web-app-capable'; m.content = 'yes'; document.head.appendChild(m); } } catch (e) { /* no head */ }
@@ -2504,7 +2503,7 @@ export default function start({ cfg, E, N, smoke }) {
           if (r.wound) woundUndo(r, po.dead);   // a hit body's extra turns come off before it is posed again (hurt.js), unless it is being let go this frame
           poseSoldier(r, po); }
         if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh
-        if (r.pn) { const pp = peo(); if (pp) { const d = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);   // a person: the level for this distance. It changes 12% beyond the line going out and 12% inside it coming back, so someone standing on the line does not flicker between two meshes
+        if (r.pn) { const pp = peo(); if (pp) { const d = Math.hypot(p.x - cam.position.x, p.z - cam.position.z) / (r.g.scale.x || 1);   // (a giant is seen as large as an ordinary man 2.6 times nearer: he takes that distance's level)   // a person: the level for this distance. It changes 12% beyond the line going out and 12% inside it coming back, so someone standing on the line does not flicker between two meshes
             if (r.pFar === undefined) r.pFar = d > pp.at; else if (r.pFar ? d < pp.at * 0.88 : d > pp.at * 1.12) r.pFar = !r.pFar;
             const want = r.pFar ? pp.far : pp.near; if (r.person && r.personLod !== want) { if (!personReady(r.pn, want)) needPerson(r.pn, want); else if (personLevel(r, want)) markCaster(r.g); } } }   // (the other level's materials are the same ones: nothing to compile)
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off

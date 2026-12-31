@@ -16,21 +16,21 @@ import { WORDS } from './story_words.js';
 export const CHARACTERS = {
   wiener: {
     name: 'Sergeant Wiener', short: 'Wiener', role: 'Squad leader · heavy',
-    look: { face: { hair: 'buzz', hairColor: '#3a2618', beard: 'mustache', beardColor: '#4a2e1a' }, body: '#c8462e', legs: '#e8b060', head: '#c8462e', skin: '#d39b7a', realHat: 'helmet', hat: 'bun', hatColor: '#e8b060', mustard: true },   // a cartoon hotdog of a man, in a bun
+    look: { person: { n: 'wiener', pattern: { top: 'mustard' }, stubble: 0.3, tint: { top: '#c8462e', legs: '#e8b060', shoes: '#9a3a26', gloves: '#c8462e', beard: '#4a2e1a', brows: '#3a2618' } }, face: { hair: 'buzz', hairColor: '#3a2618', beard: 'mustache', beardColor: '#4a2e1a' }, body: '#c8462e', legs: '#e8b060', head: '#c8462e', skin: '#d39b7a', realHat: 'helmet', hat: 'bun', hatColor: '#e8b060', mustard: true },   // a cartoon hotdog of a man, in a bun
     bio: 'A cartoon hotdog in a bun who runs the squad like a drill instructor. Brutal, calculated, and enjoys pain a bit too much. Always has a plan, and the plan always hurts.',
     guns: { cats: ['heavy'], ids: [] },   // LMGs and shotguns
     ability: { id: 'mess_kit', name: 'Combat Medic', desc: WORDS.ability.wiener, cd: 45, radius: 10, unlock: { mission: 'w5', obj: 6 } },
   },
   cancer: {
     name: 'Captain Cancer', short: 'Cancer', role: 'Close quarters · area denial',
-    look: { face: { hair: 'none', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' }, body: '#d8e2e8', legs: '#d8e2e8', head: '#5a3a26', hat: 'none', gown: true },   // bald, in a hospital gown; his son's skin tone (Ricky's head colour)
+    look: { person: { n: 'dale', pattern: { top: 'gown' }, tint: { top: '#d8e2e8', legs: '#eef0f0', shoes: '#e8e8e4', beard: '#8a8580', brows: '#8a8078' } }, face: { hair: 'none', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' }, body: '#d8e2e8', legs: '#d8e2e8', head: '#5a3a26', hat: 'none', gown: true },   // bald, in a hospital gown; his son's skin tone (Ricky's head colour)
     bio: 'Bald, in a hospital gown, IV pole long since traded for an SMG. Has nothing to lose and says so constantly. Dark jokes, short temper, never misses a chance to correct Ricky.',
     guns: { cats: ['smg'], ids: [] },   // SMGs only
     ability: { id: 'cancer_nade', unlock: { mission: 'o1', obj: 3 }, name: 'Cancer Nade', desc: 'One per mission: a canister of hospital-grade nasty. A lingering poison cloud that hurts and slows anyone standing in it.', perLevel: 1, dps: 9, radius: 4.5, dur: 9, slow: 0.6 },
   },
   ricky: {
     name: 'Recruit Ricky', short: 'Ricky', role: 'Rifleman',
-    look: { face: { hair: 'short', hairColor: '#141010', beard: 'goatee', beardColor: '#1a1412' }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'cap', hatColor: '#e8c020', chains: true },   // skinny, middle-aged; loud rapper fit and jewellery
+    look: { person: { n: 'ricky', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#e8e8e8', hair: '#141010', beard: '#1a1412', brows: '#141010' } }, face: { hair: 'short', hairColor: '#141010', beard: 'goatee', beardColor: '#1a1412' }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'cap', hatColor: '#e8c020', capTurn: 1.2, chains: true },   // skinny, middle-aged; loud rapper fit and jewellery
     bio: 'Skinny, middle-aged, dressed like he is about to drop a mixtape: purple fit, gold chains, cap sideways. Confident about everything, right about nothing. Wiener and Cancer correct him constantly.',
     guns: { cats: ['rifle'], ids: [], noZoom: true },   // assault rifles; his sidearm is fixed (below)
     sidearm: { id: 'glock', name: 'Glock-18C "Switch"', auto: true, laser: true, mag: 50, note: 'Full-auto switch, laser, drum mag. His only secondary, always.' },
@@ -38,13 +38,13 @@ export const CHARACTERS = {
   },
   igor: {
     name: 'Igor The Sniper', short: 'Igor', role: 'Marksman',
-    look: { face: { hair: 'short', hairColor: '#5a4a3a', beard: 'full', beardColor: '#6a5844' }, body: '#4c5a3a', legs: '#3a4430', head: '#e0b896', hat: 'toque', hatColor: '#6a4a2a', ushanka: true, gloves: '#2a2622' },
+    look: { person: { n: 'igor', stubble: 0.8, tint: { top: '#4c5a3a', legs: '#3a4430', shoes: '#2a2622', gloves: '#2a2622', hair: '#5a4a3a', beard: '#6a5844', brows: '#5a4a3a' } }, face: { hair: 'short', hairColor: '#5a4a3a', beard: 'full', beardColor: '#6a5844' }, body: '#4c5a3a', legs: '#3a4430', head: '#e0b896', hat: 'toque', hatColor: '#6a4a2a', ushanka: true, gloves: '#2a2622' },
     bio: 'Extremely, aggressively Soviet. Calls everyone comrade, distrusts anything that is not a bolt action, brags about winters nobody can verify.',
     guns: { cats: ['sniper'], ids: ['sg553', 'aug'] },   // snipers and big-scope rifles only
     ability: { id: 'russian_focus', name: 'Russian Focus', desc: 'For 15 seconds: zero recoil, rock-steady scope. "Is not cheat. Is discipline."', cd: 60, dur: 15 },
   },
   // not one of the four: Private Pudding, the new recruit of Side B. Whoever plays the character a level leaves out plays him (story.js absent)
-  recruit: { name: 'Private Pudding', short: 'Pudding', role: 'First day', look: { face: { hair: 'short', hairColor: '#c8a060', beard: 'none', browColor: '#9a7a48' }, body: '#4a5a3a', legs: '#3a4430', head: '#d8a882', hat: 'cap', hatColor: '#4a5a3a' }, bio: 'First day on base. Wants an expresso.', guns: { cats: ['rifle'], ids: [] }, ability: null, extra: true },
+  recruit: { name: 'Private Pudding', short: 'Pudding', role: 'First day', look: { person: { n: 'pudding', tint: { top: '#4a5a3a', legs: '#3a4430', shoes: '#3a3028', hair: '#c8a060', brows: '#9a7a48' } }, face: { hair: 'short', hairColor: '#c8a060', beard: 'none', browColor: '#9a7a48' }, body: '#4a5a3a', legs: '#3a4430', head: '#d8a882', hat: 'cap', hatColor: '#4a5a3a' }, bio: 'First day on base. Wants an expresso.', guns: { cats: ['rifle'], ids: [] }, ability: null, extra: true },
 };
 export const SQUAD = ['wiener', 'cancer', 'ricky', 'igor'];
 
@@ -114,6 +114,8 @@ export const BOSSES = {
   reaper: { name: 'Death', look: 'reaper', scale: 1.45, hp: 1500, vulnMul: 1.0, armorMul: 0.08, reapFrac: 0.42, grasp: 26,
     phaseLines: [cast(WR.phase1, 'cancer'), cast(WR.phase2, 'cancer'), null], fall: cast(WR.fall, 'cancer'), end: cast(WR.end, 'cancer') },
 };
+// the boss in a match: a giant in a basketball jersey, gold shorts and a gold cap, the beard and gold trainers his model names. His person is its own body with a generic face (tools/people: no one's likeness)
+export const BOSS_LOOK = { person: { n: 'boss', skinTint: '#c9a27e', stubble: 0.8, tint: { top: BOSS.model.jersey, legs: BOSS.model.trim, shoes: BOSS.model.sneakers, hair: '#1a1614', beard: BOSS.model.beard, brows: '#1a1614' } }, body: BOSS.model.jersey, legs: BOSS.model.trim, head: '#a8805e', hat: 'cap', hatColor: BOSS.model.trim };
 BOSS.barks = WORDS.missions.m25.boss;   // what he shouts: beam, beamCancel, dunk, minions, gas (one at random), and a line as each phase starts (phase2, phase3)
 // people only the story needs (looks for the character models: same fields as the agents' looks)
 export const STORY_LOOKS = {
@@ -127,9 +129,9 @@ export const STORY_LOOKS = {
   winter_a: { body: '#d6dad6', legs: '#c4c8c4', head: '#d8b896', hat: 'helmet', hatColor: '#dcdedc' },
   winter_b: { body: '#c8d0c4', legs: '#b6beb2', head: '#caa486', hat: 'helmet', hatColor: '#a8b2a2' },
   // Two O'Clock, a year on: Dale has hair and wears Ricky's purple, Wiener is out of the suit, Pudding is in his own clothes
-  dale_later: { person: { n: 'man_sweater', skin: 'old_darkskinned_male_diffuse', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#2a2622', hair: '#8a8580', brows: '#8a8078' } }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'none', shoes: '#2a2622', face: { hair: 'short', hairColor: '#8a8580', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' } },
-  wiener_off: { person: { n: 'man_polo', skin: 'middleage_lightskinned_male_diffuse', tint: { top: '#e8e2d0', legs: '#5a4a3a', shoes: '#3a3028', hair: '#3a2618', brows: '#3a2618' } }, body: '#e8e2d0', legs: '#5a4a3a', head: '#d39b7a', hat: 'none', shoes: '#3a3028', face: { hair: 'buzz', hairColor: '#3a2618', beard: 'mustache', beardColor: '#4a2e1a' } },
-  pudding_home: { person: { n: 'man_tee', skin: 'young_lightskinned_male_diffuse', tint: { top: '#6a8a9a', legs: '#3a4458', shoes: '#e4e4e0', hair: '#c8a060', brows: '#9a7a48' } }, body: '#6a8a9a', legs: '#3a4458', head: '#d8a882', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#c8a060', beard: 'none', browColor: '#9a7a48' } },
+  dale_later: { person: { n: 'dale_later', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#2a2622', hair: '#8a8580', beard: '#8a8580', brows: '#8a8078' } }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'none', shoes: '#2a2622', face: { hair: 'short', hairColor: '#8a8580', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' } },
+  wiener_off: { person: { n: 'wiener_off', stubble: 0.3, tint: { top: '#e8e2d0', legs: '#5a4a3a', shoes: '#3a3028', hair: '#3a2618', beard: '#4a2e1a', brows: '#3a2618' } }, body: '#e8e2d0', legs: '#5a4a3a', head: '#d39b7a', hat: 'none', short: true, shoes: '#3a3028', face: { hair: 'buzz', hairColor: '#3a2618', beard: 'mustache', beardColor: '#4a2e1a' } },
+  pudding_home: { person: { n: 'pudding', tint: { top: '#6a8a9a', legs: '#3a4458', shoes: '#e4e4e0', hair: '#c8a060', brows: '#9a7a48' } }, body: '#6a8a9a', legs: '#3a4458', head: '#d8a882', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#c8a060', beard: 'none', browColor: '#9a7a48' } },
   // the Velvet Rope's dancers, now the Brotherhood's: bikinis, big hair, and bomb vests
   dancer_a: { body: '#d8a07a', legs: '#d8a07a', head: '#d8a07a', bikini: '#ff2fa0', hat: 'bob', hatColor: '#f2d060', bombvest: true },
   dancer_b: { body: '#7a4e36', legs: '#7a4e36', head: '#7a4e36', bikini: '#30e0ff', hat: 'bob', hatColor: '#1a1210', bombvest: true },

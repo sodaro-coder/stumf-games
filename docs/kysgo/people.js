@@ -46,8 +46,10 @@ const FAB = { cotton: { rough: 0.94, weave: 'plain', rep: 120, nrm: 0.35, sheen:
   wool: { rough: 0.98, weave: 'knit', rep: 26, nrm: 0.6, sheen: 0.4 }, leather: { rough: 0.52, weave: 'grain', rep: 14, nrm: 0.35, sheen: 0, env: 0.7 }, rubber: { rough: 0.7, weave: null, sheen: 0 }, lycra: { rough: 0.6, weave: 'plain', rep: 90, nrm: 0.25, sheen: 0.2 } };
 // a pattern laid over a dyed garment (look.pattern = { top: 'stripes' }), drawn from where the cloth is on the body at
 // rest (cm: x across, z up), so it needs no texture and no uv layout: 'stripes' = a mime's black hoops round the chest and
-// the arms; 'bands' = two reflective grey bands round a hi-vis top
+// the arms; 'bands' = two reflective grey bands round a hi-vis top; 'mustard' = a yellow squiggle down the front; 'gown' = small blue dots all over
 const PATTERN = { stripes: 'float ps = vRest.z - max(abs(vRest.x) - 21.0, 0.0); float pk = smoothstep(0.2, 0.3, abs(fract(ps / 6.4) - 0.5)); diffuseColor.rgb *= mix(vec3(0.035), vec3(1.0), pk);',
+  mustard: 'if (vRest.y > 2.0) { float pm = (1.0 - smoothstep(1.5, 1.9, abs(vRest.x - sin(vRest.z * 0.55) * 5.5))) * smoothstep(98.0, 99.5, vRest.z) * (1.0 - smoothstep(141.0, 142.5, vRest.z)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.6, 0.03) * sampledDiffuseColor.g * 1.2, pm); }',   // the hot dog's squiggle of mustard down the chest
+  gown: '{ vec2 pg = fract(vec2(vRest.x + vRest.y * 0.6, vRest.z) / 2.6 + vec2(0.5 * step(0.5, fract(vRest.z / 5.2)), 0.0)) - 0.5; diffuseColor.rgb *= mix(vec3(0.62, 0.76, 0.9), vec3(1.0), smoothstep(0.09, 0.17, length(pg))); }',   // a hospital gown's small blue print
   bands: 'float pb = max(1.0 - smoothstep(2.0, 2.5, abs(vRest.z - 117.0)), 1.0 - smoothstep(2.0, 2.5, abs(vRest.z - 127.5))) * (1.0 - smoothstep(22.0, 23.0, abs(vRest.x))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.63) * sampledDiffuseColor.g, pb);' };
 const KIND = { skin: { roughness: 0.62 }, eye: { roughness: 0.1 }, teeth: { roughness: 0.45, envMapIntensity: 0.3 }, hair: { roughness: 0.95, envMapIntensity: 0.12 }, cloth: { roughness: 0.9 } };
 // ---- the people's own shading, added to the lit material (world.js litPatch 'dyn') at the points three's shader offers.
@@ -60,21 +62,31 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
 	// light scattered under the skin comes back out past the terminator: red travels furthest, blue hardly at all
 	vec3 w = vec3(0.2, 0.1, 0.06)${lv > 1 ? ' * (1.0 + 1.5 * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
 	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(0.85, 0.66, 0.58);
+	// the sunlit ground throws light back up: about a sixth of what falls on it, warm, onto whatever faces down or sideways. It is most of what lights a face turned
+	// from the sun (the sky alone left dark skin a blue-black there: 5% of very little)
+	rl.indirectDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.88, 0.74) * ((0.5 - 0.5 * inverseTransformDirection(N, viewMatrix).y) * 0.17);
 	${lv > 1 ? `// thin parts (ears, nostril wings) glow when the light is behind them
 	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.04 + 0.96 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.12 - nl, 0.0, 1.0) * 0.8);   // (only seen against the light: lit from the front, a nose's shaded side is not red)
 	// the oil on the surface: a second, tighter highlight over the broad one
 	PhysicalMaterial m2 = mat; m2.roughness = max(0.2, mat.roughness * 0.55);
-	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.07 + 0.28 * pz.r);` : ''}
+	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.06 + 0.17 * pz.r);` : ''}
 }`;
+// White cloth in direct sun came out of the lit pass at 1.18 (measured in the picture rig: sunlit concrete beside it 0.17, the map's
+// glow threshold 0.42 to 0.64), so a chef's jacket, white briefs and a pale tee glowed at their edges. No cloth dye gives back more than
+// this much of the light (the white of a washed cotton shirt next to this game's ground, not of paper): white stays white, under the glow.
+const WHITE_MAX = 0.6;
+// The dark skin photos give back 9% of red light and 3.6% of green (measured: mean sRGB 87 56 40), under the darkest skin there is, and
+// were then darkened with the pale ones: a face nearly black in sun and black in shade. Brought to 14% / 7% / 4.7% (about sRGB 106 76 59), less red than the photos.
+const DARK_SKIN = new THREE.Color(1.55, 1.95, 2.25);
 function shade(m, kind, lv, o = {}) {
   litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
   const std = !!m.isMeshStandardMaterial && lv > 0, lev = kind === 'cloth' && o.med ? o : null; if (!std && !o.pattern && !lev) return m;
   const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', nrm = '', vert = null;
   if (!std) kind = '';   // Performance tiers (Lambert): only a pattern is added
   if (kind === 'skin') { U.pTone = { value: tex('skin_tone.webp') }; pars += 'uniform sampler2D pTone;\n';   // skin is not one colour: blood shows at the cheeks, the end of the nose, the ears, the knuckles (redder, a little darker); the forehead is paler
-    map += '{ vec2 pt2 = texture2D(pTone, vMapUv).rg; diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.86, 0.84), pt2.r) * mix(vec3(1.0), vec3(1.0, 1.035, 1.03), pt2.g * 0.8); }';
-    if (lv > 1) map += '{ float pn = texture2D(normalMap, vMapUv * 3.0).a, pq = texture2D(normalMap, vMapUv * 7.3 + 0.37).a, pp = texture2D(normalMap, vMapUv * 64.0).a; diffuseColor.rgb *= (1.0 + (pn + pq - 1.25) * vec3(-0.03, 0.1, 0.12)) * (0.9 + 0.1 * smoothstep(0.2, 0.75, pp)); }';   // and never even: blotches a centimetre or two across a little redder or paler than their neighbours, each pore a darker point
-    if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r + (texture2D(normalMap, vMapUv * 3.0).a - 0.6) * 0.22 + 0.14 * pst, 0.3, 1.0), 0.3, pz.b);';   // oilier down the middle of the face, and never even: patches a centimetre or two across are a little duller or shinier than their neighbours
+    map += 'float pt2g = 0.0; { vec2 pt2 = texture2D(pTone, vMapUv).rg; pt2g = pt2.g; diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.86, 0.84), pt2.r) * mix(vec3(1.0), vec3(0.95, 0.955, 0.95), pt2.g * 0.8); }';   // (the brow was painted paler than the cheeks: in direct sun it was the brightest, flattest patch of the face)
+    if (lv > 1) map += '{ float pn = texture2D(normalMap, vMapUv * 3.0).a, pq = texture2D(normalMap, vMapUv * 7.3 + 0.37).a, pp = texture2D(normalMap, vMapUv * 64.0).a; diffuseColor.rgb *= (1.0 + (pn + pq - 1.25) * vec3(-0.03, 0.1, 0.12) * (1.0 + 0.8 * pt2g)) * (0.9 + 0.1 * smoothstep(0.2, 0.75, pp)); }';   // and never even: blotches a centimetre or two across a little redder or paler than their neighbours, each pore a darker point
+    if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.12 * pz.r + (texture2D(normalMap, vMapUv * 3.0).a - 0.6) * 0.22 + 0.14 * pst, 0.3, 1.0), 0.3, pz.b);';   // oilier down the middle of the face, and never even: patches a centimetre or two across are a little duller or shinier than their neighbours
       pars += 'float pst = 0.0;'; if (o.stubble) { U.pStub = { value: tex('skin_stubble.webp') }; pars += '\nuniform sampler2D pStub;\nvarying vec3 vRest;'; vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;');   // (the body as it was modelled, in centimetres: the points keep their places on the skin as it moves)   // a day's growth where a beard grows: fine dark points that merge into a shadow at a distance
         map += 'pst = texture2D(pStub, vMapUv).g * ' + o.stubble.toFixed(2) + '; if (pst > 0.004) { vec3 sg = vRest * 9.0, si = floor(sg), sf = fract(sg); float sh = fract(sin(dot(si, vec3(127.1, 311.7, 74.7))) * 43758.5453), sd = length(sf - (vec3(fract(sh * 13.7), fract(sh * 7.3), fract(sh * 23.1)) * 0.5 + 0.25)), sw = fwidth(sg.x) + fwidth(sg.y) + fwidth(sg.z); float sdot = mix((1.0 - smoothstep(0.17, 0.36, sd)) * step(0.12, sh), 0.2, smoothstep(0.5, 1.5, sw)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.34, 0.33, 0.36), min(1.0, pst * (0.3 + 2.4 * sdot))); }'; } }   // (each hair its own dark point about a millimetre from the next, placed in the body's own space so they are as dense on the lip as on the jaw; seen as points from a metre and as a shadow from further off. They were a third of a millimetre apart and never seen)
     if (o.scalp) { pars += '\nvarying float vScalp;'; map += 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(' + o.scalp.map((x) => x.toFixed(4)).join(', ') + '), smoothstep(0.3, 0.8, vScalp) * 0.9);';   // skin under hair is seen as hair: a gap between strands, or hair thinned for distance, shows the hair's colour and not a pale streak
@@ -109,13 +121,21 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
     vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;'); }
   if (o.soft) map += 'diffuseColor.a = clamp(diffuseColor.a * ' + o.soft.toFixed(1) + ', 0.0, 1.0);';   // a brow hair is a few faint texels: full strength at its middle
   if (kind === 'cloth' && o.fold) {   // a top hangs in folds: pulled in a fan from each armpit across the chest and the back, gathered in rolls at the waist, creased over the shoulder. A height in the garment's own space (centimetres), so the folds stay in the cloth as the body moves; it tips the shading and darkens the valleys
-    U.pFold = { value: new THREE.Vector4(...o.fold) }; pars += `uniform vec4 pFold; varying vec3 vRest; float pFh = 0.0;
+    U.pFold = { value: new THREE.Vector4(...o.fold.slice(0, 4)) }; U.pFold2 = { value: new THREE.Vector4(...o.fold.slice(4, 8)) }; pars += `uniform vec4 pFold; uniform vec4 pFold2; varying vec3 vRest; float pFh = 0.0;
 float pFoldH(vec3 p) {
-	float ax = abs(p.x); vec2 d = vec2(pFold.x - ax + 0.6 * abs(p.y), p.z - pFold.y); float r = length(d) + 0.001, ph = atan(d.y, d.x);
-	float h = sin(ph * 7.0 + 1.3 * sin(r * 0.35)) * exp(-r / 13.0) * smoothstep(1.5, 6.0, r) * 0.55;
-	h += sin(p.z * 1.05 + 2.4 * sin(p.x * 0.19 + p.y * 0.23 + 1.0)) * exp(-pow((p.z - pFold.z) / 8.0, 2.0)) * (0.35 + 0.65 * smoothstep(6.0, 15.0, ax)) * 0.45;
-	h += sin(p.z * 1.6 + ax * 1.1 - p.y * 0.5) * exp(-pow((p.z - (pFold.y + 11.0)) / 5.0, 2.0)) * smoothstep(pFold.x - 9.0, pFold.x - 2.0, ax) * 0.3;
-	return h * pFold.w;
+	float ax = abs(p.x), h = 0.0, wa = atan(p.y, p.x);   // (wa only ever times a whole number: no seam where the angle wraps)
+	if (pFold.w > 0.0) { vec2 d = vec2(pFold.x - ax + 0.6 * abs(p.y), p.z - pFold.y); float r = length(d) + 0.001, ph = atan(d.y, d.x);
+		h = sin(ph * 7.0 + 1.3 * sin(r * 0.35)) * exp(-r / 13.0) * smoothstep(1.5, 6.0, r) * 0.55;
+		float wr = sin(p.z * 0.8 + 2.6 * sin(wa * 2.0 + 0.7) + 1.3 * sin(wa * 5.0 + p.z * 0.21)) * (0.55 + 0.45 * sin(wa * 3.0 + 2.1)) + 0.5 * sin(p.z * 1.9 + 3.1 * sin(wa * 3.0 - 0.4)) * max(0.0, sin(wa * 2.0 - 1.0));   // rolls at the waist that run a way round the body, fork and die out (they were even rings, one under the other)
+		h += wr * exp(-pow((p.z - pFold.z) / 7.0, 2.0)) * (0.35 + 0.65 * smoothstep(6.0, 15.0, ax)) * 0.42;
+		h += sin(p.z * 1.6 + ax * 1.1 - p.y * 0.5) * exp(-pow((p.z - (pFold.y + 11.0)) / 5.0, 2.0)) * smoothstep(pFold.x - 9.0, pFold.x - 2.0, ax) * 0.3; h *= pFold.w; }
+	if (pFold2.w > 0.5 && pFold2.w < 1.5) {   // trousers: pulled from the crotch out to the hips and down the thigh, creased round the knee, stacked on the shoe
+		vec2 d = vec2(ax, p.z - pFold2.x); float r = length(d) + 0.001, ph = atan(d.y, d.x);
+		h += sin(ph * 8.0 + 1.1 * sin(r * 0.4 + p.y * 0.2)) * exp(-r / 11.0) * smoothstep(1.5, 5.0, r) * (pFold.w > 0.0 ? 1.0 - smoothstep(pFold2.x + 5.0, pFold2.x + 11.0, p.z) : 1.0) * 0.45;   // (under a jacket the pull stops at its hem)
+		if (pFold2.y > 0.5) { h += sin(p.z * 1.25 + 2.0 * sin(wa * 2.0 + p.z * 0.3)) * exp(-pow((p.z - pFold2.y) / 5.5, 2.0)) * (0.6 + 0.4 * sin(wa * 3.0 + 0.5)) * 0.42;
+			h += sin(p.z * 1.7 + 1.6 * sin(wa * 3.0 - p.z * 0.4)) * exp(-pow((p.z - pFold2.z - 3.5) / 4.5, 2.0)) * 0.5; } }
+	if (pFold2.w > 1.5) h += sin(wa * 13.0 + 1.4 * sin(p.z * 0.13 + wa * 2.0)) * (0.55 + 0.35 * sin(wa * 5.0 + 1.0)) * (1.0 - smoothstep(pFold2.x - 14.0, pFold2.x, p.z)) * 0.85;   // a skirt: gathers that hang from the waist and deepen toward the hem
+	return h;
 }
 `;
     map += 'pFh = pFoldH(vRest); diffuseColor.rgb *= 1.0 - 0.2 * clamp(-pFh * 2.0, 0.0, 1.0);';
@@ -144,12 +164,16 @@ function geometry(P, lv, part) {
 }
 // look: { stubble: 0..1 a day's beard growth on the skin (top tiers), skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour }, pattern: { top: 'stripes' | 'bands' } }
 // where a top's folds go, from the garment as it was modelled (centimetres, arms out): [the armpit's distance from the middle, its height, the waist's height, depth of fold]
-function foldOf(P, part) {
-  if (part._fold !== undefined) return part._fold; part._fold = null;
+function foldOf(P, part) {   // [top: half width at the chest, armpit height, waist height, strength | below: crotch, knee, hem heights, kind (0 none, 1 trousers, 2 skirt)] in the garment's own centimetres; null: no folds (tight cloth, shoes, gloves)
+  if (part._fold !== undefined) return part._fold; part._fold = null; const nm = part.name; if (!/^(top|legs|suit|dress)$/.test(nm) || part.fab === 'lycra') return null;
   for (let lv = 0; lv < P.bins.length; lv++) { const b = P.bins[lv], q = b && (P.meta.lod ? P.meta.lod[lv].parts : P.meta.parts).find((x) => x.name === part.name); if (!q) continue;
-    const a = new Float32Array(b, q.pos, q.n * 3); let z0 = 1e9, z1 = -1e9; for (let i = 2; i < a.length; i += 3) { if (a[i] < z0) z0 = a[i]; if (a[i] > z1) z1 = a[i]; }
-    let wT = 0; for (let i = 0; i < a.length; i += 3) if (a[i + 2] < z0 + 0.4 * (z1 - z0)) wT = Math.max(wT, Math.abs(a[i])); let zA = 1e9; for (let i = 0; i < a.length; i += 3) { const ax = Math.abs(a[i]); if (ax > wT + 2 && ax < wT + 7 && a[i + 2] < zA) zA = a[i + 2]; }
-    if (zA > 1e8 || zA < z0 + 0.45 * (z1 - z0)) zA = z1 - 17; part._fold = [wT - 1, zA, z0 + Math.min(12, 0.22 * (z1 - z0)), 1]; break; }
+    const a = new Float32Array(b, q.pos, q.n * 3); let zb = 1e9, z1 = -1e9, zc = 1e9; for (let i = 0; i < a.length; i += 3) { const z = a[i + 2]; if (z < zb) zb = z; if (z > z1) z1 = z; if (Math.abs(a[i]) < 1.2 && z < zc) zc = z; }
+    const T = [0, 0, 0, 0], L = [0, 0, 0, 0]; let z0 = zb;
+    if (nm === 'legs' || nm === 'suit') { if (zc > 1e8 || zc < zb + 4) zc = zb + 0.55 * (z1 - zb); const long = zc - zb > 45; L[0] = zc; L[1] = long ? zb + 0.52 * (zc - zb) + 3 : 0; L[2] = zb; L[3] = 1; z0 = zc - 4; }   // (the lowest point on the middle line is the crotch seam; the jacket of a suit ends about there)
+    if (nm === 'dress') { let wz = zb + 0.6 * (z1 - zb), wm = 1e9; for (let k = 0; k < 12; k++) { const za = zb + (0.45 + 0.03 * k) * (z1 - zb); let w = 0; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i + 2] - za) < 1.5 && Math.abs(a[i]) < 30) w = Math.max(w, Math.abs(a[i])); if (w > 0 && w < wm) { wm = w; wz = za; } } L[0] = wz; L[3] = 2; z0 = wz - 4; }   // (a dress is narrowest at its waist)
+    if (nm !== 'legs') { let wT = 0; for (let i = 0; i < a.length; i += 3) if (a[i + 2] > z0 && a[i + 2] < z0 + 0.4 * (z1 - z0)) wT = Math.max(wT, Math.abs(a[i])); let zA = 1e9; for (let i = 0; i < a.length; i += 3) { const ax = Math.abs(a[i]); if (a[i + 2] > z0 && ax > wT + 2 && ax < wT + 7 && a[i + 2] < zA) zA = a[i + 2]; }
+      if (zA > 1e8 || zA < z0 + 0.45 * (z1 - z0)) zA = z1 - 17; T[0] = wT - 1; T[1] = zA; T[2] = z0 + Math.min(12, 0.22 * (z1 - z0)); T[3] = nm === 'dress' ? 0.7 : 1; }
+    part._fold = [...T, ...L]; break; }
   return part._fold;
 }
 function material(P, part, hq, look, fringe = false, far = false) {   // far: the lowest level of detail (its coarse face cannot carry stubble: the map smears over it)
@@ -161,10 +185,11 @@ function material(P, part, hq, look, fringe = false, far = false) {   // far: th
   else if (fringe) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.02; }
   else if (part.alpha) { o.alphaTest = part.kind === 'hair' ? (lv ? 0.5 : 0.3) : 0.5; o.transparent = false; } if (part.two) o.side = THREE.DoubleSide;
   m = hq ? new THREE.MeshStandardMaterial({ ...o, metalness: 0, ...(KIND[part.kind] || KIND.cloth) }) : new THREE.MeshLambertMaterial(o);
-  if (dye) { const dc = new THREE.Color(dye); if (part.kind === 'cloth') { const mx = Math.max(dc.r, dc.g, dc.b); if (mx < 0.034) dc.addScalar(0.034 - mx); }   // black cloth still gives back three or four per cent of the light: under that its folds, seams and weave cannot be seen at all
+  if (dye) { const dc = new THREE.Color(dye); if (part.kind === 'cloth') { const mx = Math.max(dc.r, dc.g, dc.b); if (mx < 0.034) dc.addScalar(0.034 - mx); }
+    if (part.kind !== 'hair' && part.kind !== 'skin' && part.kind !== 'eye') { const lum = 0.2126 * dc.r + 0.7152 * dc.g + 0.0722 * dc.b; if (lum > WHITE_MAX) dc.multiplyScalar(WHITE_MAX / lum); }   // white cloth: see WHITE_MAX   // black cloth still gives back three or four per cent of the light: under that its folds, seams and weave cannot be seen at all
     m.color.multiply(dc); if (part.kind === 'hair' && !part.soft && lv) { m.color.multiplyScalar(0.85); m.color.r += 0.024; m.color.g += 0.02; m.color.b += 0.017; } }   // the darkest dyes are nearly black in linear light: real dark hair still reflects a few per cent
   if (st) m.color.multiply(new THREE.Color(st));
-  if (part.kind === 'skin') m.color.multiplyScalar(0.76);   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
+  if (part.kind === 'skin') { if (/darkskinned/.test(skin || part.tex || '')) m.color.multiply(DARK_SKIN); else m.color.multiplyScalar(0.76); }   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
   if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(64, 64); m.normalMap = n; m.normalScale = new THREE.Vector2(0.42, 0.42); }   // (at 0.17 no pore could be seen at any distance: plastic)
   if (fab && hq) { m.roughness = fab.rough; if (fab.env) m.envMapIntensity = fab.env; if (lv > 1 && fab.weave) { m.normalMap = weave(fab.weave, fab.rep); m.normalScale = new THREE.Vector2(fab.nrm, fab.nrm); } }
   if (part.name === 'lashes') { m.color.multiply(new THREE.Color(0x5a4a44)); m.opacity = 0.9; }
@@ -172,7 +197,7 @@ function material(P, part, hq, look, fringe = false, far = false) {   // far: th
   const stub = part.kind === 'skin' && look && look.stubble && !far ? +look.stubble : 0;
   // (skin under hair drawn as hair: the lowest level only. Close up the hair is whole, and a value per point is too coarse for a hairline seen from a metre)
   let scalp = null; if (part.kind === 'skin' && part.sc !== undefined && hq && far) { const hp = P.meta.parts.find((q) => q.kind === 'hair' && !q.soft), hd = hp && look && look.tint && look.tint[hp.dye || hp.name], c = new THREE.Color(hd || 0x3a3028).multiplyScalar(0.42); scalp = [c.r + 0.012, c.g + 0.01, c.b + 0.009]; }
-  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, scalp, fold: fab && hq && part.name === 'top' ? foldOf(P, part) : null, key: (fab && hq && part.name === 'top' ? 'F' : '') + (scalp ? 'h' + scalp.map((x) => x.toFixed(3)).join() : '') + (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
+  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, scalp, fold: fab && hq ? foldOf(P, part) : null, key: (fab && hq && foldOf(P, part) ? 'F' + foldOf(P, part)[7] + (foldOf(P, part)[3] ? 't' : '') : '') + (scalp ? 'h' + scalp.map((x) => x.toFixed(3)).join() : '') + (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
   MATS.set(key, m); return m;
 }
 // ---- a person's own skeleton ----------------------------------------------------------------------------------------

@@ -219,14 +219,16 @@ export function hideoutView(THREE, h, W) {
   add(head, SPH(R, 16, 12), SKIN, HC); limb(head, [0.66, 0.4, 0.03], F(-0.07, 0, -0.03), 0.07, COAT);   // (and the collar it rises out of)
   for (const s of [-1, 1]) { add(head, SPH(0.046, 12, 8), WHITE, F(0.03, s * 0.047, R * 0.78)); add(head, SPH(0.02, 8, 6), '#101010', F(0.026, s * 0.04, R * 0.78 + 0.036)); add(head, BOX(0.085, 0.03, 0.03), HAIR, F(0.092, s * 0.05, R * 0.8), FR(-s * 0.45)); }   // goggle eyes, heavy brows
   add(head, SPH(0.016, 8, 6), SKIN, F(-0.012, 0, R + 0.008));                                                                                   // a plain small nose
-  // the mustache: a handlebar five heads wide, each side four pieces curling up toward his hat
-  for (const s of [-1, 1]) { const P = [F(-0.04, s * 0.01, R * 0.98), F(-0.065, s * 0.14, R * 0.92), F(-0.05, s * 0.29, R * 0.75), F(0.03, s * 0.4, R * 0.62), F(0.13, s * 0.43, R * 0.6)], rr = [0.042, 0.036, 0.026, 0.014]; for (let i = 0; i < 4; i++) limb(head, P[i], P[i + 1], rr[i], HAIR); }
+  // the mustache: one fat bushy bar under his nose, more than twice as wide as his head, drooping past the corners of his mouth and
+  // turned up a little at its ends (four long thin pieces curling up to his hat read as an insect's feelers, not as a mustache)
+  for (const s of [-1, 1]) { const P = [F(-0.042, 0, R * 1.0), F(-0.058, s * 0.085, R * 0.97), F(-0.07, s * 0.17, R * 0.86), F(-0.045, s * 0.225, R * 0.76)], rr = [0.044, 0.041, 0.03]; for (let i = 0; i < 3; i++) limb(head, P[i], P[i + 1], rr[i], HAIR);
+    add(head, SPH(0.026, 8, 6), HAIR, F(-0.028, s * 0.238, R * 0.74)); }
   // the beard: wild, every way but tidy, greying, down over his collar
   for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2, k = (i * 37) % 7, len = 0.13 + k * 0.035, sp = 0.5 + ((i * 13) % 5) * 0.2, across = Math.cos(a) * 0.06, out = Math.sin(a) * 0.04 + 0.05;
     const from = F(-0.075, across, out), to = F(-0.075 - len, across * (1 + sp * 2.4), out + Math.sin(a) * sp * 0.13 + 0.03), d = new THREE.Vector3(to[0] - from[0], to[1] - from[1], to[2] - from[2]); _q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()); _e.setFromQuaternion(_q);
     add(head, CONE(0.026 + (k % 3) * 0.007, d.length()), i % 4 === 0 ? WHITE : i % 3 === 0 ? GREY : HAIR, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2], [_e.x, _e.y, _e.z]); }
-  // the beret: far too big, a floppy plate pushed back off his brow like a halo, a band round his brow and a bobble on top
-  add(head, SPH(0.31, 22, 10), BERET, F(R + 0.0, 0.05, -0.17), FR(-0.2, -0.75), [1, 0.2, 1]); add(head, CYL(R * 1.03, R * 1.03, 0.045, 16), BERET, F(R * 0.62, 0, 0), FR()); add(head, SPH(0.035, 8, 6), '#c8402e', F(R + 0.06, 0.06, -0.12));
+  // the beret: far too big, a floppy plate pushed back off his brow like a halo, its band on the crown of his head and a bobble on top
+  add(head, SPH(0.31, 22, 10), BERET, F(R + 0.0, 0.05, -0.17), FR(-0.2, -0.75), [1, 0.2, 1]); add(head, CYL(R * 0.8, R * 0.95, 0.03, 16), BERET, F(R * 0.93, 0, -0.03), FR()); add(head, SPH(0.035, 8, 6), '#c8402e', F(R + 0.06, 0.06, -0.12));   // (the band sits on his crown: at his brow it was a green bar across the middle of the tiny face)
   // beside him: a desk fan at his feet, a tin, a lantern at his head
   add(still, CYL(0.1, 0.12, 0.03), '#2a2c30', [-0.98, 0.065, -0.25]); add(still, CYL(0.016, 0.016, 0.2, 6), '#2a2c30', [-0.98, 0.17, -0.25]); add(still, new THREE.TorusGeometry(0.14, 0.012, 5, 18), '#9aa0a8', [-0.98, 0.32, -0.25], [0, Math.PI / 2, 0]);
   add(still, CYL(0.055, 0.055, 0.12), '#b03a2a', [0.95, 0.11, -0.33]); add(still, CYL(0.056, 0.056, 0.05), '#e8e0c8', [0.95, 0.11, -0.33]);
