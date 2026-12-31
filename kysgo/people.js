@@ -66,6 +66,13 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
 	PhysicalMaterial m2 = mat; m2.roughness = max(0.2, mat.roughness * 0.55);
 	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.07 + 0.28 * pz.r);` : ''}
 }`;
+// White cloth in direct sun came out of the lit pass at 1.18 (measured in the picture rig: sunlit concrete beside it 0.17, the map's
+// glow threshold 0.42 to 0.64), so a chef's jacket, white briefs and a pale tee glowed at their edges. No cloth dye gives back more than
+// this much of the light (the white of a washed cotton shirt next to this game's ground, not of paper): white stays white, under the glow.
+const WHITE_MAX = 0.6;
+// The dark skin photos give back 9% of red light and 3.6% of green (measured: mean sRGB 87 56 40), under the darkest skin there is, and
+// were then darkened with the pale ones: a face nearly black in sun and black in shade. Brought to 14% / 7% / 4.7% (about sRGB 106 76 59), less red than the photos.
+const DARK_SKIN = new THREE.Color(1.55, 1.95, 2.25);
 function shade(m, kind, lv, o = {}) {
   litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
   const std = !!m.isMeshStandardMaterial && lv > 0, lev = kind === 'cloth' && o.med ? o : null; if (!std && !o.pattern && !lev) return m;
@@ -161,10 +168,11 @@ function material(P, part, hq, look, fringe = false, far = false) {   // far: th
   else if (fringe) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.02; }
   else if (part.alpha) { o.alphaTest = part.kind === 'hair' ? (lv ? 0.5 : 0.3) : 0.5; o.transparent = false; } if (part.two) o.side = THREE.DoubleSide;
   m = hq ? new THREE.MeshStandardMaterial({ ...o, metalness: 0, ...(KIND[part.kind] || KIND.cloth) }) : new THREE.MeshLambertMaterial(o);
-  if (dye) { const dc = new THREE.Color(dye); if (part.kind === 'cloth') { const mx = Math.max(dc.r, dc.g, dc.b); if (mx < 0.034) dc.addScalar(0.034 - mx); }   // black cloth still gives back three or four per cent of the light: under that its folds, seams and weave cannot be seen at all
+  if (dye) { const dc = new THREE.Color(dye); if (part.kind === 'cloth') { const mx = Math.max(dc.r, dc.g, dc.b); if (mx < 0.034) dc.addScalar(0.034 - mx); }
+    if (part.kind !== 'hair' && part.kind !== 'skin' && part.kind !== 'eye') { const lum = 0.2126 * dc.r + 0.7152 * dc.g + 0.0722 * dc.b; if (lum > WHITE_MAX) dc.multiplyScalar(WHITE_MAX / lum); }   // white cloth: see WHITE_MAX   // black cloth still gives back three or four per cent of the light: under that its folds, seams and weave cannot be seen at all
     m.color.multiply(dc); if (part.kind === 'hair' && !part.soft && lv) { m.color.multiplyScalar(0.85); m.color.r += 0.024; m.color.g += 0.02; m.color.b += 0.017; } }   // the darkest dyes are nearly black in linear light: real dark hair still reflects a few per cent
   if (st) m.color.multiply(new THREE.Color(st));
-  if (part.kind === 'skin') m.color.multiplyScalar(0.76);   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
+  if (part.kind === 'skin') { if (/darkskinned/.test(skin || part.tex || '')) m.color.multiply(DARK_SKIN); else m.color.multiplyScalar(0.76); }   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
   if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(64, 64); m.normalMap = n; m.normalScale = new THREE.Vector2(0.42, 0.42); }   // (at 0.17 no pore could be seen at any distance: plastic)
   if (fab && hq) { m.roughness = fab.rough; if (fab.env) m.envMapIntensity = fab.env; if (lv > 1 && fab.weave) { m.normalMap = weave(fab.weave, fab.rep); m.normalScale = new THREE.Vector2(fab.nrm, fab.nrm); } }
   if (part.name === 'lashes') { m.color.multiply(new THREE.Color(0x5a4a44)); m.opacity = 0.9; }
