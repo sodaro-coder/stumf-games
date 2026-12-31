@@ -402,9 +402,12 @@ function barracks(night = false) {
   B.sign(11.5, 16.05, 2.8, 0, 'BUNKS\nlights out 2200', 3, 0.8, '#3a2a1a', '#fff');
   B.sign(11.5, 37.95, 2.8, Math.PI, 'INFIRMARY', 3, 0.7, '#eeeeee', '#b01818');
   B.sign(52, 37.95, 3.0, Math.PI, 'ARMORY\nsign out every gun\n(Ricky: ONE glock)', 3.4, 1.1, '#2a2a2a', '#ffd23a');
+  B.sign(53, 5.05, 2.25, 0, 'TODAY: STEW\ntomorrow: also stew', 2.2, 0.8, '#1c2a1c', '#e8e0c0').sign(47.05, 44, 2.0, Math.PI / 2, 'CLEAN YOUR WEAPON\nnot on the table', 1.8, 0.7, '#2a2a2a', '#f0f0e8');
   B.prop('lamp', 20, 17, {}).prop('lamp', 44, 37, {}).prop('lamp', 20, 37, {}).prop('lamp', 44, 17, {}).prop('tree', 4, 22, {}).prop('tree', 60, 32, {}).prop('tree', 26, 50, {})
     .prop('barrel', 25, 40, {}).prop('barrel', 47, 20, {}).prop('tv', 8, 9, {});
-  B.photos = { plaster: ['sc_plaster', 2], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], tile: ['sc_terrazzo', 2], dirt: ['sc_dirt', 2], asphalt: ['sc_asphalt', 3], wood: ['sc_planks', 1.8], darkwood: ['sc_darkwood', 2], roof: ['sc_roof', 4] }; B.weathering = 1.0; B.indoor = night ? 0.3 : 0.02; B.lamps = true;   // a base that has seen thirty winters; huts unlit at dawn (the door is the light), a bulb on at night
+  B.photos = { plaster: ['sc_plaster', 2], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], tile: ['sc_terrazzo', 2], dirt: ['sc_dirt', 2], asphalt: ['sc_asphalt', 3], wood: ['sc_planks', 1.8], darkwood: ['sc_darkwood', 2], roof: ['sc_roof', 4] }; B.weathering = 1.0; B.indoor = night ? 0.3 : 0.2; B.lamps = true; B.interior = { kit: 'base', night, chairRail: true };
+  B.furnish = [[5, 5, 7, 8], [5, 10, 7, 13], [15, 5, 17, 8], [15, 10, 17, 13]].map((at) => ({ kind: 'bed', at, head: 'n', blanket: 'cgreen' }))   // bunks, made up tight
+    .concat([{ kind: 'table', at: [49, 7, 57, 8] }, { kind: 'table', at: [49, 11, 57, 12] }, { kind: 'hbed', at: [5, 45, 8, 47], head: 'w', blanket: 'sill' }, { kind: 'hbed', at: [14, 45, 17, 47], head: 'e', blanket: 'sill' }]);   // a base that has seen thirty winters; huts lit at dawn as at night (unlit, the armory and the mess hall were black rooms nobody could fight in)
   if (night) { B.fogNear = 14; B.fogFar = 120; B.haze = [0.25, 0.45, 0]; B.motes = { density: 0.3, color: 0xaab8d8 }; B.wind = [0.4, 0.3, 0.6]; }
   else { B.fogNear = 22; B.fogFar = 190; B.haze = [0.5, 0.6, 0]; B.motes = { density: 1, color: 0xffe2b8 }; }   // dawn: ground mist the low sun shines through, dust over the parade ground
   B.photo = night ? 'night' : 'sunrise'; if (night) B.photoTint = [0.5, 0.6, 1.0];   // the real sky over it
@@ -455,12 +458,18 @@ function hospital() {
   B.sign(40.5, 25.95, 2.9, Math.PI, 'ONCOLOGY', 3, 0.7, '#e8f0f4', '#1a4a8a');
   B.sign(58.5, 25.95, 2.9, Math.PI, 'MEDICAL RECORDS\nstaff only', 3, 0.9, '#2a2a2a', '#fff');
   B.sign(54.5, 30.05, 2.9, 0, 'BLOOD DRIVE\nO NEGATIVE NEEDED', 3.4, 0.9, '#b01818', '#fff');
+  B.sign(2.05, 40, 2.3, Math.PI / 2, 'WARD 3\nquiet hours 10 pm - 6 am', 2.4, 0.8, '#e8f0ec', '#1a4a3a').sign(27.5, 31.05, 2.4, 0, 'PLEASE TAKE A NUMBER\nnow serving: 4', 2.4, 0.8, '#1a4a8a', '#fff');
+  B.sign(15, 29.95, 2.75, Math.PI, 'EXIT  >', 1.2, 0.35, '#127a3a', '#ffffff').sign(56, 26.05, 2.75, 0, '<  EXIT', 1.2, 0.35, '#127a3a', '#ffffff');
+  B.furnish = [0, 1, 2, 3].flatMap((k) => [{ kind: 'hbed', at: [4, 33 + k * 4, 7, 35 + k * 4], head: 'w', blanket: 'sill' }, { kind: 'hbed', at: [16, 33 + k * 4, 19, 35 + k * 4], head: 'e', blanket: 'sill' }])
+    .concat([{ kind: 'desk', at: [30, 36, 40, 38], head: 's', screen: true, top: 'trim' }, { kind: 'desk', at: [36, 4, 40, 6], head: 's', screen: true }, { kind: 'fridge', at: [50, 33, 52, 41], head: 'e' }, { kind: 'fridge', at: [64, 33, 66, 41], head: 'w' }],
+      [[54, 4, 66, 6], [54, 10, 66, 12], [54, 16, 66, 18]].map((at) => ({ kind: 'shelves', at, board: 'metal' })));
   B.prop('lamp', 26, 54, {}).prop('lamp', 44, 54, {}).prop('tv', 36, 34, {}).prop('palm', 25, 33, {}).prop('palm', 45, 33, {}).prop('barrel', 66, 54, {});
   B.sky = 0x8ab0d8; B.fog = 0xd8e0e8; B.sunColor = 0xfff8f0; B.amb = [0xe8f0ff, 0x8a8a90]; B.sunDir = [0.4, 0.8, 0.3]; B.sunI = 2.4; B.ambI = 1.15; B.air = 0.0015;
   B.photo = 'misty';   // the real sky over it (sky_<name>_*.jpg)
-  B.photos = { plaster: ['sc_plaster', 2, 0xe9f0e6], tile: ['sc_terrazzo', 2], '^tile': ['ceiling', 2.4], '^plaster': ['ceiling', 2.4], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], asphalt: ['sc_asphalt', 3], darkwood: ['sc_darkwood', 2] }; B.weathering = 0.45;   // kept clean, repainted often: institutional green-white
+  B.photos = { plaster: ['sc_plaster', 2, 0xdcebd8], tile: ['sc_terrazzo', 2], '^tile': ['ceiling', 2.4], '^plaster': ['ceiling', 2.4], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], asphalt: ['sc_asphalt', 3], darkwood: ['sc_darkwood', 2] }; B.weathering = 0.45;   // kept clean, repainted often: institutional green-white
   B.motes = { density: 0.5, color: 0xf0f4ff }; B.haze = [0.2, 0.3, 0]; B.indoor = 0.45; B.lamps = true; B.lampColor = [0.86, 0.95, 1];   // strip lights in every corridor: cool white
   B.wet = 3.2;   // screen-space reflections: polished hospital tile
+  B.interior = { kit: 'hospital', dado: 'green', skirt: 'cgreen', boards: 0.6, clutter: 0.14 };   // institutional green to rail height, mint above (the scans had washed the green out)
   return B;
 }
 
@@ -492,6 +501,8 @@ function stadium() {
   B.sky = 0x241a3a; B.fog = 0x3a2a4a; B.sunColor = 0xffc890; B.amb = [0x8a70b0, 0x302030]; B.sunDir = [-0.5, 0.45, 0.4]; B.sunI = 2.3; B.ambI = 0.9; B.air = 0.0025;   // dusk
   B.photo = 'sunset'; B.photoTint = [0.95, 0.8, 1.0];   // the real sky over it (sky_<name>_*.jpg)
   B.photos = { concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], wood: ['sc_parquet', 1.7] }; B.weathering = 0.8; B.lamps = true;
+  B.indoor = 0.2; B.roomLamps = [[38, 2, 52, 9, 4.2]]; B.interior = { kit: 'base' }; B.interiorSkip = [[76, 49, 89, 56]];
+  B.furnish = [[20, 4, 26, 6, 's'], [64, 4, 70, 6, 's'], [20, 66, 26, 68, 'n'], [64, 66, 70, 68, 'n']].map(([a, b, c, e, head]) => ({ kind: 'counter', at: [a, b, c, e], head, doors: 'corange', top: 'metal' }));   // the concession stands   // the blast tank lit (bomb site A was a black box); the Lost & Found hut and its hole stay as they are
   B.fogNear = 40; B.fogFar = 230; B.haze = [0.6, 0.5, 0]; B.motes = { density: 0.9, color: 0xffd0a0 };   // dusk: the low sun in the dust the crowd kicked up
   return B;
 }
@@ -532,6 +543,8 @@ function wienerHouse() {
   B.photo = 'night'; B.photoTint = [0.55, 0.62, 0.95];   // the real sky over it (sky_<name>_*.jpg)
   B.photos = { plaster: ['sc_plaster', 2, 0xfff4dc], brick: ['sc_brick', 3], grass: ['sc_grass', 2], wood: ['sc_parquet', 1.7], roof: ['sc_roof', 4] }; B.weathering = 0.9;   // nobody has painted since 1997
   B.motes = { density: 0.9, color: 0xffcf9a }; B.haze = [0.3, 0.4, 0]; B.wind = [0.35, 0.25, 0.6]; B.indoor = 0.25; B.lamps = true;   // a memory: still air, dust hanging in the lamp light
+  B.interior = { kit: 'home', night: true, boards: 0.6, clutter: 0.1 };
+  B.furnish = [{ kind: 'table', at: [6, 13, 10, 15], bottles: 6 }, { kind: 'counter', at: [10, 11, 13, 12], head: 's' }, { kind: 'counter', at: [5, 11, 8, 12], head: 's' }, { kind: 'bed', at: [5, 25, 8, 27], head: 'w', blanket: 'cblue' }, { kind: 'bed', at: [15, 25, 20, 27], head: 'w', blanket: 'cred' }];
   return B;
 }
 
@@ -624,6 +637,10 @@ function mansion() {
   B.photo = 'night'; B.photoTint = [0.55, 0.62, 0.95];   // the real sky over it (sky_<name>_*.jpg)
   B.photos = { plaster: ['sc_plaster', 2, 0xfff6e4], tile: ['sc_stone', 4], brick: ['sc_brick', 3], grass: ['sc_grass', 2], asphalt: ['sc_asphalt', 3], darkwood: ['sc_darkwood', 2], roof: ['sc_roof', 4] }; B.weathering = 0.35; B.damp = 0.55; B.puddles = 0.66;   // money keeps it up; the street outside is wet from the evening's rain
   B.motes = { density: 0.3, color: 0xb8c4e8 }; B.haze = [0.2, 0.5, 0]; B.wind = [0.5, 0.4, 0.8]; B.indoor = 0.6; B.lamps = true;   // every light in the house is on
+  B.interior = { kit: 'home', night: true, chairRail: true, boards: 0.55 };
+  B.furnish = [{ kind: 'desk', at: [12, 7, 16, 9], head: 's', shade: 'cgreen' }, { kind: 'shelves', at: [20, 6, 24, 8], books: true }, ...[[31, 8, 34, 11], [38, 8, 41, 11], [31, 14, 34, 17], [38, 14, 41, 17]].map((at) => ({ kind: 'banquet', at })),
+    { kind: 'counter', at: [50, 8, 58, 10], both: true, top: 'tile' }, { kind: 'counter', at: [56, 12, 61, 14], head: 'n', top: 'tile' }, { kind: 'car', at: [49, 19, 53, 25], head: 's' }, { kind: 'car', at: [56, 19, 60, 25], head: 's' }];
+  B.sign(47.05, 28, 2.6, Math.PI / 2, 'PARKING FOR SEVEN\n(two present)', 2.6, 0.8, '#1c1c20', '#d8b060');
   B.wet = 3.0;   // screen-space reflections: marble and lacquered wood
   return B;
 }
@@ -649,10 +666,19 @@ function outpost() {
   B.duelSpawn('T', 46, 40, 0).duelSpawn('CT', 46, 8, Math.PI);
   for (const [x, z] of [[4, 68], [8, 72], [12, 76], [5, 76], [14, 68], [10, 70], [86, 60], [80, 64], [88, 70], [18, 22], [70, 40], [36, 70]]) B.prop('tree', x, z, {});
   B.sign(66.95, 15, 2.2, Math.PI / 2, 'POST 7', 1.4, 0.5, '#3a3a2a', '#e8e8e0');
-  B.sky = 0xc8ccd4; B.fog = 0xdfe4ea; B.sunColor = 0xe8eef8; B.amb = [0xd8e0ec, 0x8a90a0]; B.sunDir = [0.2, 0.8, 0.3]; B.sunI = 1.5; B.ambI = 1.35; B.fogNear = 6; B.fogFar = 62;
+  // readable snow: a low sun through thin cloud lays real shadows, the sky in the shade is blue (it was white on white:
+  // white sky light, white fog from 6 m, a sun overhead), the fog a shade darker and bluer than the snow so the far side
+  // of the valley stays apart from the ground, the rock dark and cold
+  B.sky = 0xbcc4d0; B.fog = 0xc6cfdb; B.sunColor = 0xfff0dc; B.amb = [0x9fb4d8, 0x5c6474]; B.sunDir = [0.5, 0.5, 0.35]; B.sunI = 2.7; B.ambI = 1.05; B.fogNear = 9; B.fogFar = 80;
   B.photo = 'overcast';   // the real sky over it (sky_<name>_*.jpg)
-  B.photos = { snow: ['sc_snow', 4], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], rock: ['sc_rock', 4], wood: ['sc_planks', 1.8], darkwood: ['sc_darkwood', 2], roof: ['sc_metal', 2.7] }; B.weathering = 1.0;
-  B.motes = { kind: 'snow', density: 2.4, color: 0xffffff }; B.wind = [1.6, 0.9, 1.8]; B.haze = [0.15, 0.25, 0]; B.indoor = 0.05;   // the blizzard: snow driven flat across the valley, the pines bending
+  B.photos = { snow: ['sc_snow', 4, 0xf0f4fa], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], rock: ['sc_rock', 4, 0x8e9098], slush: ['sc_snow', 3, 0xa2a9b4], trodden: ['sc_snow', 3, 0xd0d6e0], wood: ['sc_planks', 1.8], darkwood: ['sc_darkwood', 2], roof: ['sc_metal', 2.7] }; B.weathering = 1.0;
+  B.motes = { kind: 'snow', density: 2.4, color: 0xffffff }; B.wind = [1.6, 0.9, 1.8]; B.haze = [0.15, 0.25, 0]; B.indoor = 0.2; B.lamps = true;   // the blizzard: snow driven flat across the valley, the pines bending; the posts' lights on (their rooms were black)
+  B.interior = { kit: 'cold', boards: 0.5 };
+  B.furnish = [{ kind: 'car', at: [48, 58, 51, 60], head: 'w' }];
+  B.sign(26.5, 32.95 + 0.1, 2.2, 0, 'RADIO ROOM\nknock first', 1.6, 0.6, '#3a3a2a', '#e8e8e0');
+  // tracks in the snow (interior.js dressTracks, looks only): the supply truck's ruts up the road to the bunker and on to the
+  // radio station, and a trodden path down off the ridge, so the white ground has lines that show distance and slope
+  B.tracks = [{ kind: 'ruts', pts: [[46, 81], [46, 70], [47.5, 64], [49.5, 61]] }, { kind: 'path', pts: [[51.5, 60.5], [44, 52], [34, 46], [26.5, 43]] }, { kind: 'path', pts: [[46, 10.5], [45, 16], [42, 24], [36, 31], [28, 42.5]] }, { kind: 'path', pts: [[48, 10.5], [55, 14], [61.5, 15]] }, { kind: 'path', pts: [[59.5, 64.5], [62, 70], [74, 72]] }];
   return B;
 }
 
@@ -831,7 +857,7 @@ function climb() {
   B.sign(20, 140 - 0.05, 3.2, Math.PI, 'CLIMB\nfall = back to checkpoint\nhold space to bunny hop', 4, 1.5, '#203a5a', '#fff');
   B.sky = 0x86a8d8; B.fog = 0xcfd8e4; B.sunColor = 0xfff2dc; B.amb = [0xd2dfee, 0x7a7a7a]; B.sunDir = [0.4, 0.75, 0.4]; B.sunI = 3.0; B.ambI = 1.0; B.air = 0.0018;
   B.photo = 'clear';
-  B.photos = { concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], dirt: ['sc_dirt', 2], wood: ['sc_planks', 1.8] }; B.weathering = 0.7;
+  B.photos = { concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], dirt: ['sc_dirt', 2], wood: ['sc_planks', 1.8], cgreen: ['sc_concrete', 2.71, 0x9ccfa6], corange: ['sc_concrete', 2.71, 0xf6a85a] }; B.weathering = 0.7;   // checkpoints painted green and the finish orange on real concrete and steel (they were flat toy colours)
   B.motes = { kind: 'pollen', density: 0.5, color: 0xfff8e0 }; B.haze = [0.3, 0.5, -6];
   return B;
 }
