@@ -105,5 +105,5 @@ export default async function () {
     const pat = (r, name) => { const m = r.person.meshes.find((x) => x.userData.part.name === name), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.material.onBeforeCompile(sh, null); return sh.fragmentShader; };
     check('the mustard is on the hot dog\'s chest and the print on the gown (and neither on anyone else)', /sin\(vRest\.z \* 0\.55\) \* 5\.5/.test(pat(wn, 'top')) && !/sin\(vRest\.z \* 0\.55\) \* 5\.5/.test(pat(wn, 'hood')) && /vec2 pg = fract/.test(pat(dl, 'top')) && !/vec2 pg = fract/.test(pat(rk, 'top'))); }
   { const g = readFileSync(new URL('game.js', K), 'utf8');
-    check('the boss takes his look from the story file, and the level of detail his size calls for (2.6 times nearer)', /import \{[^}]*BOSS_LOOK[^}]*\} from '\.\/story\.js'/.test(g) && !/const BOSS_LOOK/.test(g) && /\/ \(r\.g\.scale\.x \|\| 1\)/.test(g)); }
+    check('the boss takes his look from the story file, and the level of detail his size calls for (2.6 times nearer)', /import \{[^}]*BOSS_LOOK[^}]*\} from '\.\/story\.js'/.test(g) && !/const BOSS_LOOK/.test(g) && /1\.8 \* \(r\.g\.scale\.x \|\| 1\) \* pxPerM/.test(readFileSync(new URL('chars.js', K), 'utf8'))); }
 }

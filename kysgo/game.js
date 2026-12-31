@@ -34,11 +34,11 @@ import { createPrints } from './prints.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
-import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, personLevel, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
+import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, personLevel, peopleRank, personPick, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded, model as propModel } from './glb.js';
-import { setPeopleTier, loadPerson, personReady, releasePeople } from './people.js';
+import { setPeopleTier, loadPerson, personReady, releasePeople, setPeopleRenderer } from './people.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
 import { HURT, EV as HEV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, hurtSounds, comfortOf, painVoice, shakeOf, voiceOf, woundStart, collapseStart, woundUndo } from './hurt.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
@@ -456,7 +456,7 @@ export default function start({ cfg, E, N, smoke }) {
     // detail within and beyond a distance; a phone takes the mid and the low one). pGen is in every rig's key: when the tier
     // changes or the people are released, the rigs are built again from what the new tier loads. A person that has not
     // arrived (or cannot be fetched) is drawn as the built body meanwhile.
-    let pGen = 0, peoOf = null, peoV = null; const pAsked = new Set(), peo = () => { if (peoOf !== P.people) { peoOf = P.people; peoV = P.people ? (gfx.mobile ? { near: Math.max(1, P.people.near), far: 2, at: P.people.at } : P.people) : null; } return peoV; };   // (worked out once for a profile: this is asked for every soldier every frame)
+    let pGen = 0, peoOf = null, peoV = null; const pAsked = new Set(), peo = () => { if (peoOf !== P.people) { peoOf = P.people; peoV = P.people ? (gfx.mobile ? { near: Math.max(1, P.people.near), far: 2, at: P.people.at, full: P.people.full || 4 } : P.people) : null; } return peoV; };   // (worked out once for a profile: this is asked for every soldier every frame)
     const needPerson = (n, lv) => { const k = n + '|' + lv; if (pAsked.has(k)) return; pAsked.add(k); loadPerson(n, lv).then((ok) => { if (ok) pAsked.delete(k); }); if (lc && lc.open) lc.track('People', loadPerson(n, lv)); };   // (the second call is the same download: people.js keeps one promise per person and level)   // (asked once; a failed download is not asked for every frame)
     const dropPeople = () => { pGen++; pAsked.clear(); releasePeople(); const pp = peo(); setThumbPeople(pp ? pp.near : null); };
     setThumbPeople(peo() ? peo().near : null);
@@ -466,6 +466,7 @@ export default function start({ cfg, E, N, smoke }) {
     try { releaseThumbs(); } catch (e) { /* none */ }
     const renderer = makeRenderer(P);
     if (!renderer) { ended = true; try { if (session) session.leave(); if (lobby) lobby.close(); } catch (e) { /* never joined */ } if (lc) lc.close(); webglHelp(); return; }   // no 3D here: don't leave an online seat and lobby entry behind
+    setPeopleRenderer(renderer);   // people.js draws each look's joined low-level texture with it (once per look)
     // everything this match hangs on the page or a timer is listed here, so quit() can take all of it down again
     const offs = [], on = (t, type, fn, o) => { t.addEventListener(type, fn, o); offs.push(() => t.removeEventListener(type, fn, o)); };
     gfx.probe(renderer);
@@ -1153,14 +1154,17 @@ export default function start({ cfg, E, N, smoke }) {
     }
     // your own arms in first person wear what you wear (they were the team's sleeve and glove whatever your costume)
     const armsOf = (id, team) => armColours(lookFor(st.roster.get(id) || {}, team, charsReady()), team);
+    const NOINFO = {}, keep = (r) => { const info = st.roster.get(r.id0) || NOINFO, team = info.team || 'T', useS = charsReady(); r.kA = (info.agent && info.agent[team]) || (team === 'T' ? 'a_t_default' : 'a_ct_default'); r.kT = team; r.kU = useS; r.kL = info.look; r.kB = info.boss; r.kC = info.char; r.kZ = info.scale; r.kV = useS ? soldierModelsV() : -1; r.kH = P.hqModels; r.kG = useS && peo() ? pGen : -1; };   // what rigFor's quick check compares
     function rigFor(id) {
-      const r0 = rigs.get(id), info = st.roster.get(id) || {}, team = info.team || 'T';
-      const agentId = (info.agent || {})[team] || (team === 'T' ? 'a_t_default' : 'a_ct_default');
-      const useS = charsReady();   // the realistic animated soldier on every quality (11k triangles); the simple rig only while it loads
+      const r0 = rigs.get(id), info = st.roster.get(id) || NOINFO, team = info.team || 'T';
+      const agentId = (info.agent && info.agent[team]) || (team === 'T' ? 'a_t_default' : 'a_ct_default');
+      const useS = charsReady();
+      // asked for every player every frame: nothing is built unless one of the things the body depends on changed (the key string below was made each time)
+      if (r0 && r0.kA === agentId && r0.kT === team && r0.kU === useS && r0.kL === info.look && r0.kB === info.boss && r0.kC === info.char && r0.kZ === info.scale && r0.kV === (useS ? soldierModelsV() : -1) && r0.kH === P.hqModels && r0.kG === (useS && peo() ? pGen : -1) && (r0.dieT != null || r0.pk === (r0.pn && personReady(r0.pn) ? 'p' : ''))) return r0;   // the realistic animated soldier on every quality (11k triangles); the simple rig only while it loads
       const role = info.look && STORY_LOOKS[info.look] ? 'look:' + info.look : info.boss === 'ballin' || info.boss === true ? 'boss' : info.char && CHARACTERS[info.char] ? info.char : '';   // story mode: squad characters, story people, the boss
       const rs = info.scale || (role === 'boss' ? BOSS.model.scale : 1);
       const pp = useS ? peo() : null, key0 = agentId + team + (useS ? 'S' + soldierModelsV() + (P.hqModels ? 'h' : '') + (pp ? 'P' + pGen : '') : '') + role + rs, pkey = (n) => (n && personReady(n) ? 'p' : '');   // rebuilt once the real soldier model arrives, and once the look's person has
-      if (r0 && r0.key === key0 + (r0.dieT != null ? r0.pk : pkey(r0.pn))) return r0;   // (a body lying dead is not built again because its person arrived: it would stand up and fall a second time)
+      if (r0 && r0.key === key0 + (r0.dieT != null ? r0.pk : pkey(r0.pn))) { keep(r0); return r0; }   // (a body lying dead is not built again because its person arrived: it would stand up and fall a second time)
       if (r0) dropRig(r0);
       let look = lookFor(info, team, useS);
       const pn = pp && look.person ? look.person.n || look.person : null;
@@ -1169,7 +1173,7 @@ export default function start({ cfg, E, N, smoke }) {
       const r = useS ? makeSoldier(look, team, P.hqModels) : makePlayer(look, team); r.pn = pn; if (r0 && r0.pn === pn) r.pFar = r0.pFar;
       if (rs !== 1) r.g.scale.setScalar(rs);
       markCaster(r.g);   // drawn into the dynamic player-shadow map (Medium and up)
-      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.pk = pkey(pn); r.key = key0 + r.pk; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r); warm(r.g);
+      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.pk = pkey(pn); r.key = key0 + r.pk; r.id0 = id; keep(r); r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r); warm(r.g);
       if (id !== myId) {  // teammates' names float over their heads
         const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d');
         g.font = 'bold 28px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = team === 'CT' ? '#9cc4ff' : '#ffd27a';
@@ -1317,7 +1321,7 @@ export default function start({ cfg, E, N, smoke }) {
     // cartridge's real speed (ballistics.js: an AWP crosses Dust's longest street, 123 m, in 0.14 s; a Glock in 0.34 s).
     // The hit itself is decided at the trigger pull (see KYSGO.md, Stage 10: travel time)
     const fxD = () => S.fxDensity ?? 1;
-    const gunFx = createGunFx({ scene: fx, hq: !!P.hqModels, density: fxD, ground: (x, z, y) => (W ? W.groundAt(x, z, y) : 0), top: (x, z) => (W && W.topAt ? W.topAt(x, z) : -1e9),
+    const gunFx = createGunFx({ scene: fx, hq: !!P.hqModels, density: fxD, casings: () => P.casings, ground: (x, z, y) => (W ? W.groundAt(x, z, y) : 0), top: (x, z) => (W && W.topAt ? W.topAt(x, z) : -1e9),
       onBounce: (x, y, z, hull, wall) => audio.at('case', x, y, z, cam, wall ? 12 : 14, wall ? 'metal' : hull ? 'shell' : W ? W.matName(W.mat[W.idx(Math.floor(x), Math.floor(z))]) : 'concrete') });
     const tracer = (a, b, wid) => { const cal = calOf(wid); gunFx.tracer(a[0], a[1], a[2], b[0], b[1], b[2], cal ? cal.v : 700); };
     // a point on the first-person gun (gun space) as a place in the world. The gun is drawn by its own camera with its own
@@ -1361,18 +1365,19 @@ export default function start({ cfg, E, N, smoke }) {
     const fireTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 40, 2, 32, 40, 30); gr.addColorStop(0, 'rgba(255,240,140,1)'); gr.addColorStop(0.5, 'rgba(255,120,20,.8)'); gr.addColorStop(1, 'rgba(200,40,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
     // a decoy grenade: fake gunfire from where it lies, in bursts of its thrower's gun (it used to do nothing at all)
     const decoys = new Map();
-    function tickDecoys(dt) {
-      if (!decoys.size && !st.effects.some((e) => e.type === 'decoy')) return;
-      const seen = new Set();
-      for (const e of st.effects) { if (e.type !== 'decoy') continue; const k = e.x.toFixed(2) + ':' + e.z.toFixed(2); seen.add(k);
-        let d = decoys.get(k); if (!d) decoys.set(k, d = { wait: 0.4 + Math.random() * 0.6, left: 0 });
+    let decoyF = 0; const dropDecoy = (d, k) => { if (d.f !== decoyF) decoys.delete(k); };
+    function tickDecoys(dt) {   // (every frame: no set, no copied key list, no key strings: a decoy is known by its rounded spot as a number and the frame it was last seen)
+      if (!decoys.size) { let any = false; for (const e of st.effects) if (e.type === 'decoy') { any = true; break; } if (!any) return; }
+      decoyF++;
+      for (const e of st.effects) { if (e.type !== 'decoy') continue; const k = Math.round(e.x * 100) * 1e6 + Math.round(e.z * 100);
+        let d = decoys.get(k); if (!d) decoys.set(k, d = { wait: 0.4 + Math.random() * 0.6, left: 0, f: 0 }); d.f = decoyF;
         d.wait -= dt; if (d.wait > 0) continue;
         const w = W_BY_ID[e.wid] && GUN_SND[e.wid] ? W_BY_ID[e.wid] : W_BY_ID.ak47;
         if (d.left <= 0) d.left = w.auto ? 3 + Math.floor(Math.random() * 5) : 1 + Math.floor(Math.random() * 2);
         audio.at(w.id, e.x, e.y + 0.2, e.z, cam, 90); if (cfx) cfx.muzzle(e.x, e.y + 0.15, e.z, 0.6);
         d.left--; d.wait = d.left > 0 ? Math.max(0.07, 60 / Math.max(60, w.rpm || 600)) : 1.1 + Math.random() * 1.9;
       }
-      for (const k of [...decoys.keys()]) if (!seen.has(k)) decoys.delete(k);
+      decoys.forEach(dropDecoy);   // (deleting while a Map is walked is safe)
     }
     const effectObjs = new Map();
     function syncEffects() {
@@ -2481,6 +2486,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (Math.abs(cam.fov - vfov) > 0.01) { cam.fov = vfov; cam.updateProjectionMatrix(); }
       // ---- players ----
       const now = performance.now() / 1000;
+      const ppl = peo(), ppm = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360)); if (ppl) peopleRank(rigs.values(), cam.position.x, cam.position.z, ppl.full || 0);   // (chars.js: the nearest people.full bodies may take the near level; pixels a metre at one metre, for the level by size on screen)
       let newRigs = 0;   // at most 3 new character models a frame: a 20-man wave used to build all at once and hitch the frame a fight started on
       for (const p of st.players.values()) {
         if (!rigs.has(p.id) && p.id !== myId && ++newRigs > 3) continue;
@@ -2512,9 +2518,8 @@ export default function start({ cfg, E, N, smoke }) {
           if (r.wound) woundUndo(r, po.dead);   // a hit body's extra turns come off before it is posed again (hurt.js), unless it is being let go this frame
           poseSoldier(r, po); }
         if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh
-        if (r.pn) { const pp = peo(); if (pp) { const d = Math.hypot(p.x - cam.position.x, p.z - cam.position.z) / (r.g.scale.x || 1);   // (a giant is seen as large as an ordinary man 2.6 times nearer: he takes that distance's level)   // a person: the level for this distance. It changes 12% beyond the line going out and 12% inside it coming back, so someone standing on the line does not flicker between two meshes
-            if (r.pFar === undefined) r.pFar = d > pp.at; else if (r.pFar ? d < pp.at * 0.88 : d > pp.at * 1.12) r.pFar = !r.pFar;
-            const want = r.pFar ? pp.far : pp.near; if (r.person && r.personLod !== want) { if (!personReady(r.pn, want)) needPerson(r.pn, want); else if (personLevel(r, want)) markCaster(r.g); } } }   // (the other level's materials are the same ones: nothing to compile)
+        { const want = personPick(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), ppm, r.pn ? ppl : null);   // the level for the size this body is drawn at (chars.js personPick; it also moves the body's cull sphere to its hips)
+          if (r.pn && ppl && r.person && r.personLod !== want) { if (!personReady(r.pn, want)) needPerson(r.pn, want); else if (personLevel(r, want)) markCaster(r.g); } }   // (the other level's materials are the same ones: nothing to compile)
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off
         if (!r.soldier) posePlayer(r, { speed: Math.min(sp, 7), t: r.t, crouch: ((SC && SC.pin(p.id)) || {}).crouch ?? (p.crouch || 0), pitch: p.pitch || 0, dead: r.dieT ? Math.min(1, r.dieT * 3) : 0, emote: r.emote });
         if (!r.soldier && r.torso && p.lean) r.torso.rotation.z -= p.lean * 0.35;
