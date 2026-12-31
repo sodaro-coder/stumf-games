@@ -14,6 +14,7 @@ import * as THREE from '../sdk/three.module.min.js';
 import { litPatch } from './world.js';
 import { markCaster } from './graphics.js';
 
+const BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);   // a body faces its own -z (as the camera does): a carried piece's front (+z) is turned to it
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
 const place = (g, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => g.applyMatrix4(_m.compose(_p.set(p[0], p[1], p[2]), _q.setFromEuler(_e.set(r[0], r[1], r[2])), _s.set(s[0], s[1], s[2])));
 const span = (g, a, b) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]); _q.setFromUnitVectors(_UP, d.normalize()); return g.applyMatrix4(_m.compose(_p.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), _q, _s.set(1, 1, 1))); };
@@ -124,7 +125,7 @@ const B = {
     if (o.crown) { const n = 7, R = hr * 0.98, y0 = head + hr * 0.62; for (let i = 0; i < n * 2; i++) { const a0 = i / (n * 2) * Math.PI * 2, a1 = (i + 1) / (n * 2) * Math.PI * 2, pt = (a) => [Math.sin(a) * R, Math.cos(a) * R];
       const [x0, z0] = pt(a0), [x1, z1] = pt(a1), tri = new THREE.BufferGeometry(), up = i % 2 ? 0.035 * s : 0.085 * s;
       tri.setAttribute('position', new THREE.Float32BufferAttribute([x0, y0, z0, x1, y0, z1, (x0 + x1) / 2, y0 + 0.04 * s + up * 0.5, (z0 + z1) / 2, x0, y0, z0, (x0 + x1) / 2, y0 + 0.04 * s + up * 0.5, (z0 + z1) / 2, x1, y0, z1].map(Number), 3)); tri.computeVertexNormals(); k.add('paper', tri, i % 2 ? '#f2c230' : '#e8b020'); }
-      k.add('paper', place(CYL(R * 1.01, R * 1.01, 0.04 * s, 28, 1, true), [0, y0 + 0.02 * s, 0]), '#f2c230'); k.add('glow', place(SPH(0.012 * s, 8, 6), [0, y0 + 0.03 * s, R * 1.02]), '#d8303a'); }
+      k.add('paper', place(CYL(R * 1.01, R * 1.01, 0.04 * s, 28, 1, true), [0, y0 + 0.02 * s, 0]), '#f2c230'); k.add('gloss', place(SPH(0.012 * s, 8, 6), [0, y0 + 0.03 * s, R * 1.02]), '#c8303a'); }
     const g = k.done(); g.userData.kid = true; return g; },
   // a paper gift bag, string handles, tissue paper, and a rubber giraffe sticking out of it
   giftbag() { const k = kit();
@@ -136,9 +137,10 @@ const B = {
     for (const [y, z] of [[0.33, 0.02], [0.41, 0.03], [0.48, 0.035], [0.37, -0.01], [0.45, -0.012]]) k.add('plastic', place(SPH(0.009, 6, 4), [0.06 + y * 0.09, y, z]), '#9a5a1e');
     for (const x of [-0.022, 0.022]) k.add('glow', place(SPH(0.005, 6, 4), [0.1 + x, 0.62, 0.06]), '#111'); return k.done(); },
   // chocolate coins in gold foil, a string of them, to hang round a neck
-  coins() { const k = kit(), P = (a) => new THREE.Vector3(Math.sin(a) * 0.115, -0.115 * Math.cos(a) + 0.01, Math.cos(a) * 0.1 + 0.015);   // round the neck (origin), lowest at the front
-    const pts = []; for (let i = 0; i < 24; i++) pts.push(P(i / 24 * Math.PI * 2)); k.add('matte', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 48, 0.0018, 4, true), '#d8d0b0');
-    for (let i = 0; i < 9; i++) { const a = -1.05 + i / 8 * 2.1, q = P(a); k.add('gloss', place(CYL(0.026, 0.026, 0.007, 18), [q.x, q.y - 0.026, q.z + 0.012], [Math.PI / 2 - 0.5, a * 0.6, 0]), i % 3 ? '#e8c040' : '#c8a030'); }
+  coins() { const k = kit(), P = (a) => { const f = (1 + Math.cos(a)) / 2; return new THREE.Vector3(Math.sin(a) * (0.085 + 0.03 * f), -0.2 * f * f + 0.01, Math.cos(a) * 0.075 + 0.035 + 0.06 * f * f); };   // round the base of the neck (origin), down onto the chest at the front
+    const pts = []; for (let i = 0; i < 32; i++) pts.push(P(i / 32 * Math.PI * 2)); k.add('matte', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 64, 0.0016, 4, true), '#e8e0c0');
+    for (let i = 0; i < 7; i++) { const a = -0.75 + i / 6 * 1.5, q = P(a); const tilt = Math.PI / 2 - 0.25;
+      k.add('gloss', place(CYL(0.03, 0.03, 0.008, 20), [q.x, q.y - 0.03, q.z + 0.012], [tilt, 0, -a * 0.5]), i % 2 ? '#e8c040' : '#d8b032'); k.add('gloss', place(CYL(0.019, 0.019, 0.009, 16), [q.x, q.y - 0.03, q.z + 0.013], [tilt, 0, -a * 0.5]), '#b8902a'); }
     return k.done(); },
   // a hospital clipboard: hardboard, steel clip, a form
   clipboard() { const k = kit(); k.add('matte', place(BOX(0.23, 0.32, 0.008), [0, 0, 0]), '#8a6a42'); k.add('paper', place(BOX(0.21, 0.28, 0.003), [0, -0.012, 0.006]), '#f2f0ea');
@@ -214,7 +216,7 @@ export const SETS = {
   // The House: two pairs of shoes by the front door, a big pair and a small pair
   w4: [{ k: 'shoes', o: { big: true }, at: [28.35, 19.2], yaw: Math.PI }, { k: 'shoes', at: [27.72, 19.17], yaw: Math.PI + 0.06 }],   // inside the front door, against the hall's wall, toes to it
   // The Wrong House: the bag and the coins on Ricky; across the road at the end, the boy in the paper crown on his step
-  r1: [{ k: 'giftbag', wear: { who: 'ricky', bone: 'RightHand', at: [0, -0.33, 0], up: true } }, { k: 'coins', wear: { who: 'ricky', bone: 'Spine2', at: [0, 0.2, 0], chest: true } },
+  r1: [{ k: 'giftbag', wear: { who: 'ricky', bone: 'LeftHand', at: [0, -0.36, 0], up: true }, to: 2 }, { k: 'coins', wear: { who: 'ricky', bone: 'Neck', at: [0, -0.02, 0], chest: true } },
     { k: 'stoop', zone: 'Street', u: 0.55, v: 0.85, yaw: Math.PI, o: { no: '9' } }, { k: 'kid', zone: 'Street', u: 0.55, v: 0.85, yaw: Math.PI, rel: [0, 0.34, 0.42], o: { pose: 'step', crown: true, skin: '#c89a74', top: '#3a8ae8', legs: '#2a3a5a', hair: '#3a2618', h: 1.2 } }],
   // Topping Off: the staff restroom's new door, its light already red
   m10: [{ k: 'door', zone: 'Shack', u: 0.5, v: 0.5, wall: true, o: { light: 'red', sign: 'STAFF ONLY' } }],
@@ -298,10 +300,10 @@ export function setView(id, W) {
     // carried pieces follow a bone of the one who carries them (who: a squad character id, or 'boss'); r: that body, just posed.
     // tick() hides them every frame first, so a carrier who is gone (or not drawn) takes the piece with them
     wearOn(who, r) { for (const p of pieces) { const w = p.s.wear; if (!w || w.who !== who) continue; const on = !!r && r.g.visible && obj >= (p.s.from || 0) && obj <= (p.s.to ?? 99); p.m.visible = on; if (!on) continue;
-      const b = r.bones && r.bones[w.bone], at = w.at || [0, 0, 0];
+      const b = r.bones && (r.bones[w.bone] || (w.bone === 'Neck' && r.bones.Spine2)), at = w.at || [0, 0, 0];
       if (b) { b.updateWorldMatrix(true, false); b.getWorldPosition(_v); r.g.getWorldQuaternion(_q2); if (w.chest && r.chestCorr) { b.getWorldQuaternion(_qq); _qq.multiply(r.chestCorr); } else _qq.copy(_q2);
-        p.m.quaternion.copy(_qq); if (w.rot) p.m.quaternion.multiply(_q3.setFromEuler(_e.set(...w.rot))); _p.set(...at).applyQuaternion(w.up ? _q2 : _qq); p.m.position.copy(_v).add(_p); }
-      else { r.g.getWorldPosition(_v); r.g.getWorldQuaternion(_qq); const fb = w.bone === 'Spine2' ? [0, 1.38, 0.0] : w.bone === 'LeftHand' ? [-0.3, 0.85, 0.1] : [0.3, 0.75, 0.05]; p.m.quaternion.copy(_qq); _p.set(...fb).applyQuaternion(_qq).multiplyScalar(r.g.scale.x || 1); p.m.position.copy(_v).add(_p); } } },
+        _qq.multiply(BACK); p.m.quaternion.copy(_qq); if (w.rot) p.m.quaternion.multiply(_q3.setFromEuler(_e.set(...w.rot))); _p.set(...at).applyQuaternion(w.up ? _q2.multiply(BACK) : _qq); p.m.position.copy(_v).add(_p); }
+      else { r.g.getWorldPosition(_v); r.g.getWorldQuaternion(_qq).multiply(BACK); const fb = w.bone === 'Spine2' || w.bone === 'Neck' ? [0, 1.42, 0.0] : w.bone === 'LeftHand' ? [0.3, 0.85, 0.1] : [-0.3, 0.75, 0.05]; p.m.quaternion.copy(_qq); _p.set(...fb).applyQuaternion(_qq).multiplyScalar(r.g.scale.x || 1); p.m.position.copy(_v).add(_p); } } },
     worn: () => pieces.some((p) => p.s.wear),
     dispose() { group.traverse((o) => { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); }); },
   };
