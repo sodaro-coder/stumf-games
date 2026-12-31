@@ -50,4 +50,20 @@ export default async function () {
   check('minimal HUD: a saved setting (default Full) with its row in Settings; the HUD reads it when built', /hudMin: 0, hitFx: 2 \}/.test(g) && /<select data-k="hudMin"><option value="0">Full<\/option><option value="1">Minimal<\/option>/.test(ui) && /this\.setMin\(settings && settings\.hudMin\)/.test(ui) && /\.cs-hud\.min \.money:not\(\.buy\)\{display:none\}/.test(css));
   check('in-match words name the pad\'s buttons when a pad is in use (buy, plant, defuse, pick up, reload, next player)', /pk \? 'D-pad ↑' : mob \? 'tap BUY' : 'press B'/.test(g) && /Hold \$\{useK\} to defuse/.test(g) && /\$\{useK\}: pick up/.test(g) && /\$\{pk \? 'X' : mob \? 'Tap RELOAD' : 'R'\}: reload/.test(g) && /pad\.active \? 'RT' : mob \? 'tap' : 'click'\} for next/.test(g));
   check('Gore and Hit effects keep their keys and choices, now under Comfort & content', /<div class="cs-h">Comfort & content<\/div><div class="cs-grid">\s*<label class="cs-card"><div class="cs-small cs-mut">Gore<\/div><select data-k="gore">/.test(ui) && (ui.match(/data-k="gore"/g) || []).length === 1 && (ui.match(/data-k="hitFx"/g) || []).length === 1);
+
+  console.log('ui pass: the loading card counts what the match waits for');
+  const L = await import(new URL('../../kysgo/loading.js', import.meta.url));
+  check('loading: files are named by what they are (surfaces, sky, people, soldiers, models, light)', L.groupOf('tx_brick_512.jpg') === 'Surfaces' && L.groupOf('sky_dusk_1024.jpg') === 'Sky' && L.groupOf('models/people/man_tee.s1.webp') === 'People' && L.groupOf('soldier_t_1024.jpg') === 'Soldiers' && L.groupOf('models/crate.glb') === 'Models' && L.groupOf('env_day.rgbe') === 'Light' && L.groupOf('x.png') === 'Pictures');
+  check('loading: the build is the first quarter of the bar, the counted downloads the rest', L.fillOf(false, 5, 10) === 0 && L.fillOf(true, 0, 0) === 1 && Math.abs(L.fillOf(true, 1, 4) - 0.4375) < 1e-9 && L.fillOf(true, 9, 4) === 1);
+  const ends = [], mgr = { itemStart(u) { ends.push('s' + u); }, itemEnd(u) { ends.push('e' + u); } }, o0 = mgr.itemStart, o1 = mgr.itemEnd;
+  const card = L.loadingCard({ THREE: { DefaultLoadingManager: mgr }, title: 'KYS:GO', map: 'Outpost', mode: 'Deathmatch', max: 8 });
+  for (const f of ['tx_a.jpg', 'tx_b.jpg', 'sky_c.jpg']) mgr.itemStart(f);
+  let res; const pr = new Promise((r) => { res = r; }); card.track('People', pr); mgr.itemEnd('tx_a.jpg'); mgr.itemEnd('tx_b.jpg'); card.built();
+  const mid = card.state, still = card.open; mgr.itemEnd('sky_c.jpg'); res(true); await pr; await null;
+  check('loading: counts three.js\'s pictures and tracked downloads by group, still calls three\'s own bookkeeping', mid.total === 4 && mid.done === 2 && still && Math.abs(mid.fill - (0.25 + 0.75 * 0.5)) < 1e-9 && mid.groups.join() === 'Surfaces,Sky,People' && ends.length === 6);
+  check('loading: the card goes by itself once everything counted is in, and gives three.js its functions back', !card.open && mgr.itemStart === o0 && mgr.itemEnd === o1);
+  check('loading: Play puts the card up and draws a frame before the map is built; story and the smoke test skip it', /play: \(o\) => \{ menu\.hide\(\); playWithCard\(o\); \}/.test(g) && /requestAnimationFrame\(\(\) => setTimeout\(\(\) => \{ try \{ runMatch\(\{ \.\.\.o, lc \}\);/.test(g) && /o && !o\.story && !o\.smoke \? loadingCard/.test(g));
+  check('loading: the match counts people, soldiers, arms and the reflection light, marks the build done, and closes the card on leaving', /lc\.track\('People', loadPerson\(n, lv\)\)/.test(g) && /lc\.track\('Soldiers', c\)/.test(g) && /lc\.track\('Arms', a\)/.test(g) && /lc\.track\('Light', got\)/.test(g) && /if \(lc && lc\.open\) lc\.built\(\);/.test(g) && /function quit\(next\) \{\n      if \(lc\) lc\.close\(\);/.test(g));
+  const lsrc = read('loading.js');
+  check('loading: never up more than 30 s, never more than 8 s after the build, any key, click or pad button waves it away', /setTimeout\(close, 30000\)/.test(lsrc) && /max = 8/.test(lsrc) && /addEventListener\('keydown', skip, true\); addEventListener\('pointerdown', skip, true\)/.test(lsrc) && /lc\.padSkip\(\)/.test(g));
 }

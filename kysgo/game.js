@@ -15,6 +15,7 @@ import { BAKE } from './bake_data.js';
 import { MAPS } from './maps.js';
 import { mobileControls } from './mobile.js';
 import { gamepadControls, applyTv } from './gamepad.js';
+import { loadingCard } from './loading.js';
 import { registerCustom, registerLocal } from './mapedit.js';
 import { Match, moveStep, traceShot, eyeHeight, eyePos, leanOff, LEAN, spreadOf, recoilAt, nadeStep, speedOf, aimDir, blastSeen, blastPush } from './sim.js';
 import { Bots, botNames } from './bots.js';
@@ -392,7 +393,11 @@ export default function start({ cfg, E, N, smoke }) {
   const cmapOf = (id) => (MAPS[id] && MAPS[id].custom ? MAPS[id].def : undefined);
   try { registerLocal(); } catch (e) { /* no saved maps */ }
   let menu = null;
-  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); runMatch(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); applyTv(s); const fx = window.__cs && window.__cs.cfx; if (fx) { fx.setGore(S.gore ?? 2); fx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); } }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
+  // Play: the loading card goes up first and gets a frame drawn before the map is built (that build holds the page for
+  // seconds on a console); story missions have their own chapter card
+  const playWithCard = (o) => { const lc = o && !o.story && !o.smoke ? loadingCard({ THREE, title: cfg.title || 'KYS:GO', map: (MAPS[o.map] || {}).name || '', mode: (MODES[o.mode] || {}).name || '', first: o.host ? '' : 'Connecting to the host…' }) : null;
+    if (!lc) return runMatch(o); requestAnimationFrame(() => setTimeout(() => { try { runMatch({ ...o, lc }); } catch (e) { lc.close(); throw e; } }, 0)); };
+  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); playWithCard(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); applyTv(s); const fx = window.__cs && window.__cs.cfx; if (fx) { fx.setGore(S.gore ?? 2); fx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); } }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
   if (smoke) { let m = 'dust', md = '5v5'; try { const u = new URLSearchParams(location.search), q = u.get('map'), qm = u.get('mode'); if (MAPS[q]) m = q; if (MODES[qm] && !MODES[qm].hidden) md = qm; var wq = u.get('weather'), sm = u.get('story'), so = +u.get('obj') || 0; } catch (e) { /* no page */ }
     // ?smoke&story=<mission>: a story mission straight away (the scripted chapter checks use it)
     if (sm != null && sm !== '') runMatch({ story: { mission: +sm, obj: so, diff: 'normal', host: 'ricky' }, mode: md, map: m, bot: 'normal', host: true, solo: true, smoke: true });
@@ -401,7 +406,7 @@ export default function start({ cfg, E, N, smoke }) {
 
   // ====================================================================================================================
   function runMatch(opt) {
-    const solo = !!opt.solo, isHost = !!opt.host;
+    const solo = !!opt.solo, isHost = !!opt.host, lc = opt.lc || null;   // lc: the loading card (loading.js), when Play put one up
     const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || (() => { try { return localStorage.getItem('bd:name'); } catch (e) { return null; } })() || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
     let session = null, lobby = null, myId = 'me';
     if (!solo) {
@@ -446,21 +451,21 @@ export default function start({ cfg, E, N, smoke }) {
     const gfx = new GraphicsSettingsManager(S.quality, { overrides: S }), AUTO = gfx.auto;
     let Q = gfx.q, P = gfx.p;
     setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
-    if (P.hqModels) loadArms('hi');   // the real first-person arms (Medium and up; Performance keeps the built ones)
+    if (P.hqModels) { const a = loadArms('hi'); if (lc) lc.track('Arms', a); }   // the real first-person arms (Medium and up; Performance keeps the built ones)
     // Realistic people (people.js) for the looks that are one, where the profile has them (graphics.js `people`: the level of
     // detail within and beyond a distance; a phone takes the mid and the low one). pGen is in every rig's key: when the tier
     // changes or the people are released, the rigs are built again from what the new tier loads. A person that has not
     // arrived (or cannot be fetched) is drawn as the built body meanwhile.
     let pGen = 0, peoOf = null, peoV = null; const pAsked = new Set(), peo = () => { if (peoOf !== P.people) { peoOf = P.people; peoV = P.people ? (gfx.mobile ? { near: Math.max(1, P.people.near), far: 2, at: P.people.at } : P.people) : null; } return peoV; };   // (worked out once for a profile: this is asked for every soldier every frame)
-    const needPerson = (n, lv) => { const k = n + '|' + lv; if (pAsked.has(k)) return; pAsked.add(k); loadPerson(n, lv).then((ok) => { if (ok) pAsked.delete(k); }); };   // (asked once; a failed download is not asked for every frame)
+    const needPerson = (n, lv) => { const k = n + '|' + lv; if (pAsked.has(k)) return; pAsked.add(k); (lc && lc.open ? lc.track('People', loadPerson(n, lv)) : loadPerson(n, lv)).then((ok) => { if (ok) pAsked.delete(k); }); };   // (asked once; a failed download is not asked for every frame)
     const dropPeople = () => { pGen++; pAsked.clear(); releasePeople(); const pp = peo(); setThumbPeople(pp ? pp.near : null); };
     setThumbPeople(peo() ? peo().near : null);
-    if (P.chars) loadChars(P.hqModels ? true : undefined);   // the real soldiers: Medium and up only
+    if (P.chars) { const c = loadChars(P.hqModels ? true : undefined); if (lc) lc.track('Soldiers', c); }   // the real soldiers: Medium and up only
     // free every other WebGL context first (menu backdrop, map and item pictures): browsers cap how many can exist
     try { if (shotR) { shotR.dispose(); shotR.forceContextLoss(); shotR = null; } } catch (e) { shotR = null; }
     try { releaseThumbs(); } catch (e) { /* none */ }
     const renderer = makeRenderer(P);
-    if (!renderer) { ended = true; try { if (session) session.leave(); if (lobby) lobby.close(); } catch (e) { /* never joined */ } webglHelp(); return; }   // no 3D here: don't leave an online seat and lobby entry behind
+    if (!renderer) { if (lc) lc.close(); ended = true; try { if (session) session.leave(); if (lobby) lobby.close(); } catch (e) { /* never joined */ } webglHelp(); return; }   // no 3D here: don't leave an online seat and lobby entry behind
     // everything this match hangs on the page or a timer is listed here, so quit() can take all of it down again
     const offs = [], on = (t, type, fn, o) => { t.addEventListener(type, fn, o); offs.push(() => t.removeEventListener(type, fn, o)); };
     gfx.probe(renderer);
@@ -941,7 +946,7 @@ export default function start({ cfg, E, N, smoke }) {
     function setEnvHDR(B) {
       const name = envSky(B);
       const got = envCache.get(name) || fetch(`env_${name}.rgbe`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
-      envCache.set(name, got);
+      envCache.set(name, got); if (lc && lc.open) lc.track('Light', got);
       got.then((buf) => {
         if (!buf || buf.byteLength !== 512 * 256 * 4 || !W || W.B !== B || !P.env) return;
         const w = 512, h = 256, src = new Uint8Array(buf), out = new Uint16Array(w * h * 4), sd = B.sunDir || [0.6, 0.7, 0.4];
@@ -1033,7 +1038,8 @@ export default function start({ cfg, E, N, smoke }) {
       try { renderer.compile(scene, cam); } catch (e) { /* warmed on first draw instead */ }
       // the composite and bloom passes too (their first use was the first frame of play)
       try { if (postOn()) { postTarget(); renderer.compile(post.scene, post.cam); if (post.bt) renderer.compile(post.bscene, post.cam); } } catch (e) { /* on first draw instead */ }
-      loadMs = performance.now() - tLoad; memT = 12;   // memory is added up once the map's pictures and models have had time to arrive
+      loadMs = performance.now() - tLoad; memT = 12;
+      if (lc && lc.open) lc.built();   // the card now counts what is still arriving (and goes when it is in)   // memory is added up once the map's pictures and models have had time to arrive
     }
     // texture and mesh memory against the profile's budget (an estimate from sizes: graphics.js memEstimate). Over it,
     // Auto on the console builds the next map with smaller textures; nothing is rebuilt mid-round.
@@ -2729,7 +2735,8 @@ export default function start({ cfg, E, N, smoke }) {
       { const tv = postOn() || spectating || (SC && SC.cutscene) ? 0 : hurtO.tunnel;   // no composite pass on this tier: the narrowed view is a dark edge laid over the picture
         if (Math.abs(tv - tunV) > 0.01 || (tv === 0 && tunV !== 0)) { tunV = tv; if (!tunEl) { tunEl = document.createElement('div'); tunEl.style.cssText = 'position:fixed;inset:0;z-index:17;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 38%,#000 125%)'; document.body.appendChild(tunEl); } tunEl.style.opacity = tv.toFixed(2); } }
       // ---- HUD (throttled) ----
-      hudT += dt; radarT += dt; hud.dmgTick(me.yaw, dt);   // the damage arcs turn with the view every frame (cheap: only lit arcs are touched)
+      hudT += dt; radarT += dt; hud.dmgTick(me.yaw, dt);
+      if (lc && lc.open && (E.input.touch.tapped.size || E.input.touch.buttons.size)) lc.padSkip();   // a pad button (or a touch button) waves the loading card away, as a key does   // the damage arcs turn with the view every frame (cheap: only lit arcs are touched)
       hud.flashAmt(me.flash > 1.5 ? 1 : me.flash / 1.5);
       hud.setScope(me.alive && me.scoped > 0 && w && w.zoom, (w && myAtt(w.id) && myAtt(w.id).reticle) || 'duplex');
       hud.setAds(me.alive && me.ads > 0.85 && vm && vm.userData && ['acog', 'reddot', 'holo'].includes(vm.userData.optic) ? vm.userData.optic : null);   // every optic: the sight picture fills the view
@@ -2821,7 +2828,7 @@ export default function start({ cfg, E, N, smoke }) {
       set(`+${res.coins} coins · +${res.xp} XP${res.coins === 0 && profile.signedIn ? ' (daily coin limit reached)' : ''}${lv.length ? ' · ' + lv.join(' · ') : ''}${rk}`);
     }
     function quit(next) {
-      ended = true; saveGunXp(); audio.background(false);
+      if (lc) lc.close(); ended = true; saveGunXp(); audio.background(false);
       try { if (session) session.micOff(); talkTag.remove(); pingTag.remove(); for (const a of voiceEls.values()) a.srcObject = null; } catch (e) { /* already gone */ }
       try { loopH.stop(); } catch (e) { /* already stopped */ }
       if (hiddenTick) hiddenTick.terminate();
