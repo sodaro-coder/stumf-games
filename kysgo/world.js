@@ -386,8 +386,8 @@ void main() {
   #ifdef WEATHER
   rough = clamp(rough + riseK * 0.15 - oilK * 0.45 + wearK * 0.1, 0.05, 1.0);
   {   // what settles out of the air: on faces that look up, in the low texels first; drifted against the foot of walls, capping their tops
-    float a = depG.x * wy.z * mix(1.0, mix(1.0, smoothstep(0.3, 0.42, bk.a), bakeOn), depG.z), lay = wr.b * 0.5 + (1.0 - hgt) * 0.3 + wt.g * 0.2;   // (depG.z: snow and blown sand need open sky above; dust does not)
-    float cover = smoothstep(0.55, 0.9, N.y) * smoothstep(0.85 - a, 1.1 - a, lay);
+    float a = depG.x * wy.z * mix(1.0, mix(1.0, smoothstep(0.3, 0.42, bk.a), bakeOn), depG.z), lay = wr.b * 0.3 + (1.0 - hgt) * 0.3 + wt.g * 0.4;   // (depG.z: snow and blown sand need open sky above; dust does not)
+    float cover = smoothstep(0.55, 0.9, N.y) * smoothstep(0.85 - a, 1.1 - a, lay) * min(1.0, 0.35 + a);   // (a thin dusting never hides what it lies on: it was a rash of pale spots)
     float drift = a * (0.05 + 0.32 * wr.b + 0.14 * wt.g);   // how high it lies against this stretch of wall
     cover = max(cover, (1.0 - flatK) * max(1.0 - smoothstep(drift - 0.03, drift + 0.05, foot + (hgt - 0.5) * 0.06), 1.0 - smoothstep(0.0, 0.08 * a + 1e-4, dTop - wr.r * 0.05 * a))) * step(0.001, a);
     alb = mix(alb, depC.rgb * (0.88 + 0.24 * mac), cover); rough = mix(rough, depC.a, cover); texAO = mix(texAO, 1.0, cover * 0.7);
@@ -749,12 +749,13 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   let { K, TW, TD, data: bake } = bakeLight(bctx, !!opt.bakeFull);
   const bakeOut = opt.bakeFull ? { key, K, TW, TD, data: bake } : null;
   let gone = false;   // set by dispose(): late downloads for this build are dropped
-  // local lights, on the tiers that draw weathering (Performance tiers keep their three texture reads): street lamps once
+  // local lights, for a map that asks for them (B.lamps: the original maps; the copied ones and the club keep their light as it
+  // was), on the tiers that draw weathering (Performance tiers keep their three texture reads): street lamps once
   // the map is dark (dusk and night), and in a map whose rooms are lit (B.indoor from 0.2) a lamp every seven metres
   // under each ceiling, B.lampColor or warm tungsten. Baked once here (lightbake.js bakeLamps); `fixtures` are drawn below.
   let lampT = null; const fixtures = [];
   const lumOf = (hex, k) => { _wc.set(hex ?? 0xffffff); return (_wc.r * 0.2126 + _wc.g * 0.7152 + _wc.b * 0.0722) * k; }, bright = lumOf(B.sunColor, (B.sunI || 2.4) / Math.PI) * 0.6 + lumOf((B.amb || [])[0], 1.45 * (B.ambI || 1.1) / Math.PI);   // how bright this map's light is (about 0.9 at noon, 0.4 at night)
-  if (!headless && (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75) && opt.lamps !== false) {
+  if (!headless && B.lamps && (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75) && opt.lamps !== false) {
     const dark = bright < 0.62;
     const lights = [], seenL = new Set(), lc = B.lampColor || [1, 0.78, 0.5], ik = 0.55 + (B.indoor || 0);
     if (dark) for (const q of B.props) if (q.type === 'lamp') lights.push([q.x, topR(q.x, q.z) + 3.8, q.z, 1.9, 1.34, 0.76, 11]);
