@@ -15,3 +15,9 @@ export default async function leads() {
   check('Ricky\'s goatee has no strand shells (they read as one solid black mass); the shared goatee zone keeps the moustache and the chin apart', !sp('ricky').wear.some((w) => w.make === 'beard') && /goatee: \(ax, y, z\) => Math\.max\(ZONE\.mustache\(ax, y, z, 0\.12\)/.test(readFileSync(new URL('../../tools/people/build.mjs', import.meta.url), 'utf8')));
   check('Dale\'s bodies have the same skin photo as Ricky\'s and no strand-shell beard', ['dale', 'dale_later'].every((n) => sp(n).skin === sp('ricky').skin && !sp(n).wear.some((w) => w.make === 'beard')));
 }
+export async function caps() {
+  console.log('leads: caps');
+  const C = src('chars.js');
+  check('a cap is drawn to the body\'s own measure (CAP_FIT for the squad, the boss and every body that wears one), its band low at the back and over the ears, its crown a few millimetres over the hair', /const CAP_FIT = \{ ricky: \[/.test(C) && /boss: \[/.test(C) && /capParts\(c, L\.capTurn \|\| 0, CAP_FIT\[pn\] \|\| CAP_FIT0\)/.test(C) && /YT = fit\[3\] \+ 0\.008/.test(C) && /RX = fit\[2\] \+ 0\.004/.test(C));
+  check('six panels with seams, stitching and eyelets; a flush cloth band; a curved brim with stitched rows and a stitched edge; matte cotton twill (its own material, roughness 1, a weave normal) at the top tiers', /\(u \* 6 \+ 0\.5\) % 1/.test(C) && /const eye = gs\(pu - 0\.5/.test(C) && /rIn\(ps\) \* 1\.004/.test(C) && /gs\(v - 0\.955, 0\.015\)/.test(C) && /roughness: 1, metalness: 0, envMapIntensity: 0\.15, normalMap: clothWeave\('twill'\)/.test(C) && /export const clothWeave/.test(src('people.js')));
+}

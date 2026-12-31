@@ -8,7 +8,7 @@ import * as THREE from '../sdk/three.module.min.js';
 import { litPatch } from './world.js';
 import { glowMask, glowify, gunSurface } from './models.js';
 import { loadGLB, modelManifest, modelFile, texTierKey } from './glb.js';
-import { personReady, personMeshes, personClips } from './people.js';
+import { personReady, personMeshes, personClips, peopleTier, clothWeave } from './people.js';
 import { tpRecoilStep } from './vmanim.js';
 import { graspHand, gunGap } from './grasp.js';
 import { woundPose } from './hurt.js';
@@ -1833,24 +1833,39 @@ const gs = (x, w) => Math.exp(-(x / w) * (x / w)), sm = (a, b, x) => { const t =
 const hash3 = (x, y, z) => { const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return h - Math.floor(h); };
 // a six-panel cotton cap on a person's head: the crown puffs between its seams, the seams and two rows of top-stitching beside each are drawn darker,
 // the front stands taller than the back, a cloth band at the edge, a curved stitched brim (tipped down, its sides bent down) turned by `turn`
-function capParts(c, turn) {
-  const C = new THREE.Color(c), RX = 0.095, RY = 0.099, RZ = 0.119, Y0 = 0.262, Z0 = -0.03, crown = paramGeo(48, 18, (u, v) => {
-    const th = u * Math.PI * 2, ph = v * Math.PI / 2, pu = (u * 6 + 0.5) % 1, seam = Math.min(pu, 1 - pu), ps = th + turn;
-    const r = 1 + 0.016 * Math.sin(Math.PI * pu) * Math.sin(2 * ph) * (0.6 + 0.4 * Math.sin(ph)) - 0.004 * gs(seam, 0.03) * Math.sin(ph * 2), back = 1 - 0.05 * (1 - Math.cos(th)) / 2 * sm(0, 1, Math.cos(ph) + 0.2);
-    let k = 1 - 0.13 * gs(seam, 0.014) * sm(0.04, 0.2, v) - 0.06 * (gs(seam - 0.06, 0.01)) * sm(0.04, 0.2, v) - 0.1 * gs(v - 1, 0.12) + 0.05 * (hash3(u * 40, v * 20, 1) - 0.5);
-    k *= 1 - 0.12 * gs(Math.cos(th) + 1, 0.4) * sm(0.6, 1, v);   // (the back's adjuster gap shades a little)
-    const cp = Math.pow(Math.cos(ph), 0.7), sp = Math.pow(Math.sin(ph), 0.85);   // (a flatter top and straighter sides than a dome: a cap, not a helmet)
-    return [-Math.sin(ps) * sp * r * RX, Y0 - 0.019 * (1 - Math.cos(ps)) / 2 * Math.sin(ph) ** 2 + cp * r * RY * back, Z0 - Math.cos(ps) * sp * r * RZ, C.r * k, C.g * k, C.b * k]; });   // (its edge runs down from the forehead to the back of the skull)
-  const rIn = (ps) => 1 / Math.hypot(Math.sin(ps) / RX, Math.cos(ps) / RZ), BW = 1.0, top = [], parts = [crown];
-  for (const sd of [1, -1]) parts.push(paramGeo(36, 8, (u, v) => {   // the brim's top (sd 1) and its darker underside, 4 mm apart, stitched in rows
-    const b = (u * 2 - 1) * BW, ps = turn + b, ri = rIn(ps) * 0.99, L = 0.082 * Math.pow(Math.max(0, Math.cos(b / BW * 1.5)), 0.8) + 0.002, rr = ri + L * v, y = Y0 + 0.003 - L * v * 0.2 - 0.016 * (b / BW) ** 2 * v + sd * 0.002;
-    const k = sd > 0 ? 1 - 0.2 * [0.3, 0.5, 0.7, 0.9].reduce((a, q) => a + gs(v - q, 0.025), 0) - 0.1 * gs(v - 1, 0.06) : 0.62;
-    return [-Math.sin(ps) * rr, y, Z0 - Math.cos(ps) * rr, C.r * k, C.g * k, C.b * k]; }, false));
-  if (parts[2]) { const ix = parts[2].index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } parts[2].computeVertexNormals(); }   // (the underside faces down)
-  parts.push(paramGeo(36, 1, (u, v) => { const b = (u * 2 - 1) * BW, ps = turn + b, ri = rIn(ps) * 0.99, L = 0.082 * Math.pow(Math.max(0, Math.cos(b / BW * 1.5)), 0.8) + 0.002, rr = ri + L, y = Y0 + 0.003 - L * 0.2 - 0.016 * (b / BW) ** 2 + (v - 0.5) * 0.004, k = 0.7; return [-Math.sin(ps) * rr, y, Z0 - Math.cos(ps) * rr, C.r * k, C.g * k, C.b * k]; }, false));   // its edge
-  parts.push(paramGeo(48, 2, (u, v) => { const th = u * Math.PI * 2 + turn, r = 1.003, k = 0.86 - 0.08 * v; return [-Math.sin(th) * r * RX, Y0 - 0.019 * (1 - Math.cos(th)) / 2 + 0.007 - v * 0.007, Z0 - Math.cos(th) * r * RZ, C.r * k, C.g * k, C.b * k]; }));   // the band at its edge
-  parts.push(paramGeo(12, 6, (u, v) => { const th = u * Math.PI * 2, ph = v * Math.PI / 2, k = 0.85; return [Math.sin(th) * Math.sin(ph) * 0.011, Y0 + RY * 0.99 - 0.002 + Math.cos(ph) * 0.004, Z0 + Math.cos(th) * Math.sin(ph) * 0.011, C.r * k, C.g * k, C.b * k]; }));   // the covered button on top
-  return parts;
+// each body's head and hair where a cap sits, measured in the hat group's frame (picture rig, leads_scene HEADM, Dec 31): the forehead's front 2 cm above the
+// brows (zf), the back of the head 3.2 cm lower (zb), the half width above the ears (hw), the top of the hair (top). A cap is drawn to them, a few millimetres of
+// cloth out: the old one-size crown stood 2 cm off every side and 3.5 cm over the hair, a bowl riding on the head
+const CAP_FIT = { ricky: [-0.1296, 0.0755, 0.0795, 0.3297], boss: [-0.1377, 0.0757, 0.08, 0.3273], pudding: [-0.1354, 0.0751, 0.083, 0.327], man_work: [-0.1336, 0.093, 0.0991, 0.3495], man_tee: [-0.135, 0.0695, 0.0839, 0.3465],
+  man_trunks: [-0.1365, 0.0695, 0.0798, 0.3438], man_polo: [-0.1358, 0.0703, 0.0796, 0.3368], man_gloves: [-0.136, 0.0673, 0.0934, 0.3436], man_suit: [-0.1367, 0.0692, 0.0964, 0.3417], man_shorts: [-0.1358, 0.069, 0.0938, 0.3364], wiener_off: [-0.1358, 0.0768, 0.0802, 0.3258], dale: [-0.1282, 0.0707, 0.0754, 0.3247] }, CAP_FIT0 = [-0.135, 0.071, 0.084, 0.34];
+// a six-panel cotton cap, to a head's measure: the crown sits down on the head (its band a finger above the brows in front, over the tops of the ears, low at the
+// back), structured front panels, seams with two rows of stitching and an eyelet on each panel, a covered button; a cloth band round its edge; a curved brim with
+// rows of stitching and a stitched edge, darker under. -> [{ geo, uv }] parts in the hat frame with vertex colours and a uv in centimetres (for the cloth's weave)
+function capParts(c, turn, fit = CAP_FIT0) {
+  const C = new THREE.Color(c), YF = 0.2435, DB = 0.032, Z0 = (fit[0] + fit[1]) / 2, RZ = (fit[1] - fit[0]) / 2 + 0.004, RX = fit[2] + 0.004, YT = fit[3] + 0.008;
+  const yb = (ps) => YF - DB * Math.pow(Math.max(0, -Math.cos(ps)), 1.4) - 0.004 * Math.sin(ps) ** 2;   // the band's height round the HEAD (ps: the head's own angle, 0 = the forehead)
+  const rIn = (ps) => 1 / Math.hypot(Math.sin(ps) / RX, Math.cos(ps) / RZ), out = [];
+  const col = (k) => [C.r * k, C.g * k, C.b * k], uvg = (g, su, sv, nu, nv, wrap = true) => { const cu = wrap ? nu : nu + 1, uv = new Float32Array(cu * (nv + 1) * 2); for (let j = 0; j <= nv; j++) for (let i = 0; i < cu; i++) { uv[(j * cu + i) * 2] = i / nu * su; uv[(j * cu + i) * 2 + 1] = j / nv * sv; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g; };
+  // the crown. u: round the cap from its front (the brim's side), v: from the band (0) to the button (1) (paramGeo's rows run the other way: its winding faces out from the top down)
+  const NU = 96, NV = 28;
+  out.push(uvg(paramGeo(NU, NV, (u, v0) => {
+    const v = 1 - v0, th = u * Math.PI * 2, ps = th + turn, ph = v * Math.PI / 2, pu = (u * 6 + 0.5) % 1, seam = Math.min(pu, 1 - pu), front = Math.max(0, Math.cos(th)) ** 2, n = 2.15 + 0.45 * front;   // (the front panels are stiffened: steeper, then flatter over the top)
+    const s = Math.pow(Math.cos(ph), 2 / n), h = Math.pow(Math.sin(ph), 2 / n), puff = 1 + (0.005 + 0.008 * front) * Math.sin(Math.PI * v) ** 1.3 + 0.01 * Math.sin(Math.PI * pu) * Math.sin(2 * ph) - 0.004 * gs(seam, 0.03) * Math.sin(ph * 2);
+    const y0 = yb(ps), ri = rIn(ps), wr = 1 + 0.006 * Math.sin(th * 3 + 5 * v) * Math.sin(Math.PI * v) * (1 - front) + 0.004 * Math.sin(th * 11 + 3 * Math.sin(th * 2)) * sm(0.15, 0.5, v) * (1 - sm(0.8, 1, v)), r = ri * s * puff * wr, ht = y0 + (YT - y0) * h;   // (soft cotton: shallow creases between the seams)
+    const stitch = gs(seam - 0.045, 0.008) + gs(seam - 0.075, 0.008), edge = gs(v * (YT - y0) - 0.011, 0.0016);   // two rows of stitches beside each seam; one round the crown a centimetre above its edge
+    const eye = gs(pu - 0.5, 0.03 / Math.max(0.3, s)) * gs(v - 0.72, 0.022);   // the eyelet: a small stitched hole near the top of each panel
+    let k = 1 - 0.2 * gs(seam, 0.012) * sm(0.03, 0.12, v) - 0.08 * stitch * sm(0.05, 0.15, v) * (1 - sm(0.9, 0.97, v)) - 0.12 * edge - 0.55 * eye + 0.05 * (hash3(u * 60, v * 30, 1) - 0.5) - 0.06 * gs(v - 1, 0.1) + 0.05 * Math.sin(Math.PI * pu) * sm(0.1, 0.6, v) - 0.07 * (1 - sm(0.0, 0.3, v));   // (each panel's middle catches a little more light than its seams; the lower crown a little darker, worn)
+    k *= 1 - 0.14 * gs(Math.cos(th) + 1, 0.35) * sm(0.55, 0.95, Math.cos(ph) + 0.2) * sm(0.0, 0.35, 1 - v);   // (the back's opening over the strap shades a little)
+    return [-Math.sin(ps) * r, ht, Z0 - Math.cos(ps) * r, ...col(k)]; }), 58, 15, NU, NV));
+  // the band: a strip of the same cloth round the edge, 9 mm tall, nearly flush (proud, it read as a hard hat's ledge), stitched along its top
+  out.push(uvg(paramGeo(NU, 3, (u, v0) => { const v = 1 - v0, ps = u * Math.PI * 2 + turn, r = rIn(ps) * 1.004, y = yb(ps) - 0.0005 + v * 0.009, k = 0.93 - 0.04 * (1 - v) - 0.14 * gs(v - 0.85, 0.1); return [-Math.sin(ps) * r, y, Z0 - Math.cos(ps) * r, ...col(k)]; }), 58, 1, NU, 3));
+  // the brim: from the band at the front, out 7 cm, rounded at its corners, curved down at the sides, tipped down a little. Top (sd 1) and the darker underside, 4 mm apart
+  const BW = 1.02, Lb = (b) => 0.074 * Math.pow(Math.max(0, Math.cos(b / BW * Math.PI / 2)), 0.5) + 0.004, brimAt = (b, v, sd) => { const ps = turn + b, ri = rIn(ps) * 1.0, L = Lb(b), rr = ri + L * v, y = yb(ps) + 0.002 - L * v * 0.16 - 0.03 * (b / BW) ** 2 * Math.min(1, v * 1.4) + sd * 0.002; return [-Math.sin(ps) * rr, y, Z0 - Math.cos(ps) * rr]; };
+  for (const sd of [1, -1]) { const g = uvg(paramGeo(48, 10, (u, v) => { const b = (u * 2 - 1) * BW, p = brimAt(b, v, sd), k = sd > 0 ? 1 - 0.16 * [0.3, 0.48, 0.66, 0.84].reduce((a, q) => a + gs(v - q, 0.02), 0) - 0.2 * gs(v - 0.955, 0.015) - 0.06 * gs(v - 1, 0.04) : 0.6 - 0.1 * gs(v - 0.955, 0.02); return [...p, ...col(k)]; }, false), 22, 7, 48, 10, false);
+    if (sd < 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } g.computeVertexNormals(); } out.push(g); }   // (the underside faces down)
+  out.push(uvg(paramGeo(48, 1, (u, v) => { const b = (u * 2 - 1) * BW, p = brimAt(b, 1, 0); p[1] += (v - 0.5) * 0.004; return [...p, ...col(0.68)]; }, false), 22, 0.4, 48, 1, false));   // its edge, bound in the same cloth
+  out.push(uvg(paramGeo(12, 6, (u, v) => { const th = u * Math.PI * 2, ph = v * Math.PI / 2; return [Math.sin(th) * Math.sin(ph) * 0.011, YT - 0.002 + Math.cos(ph) * 0.004, Z0 + Math.cos(th) * Math.sin(ph) * 0.011, ...col(0.86)]; }), 3, 1, 12, 6));   // the covered button on top
+  return out;
 }
 // a soft bread bun half, standing beside the head: crust browned where the oven reached it, the cut face pale crumb turned to the head
 function bunHalf(c, sd) {
@@ -1879,7 +1894,11 @@ function mergeFlat(gs0) { let n = 0; for (const g of gs0) n += g.attributes.posi
   let o = 0; for (const g of gs0) { for (const k of names) A[k].set(g.attributes[k].array, o * g.attributes[k].itemSize); o += g.attributes.position.count; } const g = new THREE.BufferGeometry(); for (const k of names) g.setAttribute(k, new THREE.BufferAttribute(A[k], gs0[0].attributes[k].itemSize)); return g; }
 
 // joke agents keep their signature headgear, worn over the soldier's helmet (local origin = the head bone)
-let hatMat = null;
+let hatMat = null, capM = null, capK = -1;
+const capMat = () => { const k = peopleTier().shade; if (capM && capK === k) return capM; capK = k; capM = litPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.15, normalMap: clothWeave('twill'), normalScale: new THREE.Vector2(0.9, 0.9) }), 'dyn'); return capM; };   // cotton twill: matte, the fine diagonal ribs catch the light (it was one smooth colour, a plastic shell)
+function mergeParts(list) { let n = 0; for (const p of list) n += p.attributes.position.count; const A = { position: new Float32Array(n * 3), normal: new Float32Array(n * 3), color: new Float32Array(n * 3), uv: new Float32Array(n * 2) }; let o = 0;
+  for (const p of list) { const k = p.attributes.position.count; for (const [nm, w] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2]]) if (p.attributes[nm]) A[nm].set(p.attributes[nm].array, o * w); o += k; }
+  const g = new THREE.BufferGeometry(); for (const [nm, w] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2]]) g.setAttribute(nm, new THREE.BufferAttribute(A[nm], w)); return g; }
 function hat(head, L, onHead = false, personHead = false) {   // onHead: on a bare human head (the face must stay open), not over the soldier's helmet
   if (!hatMat) hatMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'dyn');
   const c = L.hatColor || '#333', parts = [], extra = [];
@@ -1955,8 +1974,10 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
     case 'shemagh': if (L.plain) break; add(new THREE.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), c, 0, 0.17, 0.005, 0, 0, 0, 1.04, 1, 1.06); add(new THREE.BoxGeometry(0.25, 0.085, 0.07), c, 0, 0.075, -0.115); add(new THREE.BoxGeometry(0.13, 0.2, 0.03), c, 0.02, 0.0, 0.13, 0.25, 0, 0.1); break;   // head wrap, face cloth, tail down the back
     case 'helmet': if (L.plain && !L.human) break; add(new THREE.SphereGeometry(0.155, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.17, 0.01, 0, 0, 0, 1.06, 0.92, 1.12); add(new THREE.CylinderGeometry(0.165, 0.17, 0.03, 16), c, 0, 0.17, 0.01, 0, 0, 0, 1, 1, 1.08);
       if (L.visor) add(new THREE.BoxGeometry(0.23, 0.07, 0.025), '#0e1014', 0, 0.13, -0.16, 0.12); break;
-    case 'cap': if (personHead) {   // on a person's head, at its own measure (the skull is 7.8 cm to the side and 9.8 front to back at the band, its middle 3.5 cm forward of the bone; brows at 0.24, hair to 0.345): six cotton panels down to a finger above the brows, a curved stitched brim. capTurn: worn turned (radians; Ricky's sits sideways)
-        for (const g of capParts(c, L.capTurn || 0)) add(g, c, 0, 0, 0);
+    case 'cap': if (personHead) {   // on a person's head, to that body's measure (CAP_FIT): six cotton panels sitting down on the head, a curved stitched brim. capTurn: worn turned (radians; Ricky's sits sideways)
+        const pn = L.person && (L.person.n || L.person), cp = capParts(c, L.capTurn || 0, CAP_FIT[pn] || CAP_FIT0);
+        if (peopleTier().shade > 1) { const n0 = parts.length; for (const g of cp) add(g, c, 0, 0, 0); extra.push(new THREE.Mesh(mergeParts(parts.splice(n0)), capMat())); }   // top tiers: matte cotton with a twill weave in its own material (the hats' shared one has no texture to carry it)
+        else for (const g of cp) add(g, c, 0, 0, 0);
         break; }
       add(new THREE.SphereGeometry(0.135, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), c, 0, 0.22, 0); add(new THREE.CylinderGeometry(0.1, 0.1, 0.014, 14), c, 0, 0.26, -0.11, 0, 0, 0, 1.05, 1, 1.1); break;
     default: break;
