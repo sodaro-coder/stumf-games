@@ -183,6 +183,7 @@ export function setModelTexTier(ultra) { UHD = !!ultra; }
 // part of every cache key for a full file: a session stepped down from Ultra loads the 1K files, not the cached 2K ones
 export const texTierKey = (tier) => (tier === 'hi' && UHD ? 'hi+uhd' : tier);
 export function modelFile(entry, tier) { const f = entry.files; return (tier === 'hi' && UHD && f.uhd) || f[tier] || f.hi; }
+export function forgetModels() { manifest = null; loaded.clear(); }   // (tests: read the manifest and the files again)
 export function modelManifest() { return manifest || (manifest = fetch('models/manifest.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}))); }
 function file(id, tier) {
   const k = id + '|' + texTierKey(tier);

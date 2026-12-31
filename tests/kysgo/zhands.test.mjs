@@ -1,0 +1,56 @@
+// Hands on every real gun (the model files, read here without a screen; this file runs last, since the loaded files would stay with the tests after it): the firing hand closed on the grip under the trigger
+// guard, the other hand closed on the forend, the vertical grip or the firing hand; measured from the same solve the game runs
+// (grasp.js: each finger folded onto the gun's own surface). The person: man_tee, the body the Neon Soda Gamer wears.
+import { check } from './env.mjs';
+import { readFileSync, existsSync } from 'node:fs';
+const K = new URL('../../kysgo/', import.meta.url);
+
+export default async function () {
+  console.log('hands: fingers closed on every real gun, none through it');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K)), D = await import(new URL('data.js', K)), PP = await import(new URL('people.js', K)), G = await import(new URL('grasp.js', K));
+  const real = globalThis.fetch, cib = globalThis.createImageBitmap, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  globalThis.fetch = async (u) => { try { if (!/^(chars\.(json|bin)|models\/)/.test(String(u))) return { ok: false }; const f = new URL(String(u), K); if (!existsSync(f)) return { ok: false }; const b = readFileSync(f); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });   // the files' pictures are not needed to measure a hold
+  const GLB = await import(new URL('glb.js', K)); GLB.forgetModels(); M.forgetRealGuns();   // (the tests before this one ran without the files)
+  M.setModelQuality(1); G.graspSync(true);
+  try {
+    C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await sleep(20); await PP.loadPerson('man_tee', 0);
+    if (!C.charsReady() || !PP.personReady('man_tee', 0)) { check('the person loads without a screen', false); return; }
+    const man = JSON.parse(readFileSync(new URL('models/manifest.json', K), 'utf8')), sc = new THREE.Scene(), look = { ...S.AGENT_BY_ID.a_t_gamer.look, lod: 0 }, dt = 1 / 60, mm = (x) => (x * 1000).toFixed(1);
+    const guns = D.WEAPONS.filter((w) => M.REAL_GUN[w.id]); let noHand = [], noModel = [];
+    for (const w of guns) if (!(man[M.REAL_GUN[w.id]].hands || {})[w.id]) noHand.push(w.id);
+    check('every real gun has its grip measured (models/manifest.json hands: tools/guns/holds.mjs)', guns.length >= 34 && !noHand.length, `${guns.length} guns` + (noHand.length ? ', missing: ' + noHand.join(' ') : ''));
+    const rows = [], W = (b) => b.getWorldPosition(new THREE.Vector3());
+    for (const w of guns) { const p = C.makeSoldier({ ...look }, 'T', true); sc.add(p.g); M.setTpGun(p, w.id, null); let gm = null; for (let k = 0; k < 150; k++) { await sleep(10); gm = p.tpGun.children[0]; if (gm && gm.userData.real) break; }
+      if (!gm || !gm.userData.real || !gm.userData.hand) { noModel.push(w.id); sc.remove(p.g); continue; }
+      for (let k = 0; k < 60; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, aim: 1 }); } sc.updateMatrixWorld(true);
+      const g = p.grasp || {}, R = g.Right, L = g.Left, H = gm.userData.hand, s = gm.scale.x, mk = gm.worldToLocal(W(p.bones.RightHandMiddle1)), ix = gm.worldToLocal(W(p.bones.RightHandIndex1));
+      rows.push({ id: w.id, cat: w.cat, wrist: !!H.wrist, R, L, wrapL: !!L, below: (H.trig[0] - mk.y) * s, idxUp: (ix.y - mk.y) * s, hold: p.holdErr, miss: R && R.trg ? R.trg.miss : 9 });
+      sc.remove(p.g); }
+    check('every real gun loads here and both hands are folded on its surface', !noModel.length && rows.every((r) => r.R && r.L), noModel.length ? 'not loaded: ' + noModel.join(' ') : `${rows.length} guns`);
+    const worst = (f) => { let b = null; for (const r of rows) { const v = f(r); if (v !== null && (!b || v > b.v)) b = { v, id: r.id }; } return b || { v: 0, id: '-' }; }, fmt = (b) => `${mm(b.v)} mm (${b.id})`;
+    // ---- nothing through the gun
+    { const pr = worst((r) => (r.R ? Math.max(r.R.pens.Middle || 0, r.R.pens.Ring || 0, r.R.pens.Pinky || 0) : null)), pl = worst((r) => (r.L ? Math.max(r.L.pens.Index || 0, r.L.pens.Middle || 0, r.L.pens.Ring || 0, r.L.pens.Pinky || 0) : null)), n = rows.filter((r) => Math.max(...Object.values(r.R.pens).filter((x, i) => Object.keys(r.R.pens)[i] !== 'Thumb'), ...Object.values(r.L.pens).filter((x, i) => Object.keys(r.L.pens)[i] !== 'Thumb')) > 0.002).length;
+      check('no finger goes through the gun: the flesh of every finger of both hands (bars along each finger bone, 7 to 11 mm thick, offset to the palm side as on the mesh) stays out of the gun\'s surface within 2 mm on every gun', pr.v <= 0.002 && pl.v <= 0.002, `firing hand deepest ${fmt(pr)}, other hand ${fmt(pl)}; guns with a finger over 2 mm in: ${n}`); }
+    // ---- the firing hand: middle and ring fingers' pads on the grip, under the trigger guard
+    { const pd = worst((r) => Math.max(r.R.gaps.Middle, r.R.gaps.Ring)), pk = worst((r) => r.R.gaps.Pinky), far = rows.filter((r) => r.R.gaps.Pinky > 0.005).map((r) => r.id);
+      check('the firing hand\'s middle and ring fingers lie on the grip of every gun: pads within 5 mm of its surface', pd.v <= 0.005, `worst ${fmt(pd)}; little finger worst ${fmt(pk)}` + (far.length ? ', over 5 mm on: ' + far.join(' ') : ''));
+      const lo = rows.filter((r) => !(r.below > (r.wrist ? 0 : 0.004) && r.below < 0.075)).map((r) => r.id + ' ' + mm(r.below)), up = rows.filter((r) => !(r.idxUp > 0.008)).map((r) => r.id);
+      check('the hand sits on the grip, not at the guard: the middle finger\'s first joint lies below the trigger (0.4 to 7.5 cm under the guard\'s middle; level with it at the least on the wrist of a stock, which runs straight back from the guard) and the index finger\'s above it, beside the guard', !lo.length && !up.length, lo.length || up.length ? 'off: ' + lo.concat(up).join(', ') : `${rows.length} guns, ${mm(Math.min(...rows.map((r) => r.below)))} to ${mm(Math.max(...rows.map((r) => r.below)))} mm under the guard's middle`);
+      const hr = worst((r) => r.hold.Right || 0), hl = worst((r) => r.hold.Left || 0);
+      check('both hands reach where they close (under 2 cm short on any gun)', hr.v < 0.02 && hl.v < 0.02, `firing ${fmt(hr)}, other ${fmt(hl)}`); }
+    // ---- the other hand: index, middle and ring fingers' pads on the forend / the vertical grip / the firing hand
+    { const pd = worst((r) => Math.max(r.L.gaps.Index, r.L.gaps.Middle, r.L.gaps.Ring)), pk = worst((r) => r.L.gaps.Pinky), far = rows.filter((r) => r.L.gaps.Pinky > 0.005).length;
+      check('the other hand\'s index, middle and ring fingers lie on what it holds on every gun: pads within 5 mm (the little finger, two bones in this rig and the last along a slanted hand, closes with the ring finger where it reaches nothing)', pd.v <= 0.005, `worst ${fmt(pd)}; little finger worst ${fmt(pk)}, over 5 mm on ${far} of ${rows.length} guns`); }
+    // ---- firing: the trigger finger's pad gets to the trigger
+    { const t = rows.filter((r) => r.miss > 0.015).map((r) => r.id + ' ' + mm(r.miss));
+      check('firing, the index finger\'s pad comes within 1.5 cm of the trigger on most guns (a stock\'s wrist or a whole-hand guard keeps it further on a few)', t.length <= 9, `${rows.length - t.length} of ${rows.length}; further: ${t.join(', ') || 'none'}`); }
+    // ---- a shot bends the trigger finger; the fold is kept from frame to frame
+    { const p = C.makeSoldier({ ...look }, 'T', true); sc.add(p.g); M.setTpGun(p, 'ak47', null); for (let k = 0; k < 150; k++) { await sleep(10); if (p.tpGun.children[0] && p.tpGun.children[0].userData.real) break; }
+      const flex = () => { let a = 0; for (let k = 1; k <= 3; k++) { const b = p.bones['RightHandIndex' + k]; a += 2 * Math.acos(Math.min(1, Math.abs(b.userData.q0.clone().invert().multiply(b.quaternion).w))); } return a; }, step = () => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, aim: 1 }); };
+      for (let k = 0; k < 60; k++) step(); const a0 = flex(), s0 = G.graspStats.solves; for (let k = 0; k < 120; k++) step(); const held = G.graspStats.solves - s0; for (let k = 0; k < 8; k++) { p.flashT = 0.05; step(); } const a1 = flex();
+      check('a real AK: off the trigger the index lies along the frame, a shot bends it onto the trigger', a1 > a0 + 0.35, `${(a0 * 57.3).toFixed(0)} -> ${(a1 * 57.3).toFixed(0)} degrees`);
+      check('a steady hold keeps its fold: two seconds of aiming fold the hands again at most four times (a fold is kept while the gun stays within 2.5 mm and 2 degrees in the hand)', held <= 4, `${held} solves in 120 frames`); sc.remove(p.g); }
+  } finally { GLB.forgetModels(); M.forgetRealGuns(); globalThis.fetch = real; globalThis.createImageBitmap = cib; M.setModelQuality(1); G.graspSync(false); }
+}

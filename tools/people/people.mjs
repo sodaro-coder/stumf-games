@@ -20,13 +20,13 @@ export const PEOPLE = [
   { name: 'man_polo', shape: shape('male', 'caucasian', 'young', 'max'), skin: 'middleage_caucasian_male', wear: [...face('blue', 'eyebrow002'), hair('short01'), LONG, legs('toigo_wool_pants'), shoes()] },
   { name: 'man_sweater', shape: shape('male', 'caucasian', 'old'), skin: 'old_caucasian_male', wear: [...face('grey', 'eyebrow006'), hair('short01'), top('toigo_fisherman_sweater'), legs('toigo_wool_pants'), shoes()] },
   { name: 'man_work', shape: shape('male', 'african', 'young', 'max'), skin: 'middleage_african_male', wear: [...face('brown', 'eyebrow003'), hair('short04'), { item: 'male_worksuit01', as: 'suit' }, shoes()] },
-  { name: 'man_suit', shape: shape('male'), skin: 'middleage_caucasian_male', wear: [...face('blue', 'eyebrow002'), hair('short02'), { item: 'male_elegantsuit01', as: 'suit' }, { item: 'shoes02', as: 'shoes' }] },
+  { name: 'man_suit', shape: shape('male'), skin: 'middleage_caucasian_male', wear: [...face('blue', 'eyebrow002'), hair('short02'), { item: 'male_elegantsuit01', as: 'suit' }, { item: 'shoes04', as: 'shoes' }] },   // (black laced leather shoes: he wore the tee's trainers with his suit)
   { name: 'man_trunks', shape: shape('male'), skin: 'young_caucasian_male', wear: [...face('brownlight'), hair('short02'), { make: 'briefs', as: 'legs' }] },
   { name: 'man_trunks_big', shape: shape('male', 'caucasian', 'young', 'average', 'max'), skin: 'middleage_caucasian_male', wear: [...face('brown'), hair('short04'), { make: 'briefs', as: 'legs', leg: 12 }] },
   { name: 'man_shorts', shape: shape('male', 'caucasian', 'young', 'max'), skin: 'young_caucasian_male2', wear: [...face('green', 'eyebrow004'), hair('long01'), TEE, legs('cortu_jeans_shorts'), shoes()] },
   { name: 'woman_tee', shape: shape('female'), skin: 'young_caucasian_female', wear: [...face('green', 'eyebrow009', 'eyelashes02'), hair('ponytail01'), { ...top('toigo_basic_tucked_t-shirt', 0.3), tucked: true }, JEANS, shoes('toigo_ankle_boots_female')] },
-  { name: 'woman_office', shape: shape('female', 'caucasian', 'young', 'average', 'max'), skin: 'middleage_caucasian_female', wear: [...face('blue', 'eyebrow010', 'eyelashes02'), hair('bob01'), LONG, legs('toigo_wool_pants'), shoes('toigo_ankle_boots_female')] },
-  { name: 'woman_old_dress', shape: shape('female', 'caucasian', 'old'), skin: 'old_caucasian_female', wear: [...face('grey', 'eyebrow011', 'eyelashes02'), hair('bob02'), { item: 'toigo_dress_with_tiered_skirt', as: 'dress' }, shoes('toigo_ankle_boots_female')] },
+  { name: 'woman_office', shape: shape('female', 'caucasian', 'young', 'average', 'max'), skin: 'middleage_caucasian_female', wear: [...face('blue', 'eyebrow010', 'eyelashes02'), hair('cortu_short_messy_hair'), LONG, legs('toigo_wool_pants'), shoes('toigo_ankle_boots_female')] },
+  { name: 'woman_old_dress', shape: shape('female', 'caucasian', 'old'), skin: 'old_caucasian_female', wear: [...face('grey', 'eyebrow011', 'eyelashes02'), hair('culturalibre_hair_05'), { item: 'toigo_dress_with_tiered_skirt', as: 'dress' }, shoes('toigo_ankle_boots_female')], full: { dress: 17400 } },   // (this hair is heavier than the bob it replaced: the dress gives up 8% of its triangles so the body stays under 48,000)
 ];
 
 // ---- a face of their own for each body: MakeHuman's face shapes (targets/<part>/<name>), mild values so nobody is a
@@ -64,7 +64,7 @@ export const HAIR = {
   man_trunks: [H('short01')],
   man_sweater: [H('short04')], man_gloves: [H('short02')],
   // Florida Man's mullet: slicked back and short on top and at the sides, long at the back (long hair kept only behind the ears, shortened to the shoulders)
-  man_shorts: [H('short04'), H('long01', { as: 'hair_back', dye: 'hair', cut: 'back', narrow: 9.5, trim: 0.14, squash: 0.6 })],
+  man_shorts: [H('short02'), H('long01', { as: 'hair_back', dye: 'hair', cut: 'back', narrow: 9.5, trim: 0.14, squash: 0.6, hug: 0.72, below: 9.5 })],
 };
 // garments with no real cut-outs: drawn solid
 export const OPAQUE = new Set(['namuhekam_male_polo_shirt']);

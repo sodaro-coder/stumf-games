@@ -1229,12 +1229,13 @@ function realMerge(src, mid, tierKey, keepRe) {
   const st = realStats.get(mid) || {}; st['merged_' + tierKey] = saved; realStats.set(mid, st);
 }
 const realCache = new Map();
+export function forgetRealGuns() { realCache.clear(); realLoaded.clear(); }   // (tests: a file that could not be read earlier is asked for again)
 export function releaseRealGuns() { for (const p of realCache.values()) p.then((R) => R && R.m && R.m.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); })); }
 // (the files' materials take the map's light like every other body: baked shade, players' shadows, the ground's sky light. The
 // gun in your own hands is drawn with that switched off: game.js drawVm; pictures: thumbs.js studioRender)
 export function realGunFile(mid, tier) {
   const k = mid + texTierKey(tier);
-  if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier)).then((m) => ({ m, auto: man[mid].auto, anchors: man[mid].anchors })) : null)).catch(() => null));
+  if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier)).then((m) => ({ m, auto: man[mid].auto, anchors: man[mid].anchors, hands: man[mid].hands })) : null)).catch(() => null));
   return realCache.get(k);
 }
 // a still picture of a gun (inventory, case contents) waits for the real model, so the thumbnail is the same gun as in
@@ -1272,7 +1273,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
       ge.setAttribute('color', new THREE.BufferAttribute(col, 3)); ge.userData.rear = true; } });
     for (const [re, f] of Object.entries(tw.parts || {})) src.traverse((o) => { if (o.isMesh && new RegExp(re).test(o.name) && f.rear) o.material.vertexColors = true; if (o.isMesh && new RegExp(re).test(o.name) && !f.rear) { const m = o.material.clone(); m.color.multiplyScalar(f.k ?? 1); if (f.metal !== undefined) { m.metalness = f.metal; m.metalnessMap = null; } if (f.rough !== undefined) { m.roughness = f.rough; m.roughnessMap = null; } m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } });
     g.add(F); g.updateMatrixWorld(true);
-    if (cg) realAnchors(g, F, mid, cg, R.anchors);
+    if (cg) realAnchors(g, F, mid, cg, R.anchors, R.hands);
     if (cg) { realSights(g, F, mid); sockets(g); }   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
     if (hands) {
       realParts(src, F, box, tw, mid); g.updateMatrixWorld(true);   // parts the file names its own way, or has only as a shell inside a bigger mesh
@@ -1322,8 +1323,10 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
 const anchorCache = new Map(), _av = new THREE.Vector3();
 export const anchorInfo = new Map();   // what the fit found, per model (tests read it)
 export const anchorDump = () => { const o = {}; for (const [k, A] of anchorCache) if (A) o[k] = { grip: A.grip.toArray(), butt: A.butt ? A.butt.toArray() : null, fore: A.fore ? A.fore.toArray() : null, foreBack: A.foreBack, foreR: A.foreR, foreY: A.foreY, foreAll: A.foreAll, prof: A.prof }; return o; };   // (tools/guns/anchors.mjs writes these into the manifest)
-function realAnchors(g, F, mid, cg, stored = null) {
+function realAnchors(g, F, mid, cg, stored = null, hands = null) {
   const ud = g.userData, gk = (cg.hold.grip || []).join(','), key = mid + '|' + gk; let A = anchorCache.get(key);
+  // the grip and the place for the other hand as tools/guns/holds.mjs found them on the full file's side view (manifest hands, by weapon): the search below put a third of the grips off the part
+  const hd = hands && ud.wid && hands[ud.wid] && !globalThis.__NO_STORED_HANDS ? hands[ud.wid] : null;
   // measured once from the full file and kept in the manifest (models/manifest.json anchors, by the built gun's grip): the light file a soldier carries has other
   // corners, and measured from those its grip came out up to 8 cm off the full file's (AWP, M249); which of the two was measured first then decided where both sets of hands went
   if (A === undefined && stored && stored[gk] && !globalThis.__NO_STORED_ANCHORS) { const q = stored[gk], V3 = (a) => (a ? new THREE.Vector3(a[0], a[1], a[2]) : undefined); A = { grip: V3(q.grip) }; if (q.butt) A.butt = V3(q.butt); if (q.fore) A.fore = V3(q.fore); if (q.foreBack != null) A.foreBack = q.foreBack; if (q.foreR != null) A.foreR = q.foreR; if (q.foreY != null) A.foreY = q.foreY; if (q.foreAll) A.foreAll = 1; if (q.prof) { const nums = (t) => (typeof t === 'string' ? t.split(',').map((x) => (x === '' ? null : +x)) : t); A.prof = { z: q.prof.z, u: nums(q.prof.u), t: nums(q.prof.t), l: nums(q.prof.l), r: nums(q.prof.r) }; } anchorCache.set(key, A); }   // (the section's rows are kept as text: a number a line would treble the file)
@@ -1359,10 +1362,12 @@ function realAnchors(g, F, mid, cg, stored = null) {
         for (let i = 0; i < pts.length; i += 3) if (Math.abs(pts[i + 1] - yA) < 0.012 && pts[i + 2] > za && pts[i + 2] < zb && Math.abs(pts[i]) < 0.04) { sz += pts[i + 2]; sx += pts[i]; k++; }
         A = { grip: k > 3 ? new THREE.Vector3(sx / k, yA, sz / k) : new THREE.Vector3(0, yA, zb0 - 0.02) };
       }
+      if (hd) A = { grip: new THREE.Vector3(0, hd.mid[0], hd.mid[1]) };
       anchorInfo.set(key, { n, yR, gz, z0, z1, pts: pts.length / 3, mins: mins.map((b) => [+(z0 + (b + 0.5) * 0.01).toFixed(3), +lo[b].toFixed(3)]), grip: A && A.grip ? A.grip.toArray().map((x) => +x.toFixed(3)) : null });   // (foreBack, foreR are added below)
       if (A) { let sy = 0, k = 0; for (let i = 0; i < pts.length; i += 3) if (pts[i + 2] > z1 - 0.02 && Math.abs(pts[i]) < 0.04) { sy += pts[i + 1]; k++; } if (k > 3) A.butt = new THREE.Vector3(0, sy / k, z1 - 0.005); }   // the butt plate: the middle of the rearmost 2 cm
       if (A && ud.fore && wideHit && mins.length) { A.fore = new THREE.Vector3(ud.fore.x, ud.fore.y + (A.grip.y - ud.grip.y), ud.fore.z + (A.grip.z - gz)); A.foreAll = 1; }   // (the built gun's own distance from grip to foregrip, carried to where the file's grip is)
       else if (A && ud.fore) { const b = Math.floor((ud.fore.z - z0) / 0.01); let m = Infinity; for (let d = -3; d <= 3; d++) if (b + d >= 0 && b + d < n) m = Math.min(m, lo[b + d]); if (isFinite(m) && m > yR - 0.06) A.fore = new THREE.Vector3(ud.fore.x, m, ud.fore.z); }
+      if (hd && A && ud.fore) { const q = hd.fore || hd.vfore; if (q) { A.fore = new THREE.Vector3(0, q[0], q[1]); A.foreAll = 1; } }
       // the handguard as a hand finds it: how far in front of the grip it starts (the first place, going forward from the
       // grip, clear of everything that hangs 5 cm or more under the receiver line: the magazine, the trigger guard), and its
       // half width where the hand closes (from the points within 5 cm above its underside, from there to 12 cm further forward)
@@ -1388,6 +1393,7 @@ function realAnchors(g, F, mid, cg, stored = null) {
   else if (A.fore && ud.fore && A.foreAll) ud.fore.copy(A.fore);   // (a soldier's gun too, where the whole hold moved)
   if (A.butt) ud.butt = A.butt.clone();
   if (A.foreBack) ud.foreBack = A.foreBack; if (A.foreR) ud.foreR = A.foreR; if (A.foreY !== undefined) ud.foreY = A.foreY; if (A.prof) ud.foreProf = A.prof;
+  if (hd) ud.hand = hd;
   ud.anchored = mid; sockets(g);
 }
 // Hand sockets on every gun (third person): grip_R (the middle of the pistol grip, where the right palm closes), support_L
