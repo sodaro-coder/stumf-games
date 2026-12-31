@@ -1,0 +1,167 @@
+// Hands that close on the gun that is drawn. The fingers were folded round a guessed bar or box (chars.js wrapHand): on the
+// real models they stood open beside a wide rail or went through a narrow one. Here the gun's own surface is measured once
+// per model (gunField: the distance to the nearest surface on a 4 mm grid round the grip and the handguard, in the gun's
+// space) and every finger is folded, joint by joint the way a finger bends, until its flesh lies on that surface and no part
+// of it is inside (graspHand). The rig's finger bones run along the BACK of each finger (measured on the people's mesh: the
+// flesh's middle lies 2 to 10 mm towards the palm, 7 to 11 mm thick), so each finger bone is a rounded bar offset that way.
+import * as THREE from '../sdk/three.module.min.js';
+
+const CELL = 0.004, QU = 0.00025, FAR = 255 * QU, fields = new Map(), _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+export const graspStats = { built: 0, ms: 0, solves: 0 };
+const BUDGET = 2; let tick = 0, inTick = 0;
+// the gun's surface as a distance grid (gun space in metres: x right, y up, z back), from the grip and handguard sockets. Built a few
+// milliseconds a frame (a gun's 5 to 17 thousand triangles take 30 to 80 ms in all): until it is ready the caller folds the hand the old way.
+let SLICE = 3; export function graspSync(on) { SLICE = on ? 1e9 : 3; }   // (tests and tools build it at once)
+const jobs = new Map(), clock = () => (typeof performance !== 'undefined' ? performance.now() : 0);
+export function gunField(gm) {
+  const ud = gm.userData, c0 = ud._gf; if (c0 && c0.real === ud.real && c0.n === gm.children.length) { if (c0.f) return c0.f; } else ud._gf = null;
+  const S = ud.sock || {}, R = S.R ? S.R.position : ud.grip, L = S.L && S.L.visible !== false ? S.L.position : null; if (!R) return null;
+  let key = ud._gf ? ud._gf.key : null, J = key ? jobs.get(key) : null;
+  if (!key) { gm.updateWorldMatrix(true, true); const meshes = []; let nt = 0;
+    gm.traverse((o) => { if (!o.isMesh || !o.visible || o === ud.flash || o.userData.noGrasp) return; for (let q = o.parent; q && q !== gm; q = q.parent) if (!q.visible || q === ud.leftArm || q === ud.flash) return; const P = o.geometry.attributes.position; if (!P) return; meshes.push(o); nt += (o.geometry.index ? o.geometry.index.count : P.count) / 3; });
+    key = (ud.wid || '') + '|' + (ud.real || '') + '|' + nt + '|' + (L ? L.z.toFixed(3) : '') + '|' + R.z.toFixed(3); ud._gf = { real: ud.real, n: gm.children.length, f: fields.get(key) || null, key }; if (ud._gf.f) return ud._gf.f;
+    J = jobs.get(key);
+    if (!J) { const sL = gm.scale.x, inv = new THREE.Matrix4().copy(gm.matrixWorld).invert(), Rz = R.z * sL, Ry = R.y * sL, Lz = L ? L.z * sL : Rz, Ly = L ? L.y * sL : Ry;
+      const x0 = -0.056, x1 = 0.056, z1 = Rz + 0.085, z0 = Math.max(z1 - 0.78, Math.min(Rz - 0.13, Lz - 0.15)), y0 = Math.min(Ry - 0.13, Ly - 0.1), y1 = Math.max(Ry + 0.1, Ly + 0.12), nx = Math.ceil((x1 - x0) / CELL), ny = Math.ceil((y1 - y0) / CELL), nz = Math.ceil((z1 - z0) / CELL);
+      J = { key, x0, y0, z0, x1, y1, z1, nx, ny, nz, sxy: nx * ny, d: new Float32Array(nx * ny * nz).fill(FAR), sL, tris: nt, stage: 0, mi: 0, ti: 0, T: null, ms: 0,
+        meshes: meshes.map((o) => ({ geo: o.geometry, m: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld) })) }; jobs.set(key, J); } }
+  if (!J) { ud._gf.f = fields.get(key) || null; return ud._gf.f; }
+  const t0 = clock(), { x0, y0, z0, x1, y1, z1, nx, ny, nz, sxy, d, sL } = J;
+  while (J.stage === 0) {   // points of the surface, 3 mm apart or closer, each written to the eight grid points round it
+    const M = J.meshes[J.mi]; if (!M) { for (let i = 0; i < d.length; i++) if (d[i] < FAR) d[i] = Math.sqrt(d[i]); J.stage = 1; J.meshes = null; J.T = null; break; }   // (squares while gathering)
+    const P = M.geo.attributes.position, ix = M.geo.index, n = (ix ? ix.count : P.count) / 3;
+    if (!J.T) { const e = M.m.elements, T = J.T = new Float32Array(P.count * 3); for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); T[i * 3] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * sL; T[i * 3 + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * sL; T[i * 3 + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * sL; } }
+    const T = J.T; let t = J.ti;
+    for (; t < n; t++) { if (!(t & 255) && clock() - t0 > SLICE) break;
+      const i0 = (ix ? ix.getX(t * 3) : t * 3) * 3, i1 = (ix ? ix.getX(t * 3 + 1) : t * 3 + 1) * 3, i2 = (ix ? ix.getX(t * 3 + 2) : t * 3 + 2) * 3, ax = T[i0], ay = T[i0 + 1], az = T[i0 + 2], bx = T[i1], by = T[i1 + 1], bz = T[i1 + 2], cx = T[i2], cy = T[i2 + 1], cz = T[i2 + 2];
+      if (Math.max(ax, bx, cx) < x0 - CELL || Math.min(ax, bx, cx) > x1 + CELL || Math.max(ay, by, cy) < y0 - CELL || Math.min(ay, by, cy) > y1 + CELL || Math.max(az, bz, cz) < z0 - CELL || Math.min(az, bz, cz) > z1 + CELL) continue;
+      const mu = Math.min(120, Math.ceil(Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2 + (bz - az) ** 2) / 0.003)), mw = Math.min(120, Math.ceil(Math.sqrt((cx - ax) ** 2 + (cy - ay) ** 2 + (cz - az) ** 2) / 0.003));
+      for (let i = 0; i <= mu; i++) { const u = mu ? i / mu : 0, jm = Math.ceil(mw * (1 - u) - 1e-9); for (let j = 0; j <= jm; j++) { const w = Math.min(1 - u, mw ? j / mw : 0), px = ax + (bx - ax) * u + (cx - ax) * w, py = ay + (by - ay) * u + (cy - ay) * w, pz = az + (bz - az) * u + (cz - az) * w;
+        const gx = Math.floor((px - x0) / CELL - 0.5), gy = Math.floor((py - y0) / CELL - 0.5), gz = Math.floor((pz - z0) / CELL - 0.5); if (gx < -1 || gy < -1 || gz < -1 || gx >= nx || gy >= ny || gz >= nz) continue;
+        for (let dz = 0; dz <= 1; dz++) { const z = gz + dz; if (z < 0 || z >= nz) continue; const ez = (z + 0.5) * CELL + z0 - pz; for (let dy = 0; dy <= 1; dy++) { const y = gy + dy; if (y < 0 || y >= ny) continue; const ey = (y + 0.5) * CELL + y0 - py; for (let dx = 0; dx <= 1; dx++) { const x = gx + dx; if (x < 0 || x >= nx) continue; const ex = (x + 0.5) * CELL + x0 - px, q = ex * ex + ey * ey + ez * ez, ii = z * sxy + y * nx + x; if (q < d[ii]) d[ii] = q; } } } } } }
+    if (t < n) { J.ti = t; J.ms += clock() - t0; return null; } J.mi++; J.ti = 0; J.T = null; }
+  // further out: carried from cell to cell (two sweeps of the 13 cells already passed; near the surface the grid holds the true distance)
+  while (J.stage === 1 || J.stage === 2) { if (clock() - t0 > SLICE) { J.ms += clock() - t0; return null; }
+    const s = J.stage === 1 ? 1 : -1, off = [], wt = []; for (let dz = -1; dz <= 0; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (dz === 0 && (dy > 0 || (dy === 0 && dx >= 0))) continue; off.push((dz * sxy + dy * nx + dx) * s); wt.push(CELL * Math.sqrt(dx * dx + dy * dy + dz * dz)); }
+    const no = off.length; for (let zz = 1; zz < nz - 1; zz++) { const z = s > 0 ? zz : nz - 1 - zz; for (let yy = 1; yy < ny - 1; yy++) { const y = s > 0 ? yy : ny - 1 - yy; let ii = z * sxy + y * nx + (s > 0 ? 1 : nx - 2); for (let xx = 1; xx < nx - 1; xx++, ii += s) { let b = d[ii]; if (b < CELL) continue; for (let k = 0; k < no; k++) { const q = d[ii + off[k]] + wt[k]; if (q < b) b = q; } d[ii] = b; } } }
+    J.stage++; }
+  const g = new Uint8Array(d.length); for (let i = 0; i < d.length; i++) g[i] = Math.min(255, Math.round(d[i] / QU));
+  const f = { g, nx, ny, nz, x0, y0, z0, sxy, key, tris: J.tris }; jobs.delete(key);
+  fields.set(key, f); if (fields.size > 14) fields.delete(fields.keys().next().value);   // (about 0.3 MB a gun; the guns in play)
+  graspStats.built++; graspStats.ms += J.ms + clock() - t0; ud._gf.f = f; return f;
+}
+// distance from a point (gun space, metres) to the gun's surface: between the eight grid points round it
+export function fieldAt(f, x, y, z) {
+  let gx = (x - f.x0) / CELL - 0.5, gy = (y - f.y0) / CELL - 0.5, gz = (z - f.z0) / CELL - 0.5; let out = 0;
+  if (gx < 0) { out += -gx; gx = 0; } else if (gx > f.nx - 1.001) { out += gx - (f.nx - 1.001); gx = f.nx - 1.001; } if (gy < 0) { out += -gy; gy = 0; } else if (gy > f.ny - 1.001) { out += gy - (f.ny - 1.001); gy = f.ny - 1.001; } if (gz < 0) { out += -gz; gz = 0; } else if (gz > f.nz - 1.001) { out += gz - (f.nz - 1.001); gz = f.nz - 1.001; }
+  const ix = gx | 0, iy = gy | 0, iz = gz | 0, fx = gx - ix, fy = gy - iy, fz = gz - iz, g = f.g, i = iz * f.sxy + iy * f.nx + ix, j = i + f.sxy, nx = f.nx;
+  const a = g[i] + (g[i + 1] - g[i]) * fx, b = g[i + nx] + (g[i + nx + 1] - g[i + nx]) * fx, c = g[j] + (g[j + 1] - g[j]) * fx, e = g[j + nx] + (g[j + nx + 1] - g[j + nx]) * fx, p = a + (b - a) * fy, q = c + (e - c) * fy;
+  return (p + (q - p) * fz) * QU + out * CELL;
+}
+// a world point's distance to the gun (and to any of the other hand's finger bars given): for placing a palm against it
+const _gi = new THREE.Matrix4();
+export function gunGap(gm, p, obs = null) { const f = gunField(gm); if (!f) return FAR; const sW = _v.setFromMatrixColumn(gm.matrixWorld, 0).length(); _gi.copy(gm.matrixWorld).invert(); _v.copy(p).applyMatrix4(_gi).multiplyScalar(sW); let d = fieldAt(f, _v.x, _v.y, _v.z); if (obs) for (let i = 0; i < obs.length; i += 7) d = Math.min(d, segDist(_v.x, _v.y, _v.z, obs, i) - obs[i + 6]); return d; }
+function segDist(x, y, z, o, i) { const ax = o[i], ay = o[i + 1], az = o[i + 2], dx = o[i + 3] - ax, dy = o[i + 4] - ay, dz = o[i + 5] - az, l2 = dx * dx + dy * dy + dz * dz; let t = l2 > 1e-12 ? ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = ax + dx * t - x, ey = ay + dy * t - y, ez = az + dz * t - z; return Math.sqrt(ex * ex + ey * ey + ez * ez); }
+
+// the flesh of each finger bone: its middle's distance from the bone line towards the palm, its radius, and how far the last bone's flesh runs on (metres, for a hand 11 cm from wrist to middle knuckle; measured on man_tee)
+const FT = { Index: { c: [0.0067, 0.0061, 0.0025], r: [0.0102, 0.01, 0.008], tip: 0.02 }, Middle: { c: [0.0097, 0.0057, 0.0015], r: [0.0107, 0.0091, 0.007], tip: 0.021 }, Ring: { c: [0.0079, 0.005, 0.0024], r: [0.0099, 0.0086, 0.0071], tip: 0.022 }, Pinky: { c: [0.0062, 0.0048], r: [0.0081, 0.0068], tip: 0.031 }, Thumb: { c: [0.006, 0.002, 0.001], r: [0.012, 0.0114, 0.0092], tip: 0.021, tip2: 0.052 } };
+const SMP3 = [[0, 0.4], [0, 0.8], [1, 0.2], [1, 0.6], [1, 1], [2, 0.5], [2, 1]], SMP2 = [[0, 0.5], [0, 0.95], [1, 0.3], [1, 0.6], [1, 1]];   // where along which bone the flesh is tested
+const TOL = 0.0012, GCAP = 0.025, FN = ['Index', 'Middle', 'Ring', 'Pinky'], ALL = ['Thumb1', 'Thumb2', 'Thumb3', 'Index1', 'Index2', 'Index3', 'Middle1', 'Middle2', 'Middle3', 'Ring1', 'Ring2', 'Ring3', 'Pinky1', 'Pinky2', 'Pinky3'];
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _ax = new THREE.Vector3();
+function turnWorld(b, axis, ang) { b.parent.getWorldQuaternion(_q); _ax.copy(axis).applyQuaternion(_q.invert()).normalize(); b.quaternion.premultiply(_q2.setFromAxisAngle(_ax, ang)); b.updateMatrixWorld(true); }
+const rot = (o, v, k, c, s) => { const kx = k.y * v.z - k.z * v.y, ky = k.z * v.x - k.x * v.z, kz = k.x * v.y - k.y * v.x, kd = (k.x * v.x + k.y * v.y + k.z * v.z) * (1 - c); return o.set(v.x * c + kx * s + k.x * kd, v.y * c + ky * s + k.y * kd, v.z * c + kz * s + k.z * kd); };
+const P3 = () => new THREE.Vector3(), _s = [P3(), P3(), P3(), P3()], _w = [P3(), P3(), P3()], _p = P3(), _o = P3(), _k2 = P3(), _t = P3(), _R = [P3(), P3(), P3(), P3(), P3(), P3(), P3(), P3()];
+// one finger in gun space: joints, bone vectors, the hinge they all fold about, each bone's palm side
+function fingerOf(B, side, fn, toGun, sW, nPalm, hs, out) {
+  const bs = [1, 2, 3].map((k) => B[side + 'Hand' + fn + k]).filter(Boolean); if (bs.length < 2) return null;
+  const F = FT[fn], n = bs.length, P = bs.map((b) => b.getWorldPosition(P3()).applyMatrix4(toGun).multiplyScalar(sW)), v = []; for (let i = 0; i < n - 1; i++) v.push(P3().copy(P[i + 1]).sub(P[i]));
+  v.push(P3().copy(v[n - 2]).normalize().multiplyScalar((fn === 'Thumb' && n === 2 ? F.tip2 : F.tip) * hs));
+  out.P0 = P[0]; out.v = v; out.n = n; out.F = F; out.bs = bs; out.hs = hs; return out;
+}
+function setHinge(fg, k, nPalm) { if (_t.crossVectors(k, fg.v[0]).dot(nPalm) < 0) k.negate(); fg.k = k; fg.w = fg.v.map((v) => P3().crossVectors(k, v).normalize()); }   // a turn about k folds the finger towards the palm; w: each bone's palm side
+// the flesh of one pose of a finger against the gun: returns the cost; gaps of the pad / the middle bone / the first in G
+const G = [0, 0, 0, 0];
+function fingerCost(f, fg, a1, a2, a3, obs, relax) {
+  const n = fg.n, k = fg.k, F = fg.F, hs = fg.hs, th = n === 3 ? [a1, a1 + a2, a1 + a2 + a3] : [a1, a1 + a2], SM = n === 3 ? SMP3 : SMP2; let pen = 0, pad = GCAP, mid = GCAP, first = GCAP;
+  for (let i = 0; i < n; i++) { const c = Math.cos(th[i]), s = Math.sin(th[i]); rot(_s[i], fg.v[i], k, c, s); rot(_w[i], fg.w[i], k, c, s); }
+  let bx = fg.P0.x, by = fg.P0.y, bz = fg.P0.z, cur = 0;
+  for (let q = 0; q < SM.length; q++) { const i = SM[q][0], t = SM[q][1]; while (cur < i) { bx += _s[cur].x; by += _s[cur].y; bz += _s[cur].z; cur++; }
+    const co = F.c[i] * hs, r = F.r[i] * hs, x = bx + _s[i].x * t + _w[i].x * co, y = by + _s[i].y * t + _w[i].y * co, z = bz + _s[i].z * t + _w[i].z * co; let d = fieldAt(f, x, y, z);
+    if (obs) for (let o = 0; o < obs.length; o += 7) { const e = segDist(x, y, z, obs, o) - obs[o + 6]; if (e < d) d = e; }
+    const g = d - r; if (g < -TOL) pen += -TOL - g; if (i === n - 1) { if (g < pad) pad = g; } else if (i === n - 2 && t > 0.5) { if (g < mid) mid = g; } else if (i === 0 && t > 0.7 && n === 3) first = g; }
+  G[0] = pad; G[1] = mid; G[2] = first; G[3] = pen;
+  // nothing inside the gun; then the flesh on it (within 2 mm counts as touching); then, of the folds that touch, the most closed: a hand that holds wraps what it holds (the flat of a finger laid along the gun's side also touches). A finger with nothing in reach hangs half closed.
+  const tch = (g) => Math.max(0, Math.min(g, GCAP) - 0.002), free = pad >= GCAP && mid >= GCAP;
+  return (pen > 0 ? 0.05 + 20 * pen : 0) + tch(pad) + 0.6 * tch(mid) + 0.3 * tch(first) + (free ? 0.01 * ((a1 - 0.55) ** 2 + (a2 - 0.75) ** 2) : -0.006 * (a1 + 0.8 * a2 + 0.3 * a3)) + 0.012 * Math.max(0, 0.9 - a1 - a2);   // (and never laid out straight along it like a pointing finger)
+}
+function solveFinger(f, fg, obs, res) {
+  const three = fg.n === 3, A2 = three ? 1.8 : 1.5; let b1 = 0.5, b2 = 0.7, b3 = three ? 0.42 : 0, bc = Infinity;
+  for (let a1 = -0.2; a1 <= 1.61; a1 += 0.15) for (let a2 = 0; a2 <= A2 + 0.01; a2 += 0.15) { const c = fingerCost(f, fg, a1, a2, 0.6 * a2, obs); if (c < bc) { bc = c; b1 = a1; b2 = a2; b3 = 0.6 * a2; } }
+  for (let st = 0.075; st > 0.03; st /= 2) { const c1 = b1, c2 = b2; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { if (!i && !j) continue; const a1 = Math.max(-0.2, Math.min(1.65, c1 + i * st)), a2 = Math.max(0, Math.min(A2, c2 + j * st)), c = fingerCost(f, fg, a1, a2, 0.6 * a2, obs); if (c < bc) { bc = c; b1 = a1; b2 = a2; b3 = 0.6 * a2; } } }
+  if (three) for (let a3 = 0; a3 <= 1.31; a3 += 0.1) { const c = fingerCost(f, fg, b1, b2, a3, obs) + 0.0008 * (a3 - 0.6 * b2) ** 2; if (c < bc) { bc = c; b3 = a3; } }
+  fingerCost(f, fg, b1, b2, b3, obs); res.pad = G[0]; res.mid = G[1]; res.pen = G[3]; res.a = [b1, b2, b3]; return res;
+}
+// the solved finger's bones as bars (gun space) for the thumb and the other hand to keep off: [ax,ay,az,bx,by,bz,r] each
+function fingerBars(fg, a, out) { const n = fg.n, k = fg.k, th = n === 3 ? [a[0], a[0] + a[1], a[0] + a[1] + a[2]] : [a[0], a[0] + a[1]]; let bx = fg.P0.x, by = fg.P0.y, bz = fg.P0.z;
+  for (let i = 0; i < n; i++) { const c = Math.cos(th[i]), s = Math.sin(th[i]); rot(_s[0], fg.v[i], k, c, s); rot(_w[0], fg.w[i], k, c, s); const co = fg.F.c[i] * fg.hs; out.push(bx + _w[0].x * co, by + _w[0].y * co, bz + _w[0].z * co, bx + _s[0].x + _w[0].x * co, by + _s[0].y + _w[0].y * co, bz + _s[0].z + _w[0].z * co, fg.F.r[i] * fg.hs); bx += _s[0].x; by += _s[0].y; bz += _s[0].z; } }
+// Close one hand on the gun it holds. o: { trigger: 0..1 (the firing hand: the index lies along the frame, and goes to o.trig, a world point, as it fires), obs: the other hand's bars }.
+// Leaves in r.grasp[side]: pad (the worst gap between a finger's pad and the gun, metres; the trigger finger left out), pen (how deep any finger is in the gun), bars (this hand's fingers, for the other hand).
+export function graspHand(r, side, gm, o = {}) {
+  const B = r.bones, hand = B[side + 'Hand'], m1 = B[side + 'HandMiddle1'], i1 = B[side + 'HandIndex1'], p1 = B[side + 'HandPinky1']; if (!hand || !m1 || !i1 || !p1) return false;
+  const f = gunField(gm); if (!f) return false;
+  const GR = r.grasp || (r.grasp = {}), C = GR[side] || (GR[side] = { p: P3().set(9, 9, 9), d: P3(), u: P3(), q: ALL.map(() => new THREE.Quaternion()), qi: [0, 1, 2].map(() => new THREE.Quaternion()), ok: false, bars: [], pad: 0, pen: 0, gaps: {} });
+  // the same gun at the same place in the hand (within 2.5 mm and 2 degrees): the fold found before (the search turns each finger ~200 times)
+  hand.updateWorldMatrix(true, false); _gi.copy(hand.matrixWorld).invert(); gm.updateWorldMatrix(true, false);
+  _a.setFromMatrixPosition(gm.matrixWorld).applyMatrix4(_gi).multiplyScalar(_v.setFromMatrixColumn(hand.matrixWorld, 0).length()); _b.setFromMatrixColumn(gm.matrixWorld, 2).transformDirection(_gi); _c.setFromMatrixColumn(gm.matrixWorld, 1).transformDirection(_gi);
+  const now = typeof performance !== 'undefined' ? performance.now() : 0; if (now - tick > 12) { tick = now; inTick = 0; }
+  const fit = C.ok && C.f === f && _a.distanceToSquared(C.p) < 6.25e-6 && _b.dot(C.d) > 0.9994 && _c.dot(C.u) > 0.9994 && C.no === (o.obs ? o.obs.length : 0), same = fit || (C.ok && C.f === f && inTick >= BUDGET && !o.now);   // (many soldiers changing hold at once: two hands are solved per frame, the rest keep their last fold a frame or two longer)
+  if (!same) { inTick++;
+    graspStats.solves++; C.p.copy(_a); C.d.copy(_b); C.u.copy(_c); C.f = f; C.no = o.obs ? o.obs.length : 0;
+    for (const nm of ALL) { const b = B[side + 'Hand' + nm]; if (b && b.userData.q0) b.quaternion.copy(b.userData.q0); } hand.updateMatrixWorld(true);
+    const hW = hand.getWorldPosition(P3()), mW = m1.getWorldPosition(P3()), fW = P3().copy(mW).sub(hW), hs = fW.length() / 0.11; fW.normalize();
+    const across = i1.getWorldPosition(P3()).sub(p1.getWorldPosition(P3())), nW = P3().crossVectors(fW, across).normalize().multiplyScalar(side === 'Left' ? 1 : -1), kW = P3().crossVectors(nW, fW).normalize();
+    // fingers side by side (as modelled they fan out)
+    { const dm = B[side + 'HandMiddle2'].getWorldPosition(P3()).sub(mW).normalize(); for (const fn of ['Index', 'Ring', 'Pinky']) { const b1 = B[side + 'Hand' + fn + '1'], b2 = B[side + 'Hand' + fn + '2']; if (!b1 || !b2) continue; const df = b2.getWorldPosition(P3()).sub(b1.getWorldPosition(P3())).normalize(); if (df.dot(dm) < 0.9995) { const to = df.clone().lerp(dm, fn === 'Index' && o.trigger !== undefined ? 0.5 : 1).normalize(), ax = P3().crossVectors(df, to); if (ax.lengthSq() > 1e-10) turnWorld(b1, ax.normalize(), Math.acos(Math.min(1, df.dot(to)))); } } hand.updateMatrixWorld(true); }
+    const sW = _v.setFromMatrixColumn(gm.matrixWorld, 0).length(), toGun = new THREE.Matrix4().copy(gm.matrixWorld).invert(), dirG = (v) => P3().copy(v).transformDirection(toGun), nG = dirG(nW), kG = dirG(kW), fG = dirG(fW);
+    C.bars.length = 0; C.pen = 0; C.pad = 0; const res = {}; let prevA = null;
+    for (const fn of FN) { const fg = fingerOf(B, side, fn, toGun, sW, nG, hs, {}); if (!fg) continue; setHinge(fg, P3().copy(kG), nG);
+      if (fn === 'Index' && o.trigger !== undefined) {   // the trigger finger: straight along the frame, lifted or laid out sideways just enough to clear it; firing, its pad goes to the trigger
+        let b1 = 0, bs = 0, bc = Infinity; const v0 = fg.v.map((v) => v.clone()), w0 = fg.w.map((v) => v.clone()), k0 = fg.k.clone(), swing = (sp) => { const c = Math.cos(sp), s = Math.sin(sp); for (let i = 0; i < fg.n; i++) { rot(fg.v[i], v0[i], nG, c, s); rot(fg.w[i], w0[i], nG, c, s); } rot(fg.k, k0, nG, c, s); };
+        for (let sp = -0.5; sp <= 0.51; sp += 0.1) { swing(sp); for (let a1 = -0.25; a1 <= 0.5; a1 += 0.125) { fingerCost(f, fg, a1, 0.12, 0.1, o.obs); const c = (G[3] > 0 ? 1 + 50 * G[3] : 0) + 0.04 * Math.abs(a1 - 0.05) + 0.03 * Math.abs(sp) + Math.max(0, Math.min(G[0], 0.03)) + 0.5 * Math.max(0, Math.min(G[1], 0.03)); if (c < bc) { bc = c; b1 = a1; bs = sp; } } }
+        let t1 = 0.4, t2 = 0.9, ts = 0, tc = Infinity; const tg = o.trig ? P3().copy(o.trig).applyMatrix4(toGun).multiplyScalar(sW) : null;
+        if (tg) for (let sp = -0.75; sp <= 0.76; sp += 0.15) { swing(sp); for (let a1 = -0.1; a1 <= 0.9; a1 += 0.1) for (let a2 = 0; a2 <= 1.6; a2 += 0.16) { const th = [a1, a1 + a2, a1 + a2 * 1.5]; _p.copy(fg.P0); for (let i = 0; i < fg.n; i++) { const c = Math.cos(th[i]), s = Math.sin(th[i]); rot(_s[0], fg.v[i], fg.k, c, s); if (i === fg.n - 1) { rot(_w[0], fg.w[i], fg.k, c, s); _p.addScaledVector(_s[0], 0.6).addScaledVector(_w[0], (fg.F.c[i] + fg.F.r[i]) * hs); } else _p.add(_s[0]); } const c = _p.distanceTo(tg) + 0.004 * a2; if (c < tc) { tc = c; t1 = a1; t2 = a2; ts = sp; } } }
+        swing(0); C.trg = { b1, bs, t1, t2, ts, n: nW.clone(), k: kW.clone(), has: !!tg, miss: tg ? tc : 0 };
+        swing(bs); fingerBars(fg, [b1, 0.12, 0.1], C.bars); fingerCost(f, fg, b1, 0.12, 0.1, o.obs); C.gaps.Index = G[0]; C.pen = Math.max(C.pen, G[3]); swing(0);
+        continue; }
+      solveFinger(f, fg, o.obs, res);
+      if (res.pad > 0.006 && prevA) { const a2 = fg.n === 3 ? prevA : [Math.min(1.65, prevA[0] + 0.1), Math.min(1.5, prevA[1] + 0.5 * prevA[2]), 0]; fingerCost(f, fg, a2[0], a2[1], a2[2], o.obs); if (G[3] <= 0) { res.a = a2.slice(); res.pad = G[0]; res.pen = 0; } }   // a finger that reaches nothing (the little finger past the end of a forend) closes with the finger beside it instead of hanging open
+      prevA = res.a; const kWf = P3().copy(fg.k).transformDirection(gm.matrixWorld);
+      turnWorld(fg.bs[0], kWf, res.a[0]); turnWorld(fg.bs[1], kWf, res.a[1]); if (fg.bs[2]) turnWorld(fg.bs[2], kWf, res.a[2]);
+      fingerBars(fg, res.a, C.bars); C.gaps[fn] = res.pad; (C.pens || (C.pens = {}))[fn] = res.pen; (C.ang || (C.ang = {}))[fn] = res.a.slice(); C.pad = Math.max(C.pad, res.pad); C.pen = Math.max(C.pen, res.pen); }
+    // the thumb: swung in the palm's plane and across it, then bent, to lie on the gun without crossing it or the fingers
+    { const fg = fingerOf(B, side, 'Thumb', toGun, sW, nG, hs, {}); if (fg) { const pc = P3().copy(hW).lerp(mW, 0.6).addScaledVector(nW, 0.02).applyMatrix4(toGun).multiplyScalar(sW), iG = i1.getWorldPosition(P3()).applyMatrix4(toGun).multiplyScalar(sW);
+      const sAb = _t.crossVectors(nG, fg.v[0]).dot(P3().copy(iG).sub(fg.P0)) > 0 ? 1 : -1, sOp = _t.crossVectors(fG, fg.v[0]).dot(nG) > 0 ? 1 : -1, kt = P3().crossVectors(fg.v[1], P3().copy(pc).sub(fg.P0).sub(fg.v[0])).normalize(), wt = fg.v.map((v) => P3().crossVectors(kt, v).normalize());
+      const own = C.bars.slice(0, 42).concat(o.obs || []), F = fg.F, n = fg.n, R = _R; let best = [0.3, 0.45, 0.25], bc = Infinity; const gp = [0, 0];
+      const cost = (ab, op, fl) => { const c1 = Math.cos(ab * sAb), s1 = Math.sin(ab * sAb), c2 = Math.cos(op * sOp), s2 = Math.sin(op * sOp), tw = (o2, v) => rot(o2, rot(_o, v, nG, c1, s1), fG, c2, s2); tw(_k2, kt); let pen = 0, pad = GCAP, mid = GCAP;
+        tw(R[0], fg.v[0]); let x0 = fg.P0.x + R[0].x, y0 = fg.P0.y + R[0].y, z0 = fg.P0.z + R[0].z;
+        for (let i = 1; i < n; i++) { const a = i === 1 ? fl : fl * 1.7, c = Math.cos(a), s = Math.sin(a); tw(_p, fg.v[i]); rot(R[1], _p, _k2, c, s); tw(_p, wt[i]); rot(R[2], _p, _k2, c, s); const co = F.c[i] * hs, r = F.r[i] * hs, ts = n === 2 ? [0.2, 0.45, 0.7, 1] : i === 1 ? [0.35, 0.75] : [0.4, 1];
+          for (const t of ts) { const x = x0 + R[1].x * t + R[2].x * co, y = y0 + R[1].y * t + R[2].y * co, z = z0 + R[1].z * t + R[2].z * co; let d = fieldAt(f, x, y, z); for (let q = 0; q < own.length; q += 7) { const e = segDist(x, y, z, own, q) - own[q + 6]; if (e < d) d = e; } const g = d - r; if (g < -TOL) pen += -TOL - g; if (i === n - 1 && t >= (n === 2 ? 0.7 : 0.4)) pad = Math.min(pad, g); else mid = Math.min(mid, g); }
+          x0 += R[1].x; y0 += R[1].y; z0 += R[1].z; }
+        gp[0] = pad; gp[1] = pen; return 3 * pen + Math.max(0, pad) + 0.4 * Math.max(0, mid) + 0.008 * ((ab - 0.2) ** 2 + (op - 0.3) ** 2 + (fl - 0.2) ** 2); };   // (kept to what a thumb does at ease: it lies on the gun where it can, and is never thrown out sideways to clear it; its root is pressed into what the palm holds)
+      for (let ab = -0.15; ab <= 0.61; ab += 0.15) for (let op = 0; op <= 0.91; op += 0.15) for (let fl = -0.1; fl <= 0.71; fl += 0.16) { const c = cost(ab, op, fl); if (c < bc) { bc = c; best = [ab, op, fl]; } }
+      for (let st = 0.07; st > 0.03; st /= 2) { const b0 = best.slice(); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) { if (!i && !j && !k) continue; if (b0[1] + j * st < 0 || b0[1] + j * st > 0.95 || b0[0] + i * st < -0.2 || b0[0] + i * st > 0.65) continue; const c = cost(b0[0] + i * st, b0[1] + j * st, b0[2] + k * st); if (c < bc) { bc = c; best = [b0[0] + i * st, b0[1] + j * st, b0[2] + k * st]; } } }
+      cost(best[0], best[1], best[2]); C.gaps.Thumb = gp[0]; (C.pens || (C.pens = {})).Thumb = gp[1]; (C.ang || (C.ang = {})).Thumb = best.slice(); C.pen = Math.max(C.pen, gp[1]); C.padThumb = gp[0];
+      const ktW = P3().copy(kt).transformDirection(gm.matrixWorld); turnWorld(fg.bs[0], nW, best[0] * sAb); turnWorld(fg.bs[0], fW, best[1] * sOp);
+      ktW.applyAxisAngle(nW, best[0] * sAb).applyAxisAngle(fW, best[1] * sOp); turnWorld(fg.bs[1], ktW, best[2]); if (fg.bs[2]) turnWorld(fg.bs[2], ktW, best[2] * 0.7); } }
+    for (let i = 0; i < ALL.length; i++) { const b = B[side + 'Hand' + ALL[i]]; if (b) C.q[i].copy(b.quaternion); } C.ok = true;
+  } else for (let i = 0; i < ALL.length; i++) { const b = B[side + 'Hand' + ALL[i]]; if (b) b.quaternion.copy(C.q[i]); }
+  if (C.trg && o.trigger !== undefined) {   // the trigger finger between its two solved places
+    const T = C.trg, k = T.has ? Math.max(0, Math.min(1, o.trigger)) : 0, b1 = B[side + 'HandIndex1'], b2 = B[side + 'HandIndex2'], b3 = B[side + 'HandIndex3'], e = k * k * (3 - 2 * k);
+    for (const [j, b] of [[3, b1], [4, b2], [5, b3]]) if (b) b.quaternion.copy(C.q[j]); hand.updateMatrixWorld(true);
+    // (the stored axes are the hand's as it was solved; the hand has not moved on the gun since)
+    const nW = _a.copy(T.n), kW = _b.copy(T.k); if (same) { /* same hand pose relative to the gun, but the gun may have moved in the world: take the axes from the hand again */ const hW = hand.getWorldPosition(P3()), fW = m1.getWorldPosition(P3()).sub(hW).normalize(), ac = i1.getWorldPosition(P3()).sub(p1.getWorldPosition(P3())); nW.crossVectors(fW, ac).normalize().multiplyScalar(side === 'Left' ? 1 : -1); kW.crossVectors(nW, fW).normalize(); }
+    const sp = T.bs + (T.ts - T.bs) * e, a1 = T.b1 + (T.t1 - T.b1) * e, a2 = 0.12 + (T.t2 - 0.12) * e, a3 = 0.1 + (T.t2 * 0.5 - 0.1) * e;
+    turnWorld(b1, nW, sp); kW.applyAxisAngle(nW, sp); if (_c.crossVectors(kW, b2.getWorldPosition(P3()).sub(b1.getWorldPosition(P3()))).dot(nW) < 0) kW.negate();
+    turnWorld(b1, kW, a1); turnWorld(b2, kW, a2); if (b3) turnWorld(b3, kW, a3); }
+  hand.updateMatrixWorld(true); return true;
+}

@@ -10,6 +10,7 @@ import { glowMask, glowify, gunSurface } from './models.js';
 import { loadGLB, modelManifest, modelFile, texTierKey } from './glb.js';
 import { personReady, personMeshes, personClips } from './people.js';
 import { tpRecoilStep } from './vmanim.js';
+import { graspHand, gunGap } from './grasp.js';
 import { woundPose } from './hurt.js';
 
 let D = null, P = null;
@@ -1016,7 +1017,7 @@ const CAL = new Map();
 // head, collar bone and back go to the stock; ride: the pocket's share of the shoulder's shrug; toe: a high-sighted gun mounts by the toe of its plate;
 // r*: the firing palm on the grip (right, up, forward of the socket; its line; wrist give; elbow flare); l*: the support hand (palm's angle round the
 // handguard, sideways wrist bend, elbow, knuckle's place, reach as a share of the arm, how much a short reach turns the body); cup: a holding knuckle's least bend
-export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.5, clav: 0.2, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.15, lphiLo: 0.05, lphiHi: 0.5, lext: 0.07, lextMax: 0.33, lsoft: 0.9, lgap: 0.011, lrad: 0.65, ltip: 0.5, lsig: 0, ldev: 0.17, lpx: -0.16, lk: -0.4, lkB: 0.9, lfan: 0.25, helix: 0.35, iter: 6, lreach: 0.95, lblade: 1.3, cup: 0.45, hipUp: 0.14 };
+export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.5, clav: 0.2, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.15, lphiLo: 0.05, lphiHi: 0.5, lext: 0.07, lextMax: 0.33, lsoft: 0.9, lgap: 0.011, lrad: 0.65, ltip: 0.5, lsig: 0, ldev: 0.17, lpx: -0.16, lk: -0.4, lkB: 0.9, lfan: 0.25, helix: 0.35, iter: 6, lreach: 0.95, lblade: 1.3, cup: 0.45, hipUp: 0.14, rpx: 0.03, kgap: 0.019, kgapL: 0.02, rphi: 0.32, rtx: 0.3, rnz: 0.33, ptx: -0.05, lkG: 1.45 };
 function bodyCal(r) {
   let key = '', first = null; r.root.traverse((o) => { if (o.isSkinnedMesh && o.geometry.attributes.skinIndex && !first) { first = o; key = o.geometry.uuid; } });
   let c = CAL.get(key); if (c) return c;
@@ -1392,7 +1393,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
       r.wrapL = { p: V().copy(fore).addScaledVector(Y, 0.053), d: V().copy(dir), rad: 0.024 };   // the handguard, palm under it
       reachPalm(r, 'Left', fore, V().copy(X).addScaledVector(dir, 0.35).addScaledVector(Y, 0.2), Y,
         B.LeftArm.getWorldPosition(V()).addScaledVector(up, -0.7).addScaledVector(rt, -0.35).addScaledVector(fw, -0.05));   // elbow down at the side, bent ~90 degrees
-      r.restGrip = true;
+      r.restGrip = true; r.graspGun = gm;
     } else if (armed && cat !== 'knife' && cat !== 'grenade' && cat !== 'c4') holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone);
     else if (armed && r.human !== undefined && B.RightForeArm && B.LeftForeArm) heldPose(r, cat, ap, dt, tg, gm);   // knife, grenade, bomb: up in the hand, readable
     else {   // (the simple rigs) carried in the right hand as animated
@@ -1405,11 +1406,15 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   } else if (!emote && !r.dead && r.soldier && B.Hips) armsFree(r, dt, crouch);   // nothing in the hands
   const swap = !r.dead && !emote ? swapArms(r, dt, tg, gm) : 0;   // a change of weapon: the arms carry over from where they were
   if (r.human && !r.dead && !emote && gm) {   // the hands close round what they hold, like a person's grip
-    if (r.restGrip && r.wrapL && !swap) wrapHand(r, 'Left', r.wrapL); else if ((tg.userData || {}).cat !== 'knife') curlHand(r, 'Left', 0.55);
-    if (r.restGrip && r.wrapR && !swap) wrapHand(r, 'Right', r.wrapR); else if (r.restGrip) curlHand(r, 'Right', 0.95);
-    if (r._gd && r._gun === gm && !swap && r.wrapR) triggerFinger(r, Math.max(0, Math.min(1, ((r.aimK || 0) - 0.75) / 0.2)));   // off the trigger until he fires
+    // a real gun model (its grip measured: models/manifest.json hands): each finger is folded onto the gun's own surface (grasp.js); the firing hand first, so the other can lie over its fingers on a pistol. The built stand-in guns keep the fold round a bar below
+    const gg = r.restGrip && !swap && r.graspGun === gm && gm.userData.hand ? gm : null, fireK = Math.max(0, Math.min(1, ((r.aimK || 0) - 0.75) / 0.2)), Hd = gg ? gm.userData.hand : null;
+    const gR = !!(gg && r.wrapR) && graspHand(r, 'Right', gm, { trigger: r._gun === gm ? fireK : 0, trig: Hd ? gm.localToWorld(V().set(0.004 / gm.scale.x, Hd.trig[0], Hd.trig[1])) : null });
+    const gL = !!(gg && r.wrapL) && graspHand(r, 'Left', gm, { obs: r.wrapL.onHand && gR ? r.grasp.Right.bars : null });
+    if (gL) { /* closed on the gun */ } else if (r.restGrip && r.wrapL && !swap) wrapHand(r, 'Left', r.wrapL); else if ((tg.userData || {}).cat !== 'knife') curlHand(r, 'Left', 0.55);
+    if (gR) { /* closed on the gun */ } else if (r.restGrip && r.wrapR && !swap) wrapHand(r, 'Right', r.wrapR); else if (r.restGrip) curlHand(r, 'Right', 0.95);
+    if (!gR && r._gd && r._gun === gm && !swap && r.wrapR) triggerFinger(r, fireK);   // off the trigger until he fires
   }
-  r.restGrip = false; r.wrapL = r.wrapR = null;
+  r.restGrip = false; r.wrapL = r.wrapR = null; r.graspGun = null;
   if (r.reloadT > 0) r.reloadT -= dt;
   if (!r.dead && !emote && B.Head) limitJoints(r, NECK_ROM);   // the neck and head inside a person's range, whatever the holds asked of them
   if (r.wound && !emote) { woundPose(r, dt, ik2, turnWorld, rotateWorld); if (r.wound.fd > 0 && !r.rd) ragdollTrack(r, dt); }   // hit: a hand to the wound, a body that gives at the knees (hurt.js); while it folds, where its joints are is noted, so the limp body starts with their speed
@@ -1440,6 +1445,7 @@ const EYE = new THREE.Vector3(0.032, 0.115, -0.105);   // the right eye from the
 const _Fe = new THREE.Quaternion(), _Fc = new THREE.Quaternion(), _hq = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
 const eyeAt = (r, o) => o.copy(EYE).applyQuaternion(frameOf(r, r.bones.Head, _Fe)).add(r.bones.Head.getWorldPosition(_t6));
 const ease = (x) => x * x * (3 - 2 * x), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const LKB = (gm) => (gm.userData.hand ? HT.lkG : HT.lkB);   // how far across the handguard the fingers' first joints go (in half widths): with the gun's surface known (grasp.js), past the far edge, so the fingers can stand up its far side
 function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
   const B = r.bones, S = gm.userData.sock || {}, s = gm.scale.x, R0 = S.R ? S.R.position : (gm.userData.grip || V().set(0, 0, 0)), stock = !!S.B && (S.B.position.z - R0.z) * s > 0.12;
   const pistol = cat === 'pistol' || cat === 'zeus' || (!(S.L && S.L.visible !== false) && !(S.B && (S.B.position.z - R0.z) * s > 0.2)), heavy = cat === 'sniper' || cat === 'heavy', gq = _gq.copy(r.g.getWorldQuaternion(_q2.identity())), up = V().set(0, 1, 0);
@@ -1463,7 +1469,7 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
   const eye = V(), sgt = V(), miss = V();
   if (pistol) {
     eyeAt(r, eye); off(Ek, sgt);
-    const shR = B.RightArm.getWorldPosition(V()), reach = 0.965 * (shR.distanceTo(B.RightForeArm.getWorldPosition(_t1)) + B.RightForeArm.getWorldPosition(_t1).distanceTo(B.RightHand.getWorldPosition(_t2))) + 0.07;   // (the palm's middle is 7 cm past the wrist)
+    const shR = B.RightArm.getWorldPosition(V()), reach = 0.965 * (shR.distanceTo(B.RightForeArm.getWorldPosition(_t1)) + B.RightForeArm.getWorldPosition(_t1).distanceTo(B.RightHand.getWorldPosition(_t2))) + (gm.userData.hand ? 0.025 : 0.07);   // (the palm's middle is 7 cm past the wrist)
     const gA = V().copy(eye).addScaledVector(dirA, 0.66).sub(sgt);   // the sights on the eye line, as far out as the arms go
     for (let k = 0; k < 30 && gA.distanceTo(shR) > reach; k++) gA.addScaledVector(dirA, -0.01);   // with the elbows unlocked (bent ~30 degrees)
     const chest = top.getWorldPosition(V()), gR = V().copy(chest).addScaledVector(fwv, 0.31).addScaledVector(up, -0.25).addScaledVector(rtv, 0.03);   // low ready: both arms out and down, the gun in front of the belt, along the forearms
@@ -1513,13 +1519,28 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
   (r._gd || (r._gd = new THREE.Vector3())).copy(dir); (r._gu || (r._gu = new THREE.Vector3())).copy(yA); r._gun = gm;
   r.wrapR = { p: V().copy(grip), d: V().copy(yA).multiplyScalar(-0.988).addScaledVector(dir, -0.156).normalize(), rad: pistol ? 0.019 : 0.022 };
   // the firing hand: the palm lies on the grip's right side with its heel behind the back strap, the knuckles stand in a row down the front strap (along the grip's own rake), so the hand's line runs forward along the bore; the wrist cocks to get there, as it does on a real rifle
+  const Hd = gm.userData.hand, hlR = B.RightHandMiddle1 ? B.RightHand.getWorldPosition(_t2).distanceTo(B.RightHandMiddle1.getWorldPosition(_t4)) : 0.1; r.graspGun = gm;
+  if (r.snapGun !== gm) { r.snapGun = gm; r.snapR = r.snapL = 0; }
+  if (Hd) {   // the real model's own grip (models/manifest.json hands, measured by tools/guns/holds.mjs): the middle finger's knuckle goes on the grip's right side directly under the trigger guard, so the middle, ring and little fingers wrap the grip below the guard and the index lies along the frame beside it; the hand's line runs forward, tipped down by a third of the grip's rake (the wrist of a stock is taken from above and behind, a pistol grip from straight behind) and 17 degrees outward, the palm turned to face forward as well as in: the heel and the web of the hand come round behind the grip and the thumb can cross to its far side (a palm laid flat on the grip's side left the thumb nowhere to go)
+    const mk = gm.localToWorld(V().set(0, Hd.mk[0], Hd.mk[1])), ph = HT.rphi * Math.acos(clamp(Hd.n[1], -1, 1)) * (Hd.n[0] >= 0 ? 1 : -1) + 0.06;
+    r.lastMiss = reachPalm(r, 'Right', mk.addScaledVector(xA, HT.rpx + (r.snapR || 0)), V().copy(dir).multiplyScalar(Math.cos(ph)).addScaledVector(yA, -Math.sin(ph)).addScaledVector(xA, Hd.wrist ? -0.05 : HT.rtx), V().copy(xA).negate().addScaledVector(dir, Hd.wrist ? 0 : HT.rnz).addScaledVector(yA, Hd.wrist ? -0.35 : 0),
+      V().copy(shR).addScaledVector(up, -1).addScaledVector(xA, flare).addScaledVector(dir, -0.25), pistol ? 0.3 : HT.rst, 0, 0.45 * hlR);
+    if (B.RightHandMiddle1) { const d = gunGap(gm, B.RightHandMiddle1.getWorldPosition(_t1)); r.snapR = clamp((r.snapR || 0) - (d - HT.kgap) * 0.5, -0.025, 0.03); }   // the palm against the grip's side: the knuckle's bone a palm's thickness off the surface (found over the next frames)
+  } else
   r.lastMiss = reachPalm(r, 'Right', V().copy(grip).addScaledVector(xA, pistol ? 0.03 : HT.rx).addScaledVector(yA, pistol ? -0.012 : HT.ry).addScaledVector(dir, pistol ? 0 : HT.rz), V().copy(dir).addScaledVector(yA, pistol ? 0.12 : HT.rfy).addScaledVector(xA, pistol ? -0.22 : HT.rfx), V().copy(xA).negate(),
     V().copy(shR).addScaledVector(up, -1).addScaledVector(xA, flare).addScaledVector(dir, -0.25), pistol ? 0.3 : HT.rst);   // elbow down and a little out
   { const ms = r.lastMiss; if (ms && ms.lengthSq() > 1e-4) { grip.add(ms); if (r.wrapR) r.wrapR.p.add(ms); tg.position.copy(grip); r.g.worldToLocal(tg.position); tg.updateMatrixWorld(true); r.holdErr.Right = 0; } }   // the arm came up short: the gun goes to the hand (never a gap)
   r.restGrip = true;
   const hasFore = !pistol && S.L && S.L.visible !== false;
   let fore, fW, nW, lw = null; const hlL = B.LeftHandMiddle1 ? B.LeftHand.getWorldPosition(_t2).distanceTo(B.LeftHandMiddle1.getWorldPosition(_t4)) : 0.1;
-  if (!hasFore) { fore = V().copy(grip).addScaledVector(xA, -0.045).addScaledVector(yA, -0.03).addScaledVector(dir, 0.01); fW = V().copy(dir).addScaledVector(yA, -0.15); nW = V().copy(xA); }   // a pistol (or a gun with nothing in front of the grip): the other hand wraps the firing hand
+  let vert = hasFore && Hd && Hd.vert && Hd.vfore ? 1 : 0, onHand = false;
+  if (vert) { const la = shL.distanceTo(B.LeftForeArm.getWorldPosition(_t1)) + B.LeftForeArm.getWorldPosition(_t1).distanceTo(B.LeftHand.getWorldPosition(_t2)); if (Hd.fore && gm.localToWorld(_t3.set(0, Hd.vfore[0], Hd.vfore[1])).addScaledVector(dir, -0.95 * hlL).addScaledVector(xA, -0.01).distanceTo(shL) > 0.93 * la) vert = 0; r.vertGap = _t3.distanceTo(shL) / la; }   // (out of this arm's reach: the hand takes the gun's underside behind it instead)
+  if (!hasFore && Hd) { const ag = V().copy(yA).multiplyScalar(Hd.a[0]).addScaledVector(dir, -Hd.a[1]); onHand = true;   // a pistol (or a gun with nothing in front of the grip): the other hand wraps the firing hand: its knuckles in front of the grip's left edge a finger lower, its palm on the grip's left side and the firing hand's fingertips
+    fore = gm.localToWorld(V().set(0, Hd.mk[0], Hd.mk[1])).addScaledVector(ag, 0.03).addScaledVector(dir, 0.024).addScaledVector(xA, -(0.03 + (r.snapL || 0))); fW = V().copy(dir).addScaledVector(yA, -0.25).addScaledVector(xA, HT.ptx); nW = V().copy(xA).addScaledVector(dir, 0.3); }
+  else if (!hasFore) { fore = V().copy(grip).addScaledVector(xA, -0.045).addScaledVector(yA, -0.03).addScaledVector(dir, 0.01); fW = V().copy(dir).addScaledVector(yA, -0.15); nW = V().copy(xA); }
+  else if (vert) {   // a vertical grip under the muzzle (MP9, MP7, AUG): held like the firing grip, from the other side
+    fore = gm.localToWorld(V().set(0, Hd.vfore[0], Hd.vfore[1])).addScaledVector(xA, -(HT.rpx + (r.snapL || 0))); fW = V().copy(dir).addScaledVector(yA, -0.1).addScaledVector(xA, -HT.rtx); nW = V().copy(xA).addScaledVector(dir, HT.rnz);
+    lw = { p: gm.localToWorld(V().set(0, Hd.vfore[0], Hd.vfore[1])), d: V().copy(yA).negate(), rad: 0.02 }; r.slideL = r.slideAll = r.shortL = 0; }
   else {
     // the other hand takes the handguard as a hand takes a bar: the palm against its underside, a little to the near side, the fingers
     // going under and up the far side, the thumb up the near side. The hand's line may swing in the palm's plane to lie along the
@@ -1551,23 +1572,26 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
       for (let k = k0 - 2; k <= k0 + 2; k++) if (k >= 0 && k < pf.u.length && pf.u[k] !== null && pf.l[k] + pf.r[k] > 16) { _pfU[n] = pf.u[k]; _pfW[n] = (pf.l[k] + pf.r[k]) / 2; _pfC[n] = (pf.r[k] - pf.l[k]) / 2; _pfT[n++] = pf.t[k]; }
       if (n > 2) { const md = (a) => { for (let i = 1; i < n; i++) { const x = a[i]; let j = i - 1; for (; j >= 0 && a[j] > x; j--) a[j + 1] = a[j]; a[j + 1] = x; } return a[n >> 1] * 0.001; }, u = md(_pfU), w = clamp(md(_pfW) * s, 0.012, 0.038), c = md(_pfC), top = md(_pfT), k = 1 - clamp(hR * 4, 0, 1);
         hw2 = clamp(w, 0.015, 0.03); const h = clamp((top - u) * s, 2 * hw2, 0.085), d1 = gm.localToWorld(_t1.set(c, u + hw2 / s, lp.z)).sub(cx);
-        cx.addScaledVector(d1, k); fore.addScaledVector(d1, k).addScaledVector(e, (hw2 - hw) * k).addScaledVector(t, ((r.lkE ?? HT.lkB) * hw2 - HT.lk * hw) * k); box = { u: V().copy(yA), w, h, r: Math.min(0.009, w * 0.6), off: h / 2 - hw2 }; } }
+        cx.addScaledVector(d1, k); fore.addScaledVector(d1, k).addScaledVector(e, (hw2 - hw) * k).addScaledVector(t, ((r.lkE ?? LKB(gm)) * hw2 - HT.lk * hw) * k); box = { u: V().copy(yA), w, h, r: Math.min(0.009, w * 0.6), off: h / 2 - hw2 }; } }
     lw = { p: cx, d: V().copy(dir), rad: hw2 * HT.lrad, lim: lim2, sl, tip: HT.ltip, box };
   }
   if (RS && B.Hips) {   // reload, by class of weapon: the left hand goes to the mag pouch and brings a fresh one up; a shotgun's hand feeds the port under the receiver; a belt-fed's goes over the feed cover
     const to = RS.to === 'port' ? V().copy(grip).addScaledVector(dir, 0.1).addScaledVector(yA, -0.07).addScaledVector(xA, -0.03) : RS.to === 'top' ? V().copy(grip).addScaledVector(dir, 0.12).addScaledVector(yA, 0.11).addScaledVector(xA, -0.04) : B.Hips.getWorldPosition(V()).addScaledVector(rtv, -0.18).addScaledVector(up, 0.05);
     fore.lerp(to, RS.to === 'pouch' ? rOut : Math.min(1, rOut * 1.6));
   }
-  r.wrapL = r.reloadT > 0 ? null : !hasFore ? { p: V().copy(grip), d: V().copy(r.wrapR.d), rad: 0.042 } : lw;   // pistol: round the firing hand
+  r.wrapL = r.reloadT > 0 ? null : !hasFore ? { p: V().copy(grip), d: V().copy(r.wrapR.d), rad: 0.042, onHand } : lw;   // pistol: round the firing hand
   const lpole = V().copy(shL).addScaledVector(up, -1).addScaledVector(xA, hasFore ? HT.lpx : -0.4).addScaledVector(dir, hasFore ? 0.1 : -0.25);
-  reachPalm(r, 'Left', fore, fW, nW, lpole, RS ? 0.3 + 1.4 * Math.min(1, rOut * 1.6) : hasFore ? (hR > 0.5 ? 1.1 * hR : 0) : 0.4, hasFore && !RS ? HT.ldev : 0, hasFore && !RS ? 0.45 * hlL * (1 - hR) : 0);   // (the bar lies across the roots of the fingers, not the middle of the palm)   // elbow down under the gun
-  if (hasFore && !RS && lw && B.LeftForeArm && B.LeftHand) {   // the palm's angle round the handguard for the next frame: the one that leaves the wrist bent back by HT.lext and no more
+  const under = hasFore && !vert;   // the palm under a handguard
+  if (under && !RS && Hd && lw) { fore.addScaledVector(nW, r.snapL || 0); }   // (pressed up against it: see below)
+  reachPalm(r, 'Left', fore, fW, nW, lpole, RS ? 0.3 + 1.4 * Math.min(1, rOut * 1.6) : under ? (hR > 0.5 ? 1.1 * hR : 0) : 0.4, under && !RS ? HT.ldev : 0, under && !RS ? 0.45 * hlL * (1 - hR) : !under && Hd && !RS ? 0.45 * hlL : 0);
+  if (Hd && !RS && B.LeftHandMiddle1 && r.wrapL) { const ob = onHand && r.grasp && r.grasp.Right ? r.grasp.Right.bars : null, d = Math.min(gunGap(gm, B.LeftHandMiddle1.getWorldPosition(_t1), ob), under && B.LeftHandIndex1 ? gunGap(gm, B.LeftHandIndex1.getWorldPosition(_t1), ob) + 0.002 : 9), k = under ? 1 : -1; r.snapL = clamp((r.snapL || 0) + k * (d - (onHand ? 0.03 : HT.kgapL)) * 0.5, -0.03, 0.035); }   // the palm on the gun (a pistol: on the firing hand's fingers): the knuckle's bone a palm's thickness off what it holds   // (the bar lies across the roots of the fingers, not the middle of the palm)   // elbow down under the gun
+  if (under && !RS && lw && B.LeftForeArm && B.LeftHand) {   // the palm's angle round the handguard for the next frame: the one that leaves the wrist bent back by HT.lext and no more
     const fa = B.LeftHand.getWorldPosition(_t1).sub(B.LeftForeArm.getWorldPosition(_t3)).normalize(), A = fa.dot(yA), Bx = fa.dot(xA), R = Math.hypot(A, Bx), want = clamp(R > 1e-4 ? Math.atan2(Bx, A) - Math.acos(Math.min(1, Math.sin(HT.lext) / R)) : HT.lphi, HT.lphiLo, HT.lphiHi), k = r.lphi === undefined ? 1 : Math.min(1, dt * 12);
     r.lphi = (r.lphi ?? want) + (want - (r.lphi ?? want)) * k; }
-  if (hasFore && !RS && lw && lw.box && B.LeftArm && B.LeftForeArm) {   // reaching that far across, the upper arm may cross the chest further than a shoulder goes (aiming up, a long gun): the knuckles come back towards the near edge until it does not
-    const un = B.LeftForeArm.getWorldPosition(_t1).sub(B.LeftArm.getWorldPosition(_t3)).normalize(), lift = Math.acos(clamp(-un.dot(cU), -1, 1)) * 57.2958, ac = lift > 60 && lift < 125 ? Math.atan2(un.dot(cF), -un.dot(cR)) * 57.2958 : 0, e0 = r.lkE ?? HT.lkB;
-    r.lkE = ac > 130 ? Math.max(HT.lk, e0 - Math.min(0.2, (ac - 130) * 0.04)) : ac < 124 ? Math.min(HT.lkB, e0 + 0.03) : e0; }
-  if (hasFore && !RS && lw) {   // the wrist is where the solved hand puts it, not where it was guessed: an arm that ended straighter than asked slides the hand back by the difference and closes again (the extra is kept for this gun, and eases off when the arm has room)
+  if (under && !RS && lw && lw.box && B.LeftArm && B.LeftForeArm) {   // reaching that far across, the upper arm may cross the chest further than a shoulder goes (aiming up, a long gun): the knuckles come back towards the near edge until it does not
+    const un = B.LeftForeArm.getWorldPosition(_t1).sub(B.LeftArm.getWorldPosition(_t3)).normalize(), lift = Math.acos(clamp(-un.dot(cU), -1, 1)) * 57.2958, ac = lift > 60 && lift < 125 ? Math.atan2(un.dot(cF), -un.dot(cR)) * 57.2958 : 0, e0 = r.lkE ?? LKB(gm);
+    r.lkE = ac > 130 ? Math.max(HT.lk, e0 - Math.min(0.2, (ac - 130) * 0.04)) : ac < 124 ? Math.min(LKB(gm), e0 + 0.03) : e0; }
+  if (under && !RS && lw) {   // the wrist is where the solved hand puts it, not where it was guessed: an arm that ended straighter than asked slides the hand back by the difference and closes again (the extra is kept for this gun, and eases off when the arm has room)
     const la = B.LeftArm.getWorldPosition(_t1).distanceTo(B.LeftForeArm.getWorldPosition(_t3)) + _t3.distanceTo(B.LeftHand.getWorldPosition(_t2)), ext = _t1.distanceTo(_t2) / la, want = HT.lreach - 0.03 * hR, room = lw.lim - lw.sl;
     if (ext > want + 0.012 && room > 0.002) { const d = Math.min(room, (ext - want) * la * 1.4); fore.addScaledVector(dir, -d); lw.p.addScaledVector(dir, -d); r.slideL += d; r.extraL = (r.extraGun === gm ? r.extraL || 0 : 0) + d; r.extraGun = gm; reachPalm(r, 'Left', fore, fW, nW, lpole, 0, HT.ldev, 0.45 * hlL * (1 - hR)); }
     else if (ext < want - 0.03 && r.extraL) r.extraL *= 0.97;
