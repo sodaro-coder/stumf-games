@@ -900,20 +900,20 @@ function stanceStep(r, dt, cls, cat, sp, crouch, air, rest, prone, kneel) {
   const W = _SW, a = r.hA || 0, run = /^run/.test(r.base) && !crouch, mv = sp > 0.3, set = (bH, bC, lH, lS, cuR = 0, cfR = 0, cuL = 0, cfL = 0) => { W.bH = bH; W.bC = bC; W.lH = lH; W.lS = lS; W.cuR = cuR; W.cfR = cfR; W.cuL = cuL; W.cfL = cfL; };
   if (prone > 0.5) set(0, 0, 0, -0.32, 0.1, 0.2, 0.1, 0.2);
   else if (kneel) set(0, 0, 0.1, 0.22);
-  else if (rest || cls === 'none') { if (crouch) set(0, 0, 0.2, 0.3); else if (run) set(0, 0, 0.1, 0.2); else set(0, 0, 0.02, mv ? 0.06 : 0.035); }
+  else if (rest || cls === 'none') { if (crouch) set(0, 0, mv ? 0.1 : 0.2, mv ? 0.36 : 0.3); else if (run) set(0, 0, 0.16, 0.16); else set(0, 0, 0.02, mv ? 0.06 : 0.035); }
   else if (cls === 'long') {
-    if (crouch) set(mv ? 0.1 : 0.32, mv ? 0.14 : 0.2, 0.18, 0.3);
+    if (crouch) set(mv ? 0.1 : 0.32, mv ? 0.14 : 0.2, mv ? 0.1 : 0.18, mv ? 0.34 : 0.3);
     else if (air) set(0.1, 0.14, 0.05, 0.15);
-    else if (run) set(0, 0.1, 0.12, 0.24);
+    else if (run) set(0, 0.1, 0.16, 0.22);
     else if (mv) set(0.08, 0.14, 0.07, 0.17);
     else set(0.32, 0.2, 0.05, 0.15 + 0.04 * a);   // the hips and feet bladed, the shoulders nearly square behind the gun (turned as far as the hips, the chest carries the butt out past the eye: 23 cm off the middle, measured)
     if (cat === 'sniper' || cat === 'heavy') { W.lS += 0.04; W.bH += 0.06; }   // a heavy gun is held lower and tighter, the body more behind it
     W.cuR = 0.1 + 0.14 * a; W.cfR = 0.22 + 0.1 * a; W.cuL = 0.05; W.cfL = 0.42;   // the firing shoulder shrugs up into the stock, the other reaches for the handguard
   } else if (cls === 'pistol') {
-    if (crouch) set(0.08, 0.08, 0.18, 0.28); else if (run) set(0, 0, 0.12, 0.22); else if (mv) set(0, 0.05, 0.06, 0.13); else set(0.1, 0.1, 0.04, 0.1 + 0.04 * a);
+    if (crouch) set(0.08, 0.08, mv ? 0.1 : 0.18, mv ? 0.34 : 0.28); else if (run) set(0, 0, 0.16, 0.2); else if (mv) set(0, 0.05, 0.06, 0.13); else set(0.1, 0.1, 0.04, 0.1 + 0.04 * a);
     W.cuR = W.cuL = 0.04 + 0.06 * a; W.cfR = W.cfL = 0.1 + 0.2 * a;   // both shoulders roll forward behind the gun
-  } else if (cls === 'knife') { if (crouch) set(0.2, 0.25, 0.18, 0.28); else if (run) set(0, 0.08, 0.12, 0.22); else if (mv) set(0.05, 0.15, 0.07, 0.17); else set(0.25, 0.3, 0.06, 0.16); W.cfR = W.cfL = 0.06; }
-  else { if (crouch) set(0.1, 0.15, 0.18, 0.28); else if (run) set(0, 0, 0.12, 0.2); else set(mv ? 0 : 0.12, mv ? 0.05 : 0.15, 0.04, 0.1); W.cfR = W.cfL = 0.08; }   // a grenade, the bomb
+  } else if (cls === 'knife') { if (crouch) set(mv ? 0.05 : 0.2, mv ? 0.15 : 0.25, mv ? 0.1 : 0.18, mv ? 0.34 : 0.28); else if (run) set(0, 0.08, 0.16, 0.2); else if (mv) set(0.05, 0.15, 0.07, 0.17); else set(0.25, 0.3, 0.06, 0.16); W.cfR = W.cfL = 0.06; }
+  else { if (crouch) set(0.1, 0.15, mv ? 0.1 : 0.18, mv ? 0.34 : 0.28); else if (run) set(0, 0, 0.16, 0.18); else set(mv ? 0 : 0.12, mv ? 0.05 : 0.15, 0.04, 0.1); W.cfR = W.cfL = 0.08; }   // a grenade, the bomb
   const S = r.st || (r.st = { ...W }), k = 1 - Math.exp(-dt / 0.12);
   for (const key of ST_KEYS) S[key] += (W[key] - S[key]) * k;
   return S;
@@ -921,7 +921,7 @@ function stanceStep(r, dt, cls, cat, sp, crouch, air, rest, prone, kneel) {
 const _AX = new THREE.Vector3(1, 0, 0), _AY = new THREE.Vector3(0, 1, 0), _AZ = new THREE.Vector3(0, 0, 1), _sq = new THREE.Quaternion(), _F1 = new THREE.Quaternion(), _F2 = new THREE.Quaternion(), _F3 = new THREE.Quaternion();
 // the body's axes leaning forward by `lean`, rolled to the right by `roll`, then turned to the firing side by `blade` (the lean is towards the target, not towards wherever the chest faces)
 const stanceF = (out, Qg, lean, roll, blade) => out.copy(Qg).multiply(_sq.setFromAxisAngle(_AX, -lean)).multiply(_sq.setFromAxisAngle(_AZ, -roll)).multiply(_sq.setFromAxisAngle(_AY, -blade));
-function setPelvis(r, osc = 0) { const S = r.st; if (!S || !r.bones.Hips) return; setFrame(r, r.bones.Hips, stanceF(_F1, r.g.getWorldQuaternion(_F3), S.lH, 0, S.bH - osc)); }
+function setPelvis(r, osc = 0) { const S = r.st; if (!S || !r.bones.Hips) return; setFrame(r, r.bones.Hips, stanceF(_F1, r.g.getWorldQuaternion(_F3), S.lH, (r._lean || 0) * 0.1, S.bH - osc)); }
 const SPINE_C = [['Spine', 0.3], ['Spine1', 0.65], ['Spine2', 1]];
 function trunk(r, pitch, prone) {
   const B = r.bones, S = r.st; if (!S || !B.Spine || !B.Head) return;
@@ -956,7 +956,7 @@ function bodyCal(r) {
           if (Math.abs(x) < 0.03 && Math.abs(y) < 0.02) { n++; d = Math.max(d, z); } else if (!n && Math.abs(x) < 0.05 && Math.abs(y) < 0.04) d = Math.max(d, z - 0.015);
           if (Math.abs(x + 0.06) < 0.025 && Math.abs(y) < 0.025) dx = Math.max(dx, z); if (Math.abs(x) < 0.03 && Math.abs(y - 0.045) < 0.02) dy = Math.max(dy, z); } });   // and 6 cm further inboard, 4.5 cm higher: which way the chest falls away
       sh.quaternion.copy(qs); arm.quaternion.copy(qa); sh.updateMatrixWorld(true); r.root.traverse((m) => { if (m.isSkinnedMesh) m.skeleton.update(); });
-      if (d > 0.02) { c.p.set(jx, jy, -Math.min(0.15, d - 0.01)); if (n && dx > 0) c.gx = clamp((dx - d) / -0.06, -1, 1); if (n && dy > 0) c.gy = clamp((dy - d) / 0.045, -1.2, 0.5); } c.n = n; } } catch (e) { /* a body with no readable mesh keeps the soldier's own chest */ }   // (1 cm in from the outermost point there: the plate beds into cloth and flesh; 15 cm in front of the spine at most, or the arms cannot close on the gun: a heavy chest takes the plate deeper)
+      if (d > 0.02) { c.p.set(jx, jy, -Math.min(0.15, d - 0.01)); if (n && dx > 0) c.gx = clamp((dx - d) / -0.06, -1, 1); if (n && dy > 0) c.gy = clamp((dy - d) / 0.045, -0.7, 0.3); } c.n = n; } } catch (e) { /* a body with no readable mesh keeps the soldier's own chest */ }   // (1 cm in from the outermost point there: the plate beds into cloth and flesh; 15 cm in front of the spine at most, or the arms cannot close on the gun: a heavy chest takes the plate deeper)
   CAL.set(key, c); return c;
 }
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pf = new THREE.Vector3(), _pu = new THREE.Vector3();
@@ -1043,9 +1043,10 @@ function legs(r, rt, rest, crouched, moving) {
   let drop = Math.min(0.1, still && !crouched ? Math.max(hard, soft / n) : Math.max(0, hard)) + (r.dipY || 0) + (r._gap || 0);   // + a landing / leg-hit dip, + the floor under a moving foot
   if (r.kneel > 0.5 && still) drop = Math.max(drop, hips.y - (gy0 + 0.5));   // down on one knee: the seat over the heel
   if (Math.abs(drop) > 1e-3) { hips.y -= Math.min(drop, 0.6); const p = hips.clone(); B.Hips.parent.worldToLocal(p); B.Hips.position.copy(p); B.Hips.updateMatrixWorld(true); }
-  for (const k in L) {
-    const l = L[k], hp = l.hp.getWorldPosition(new THREE.Vector3());
-    const pole = hp.clone().lerp(l.tgt, 0.5).addScaledVector(fw, 0.6).addScaledVector(rt, l.sx * 0.12);   // knee forward, a little out over the little toe
+  for (const k in L) { const l = L[k]; let heel = 0;
+   for (let pass = 0; pass < 4; pass++) {
+    const hp = l.hp.getWorldPosition(new THREE.Vector3()), cross = Math.max(0, -l.sx * ((l.tgt.x - hp.x) * rt.x + (l.tgt.z - hp.z) * rt.z));   // how far the foot stands across from its own hip (a strafe's crossing step)
+    const pole = hp.clone().lerp(l.tgt, 0.5).addScaledVector(fw, 0.6).addScaledVector(rt, l.sx * (0.12 + cross * 2.2));   // knee forward, a little out over the little toe (further out as the foot crosses: the thigh came 38 degrees across the body)
     ik2(l.hp, l.kn, l.ft, l.tgt, pole, r, HINGE.Leg);
     l.ft.parent.getWorldQuaternion(_q).invert(); l.ft.quaternion.copy(_q.multiply(l.q)); l.ft.updateMatrixWorld(true);   // the foot keeps its angle to the ground
     const toeB = B[k + 'ToeBase'];
@@ -1065,8 +1066,21 @@ function legs(r, rt, rest, crouched, moving) {
         if (!crouched && !(r.kneel > 0.5) && r.footPhi0 == null && h > 0.05) r.footPhi0 = Math.max(-0.6, Math.min(-0.2, Math.atan2(d.y, h)));   // the flat foot's own heel-to-toe angle, for the walking feet
         const want = fw.clone().addScaledVector(rt, l.sx * 0.18).normalize().multiplyScalar(h); want.y = d.y; rotateWorld(l.ft, d.normalize(), want.normalize()); }
     }
+    // the ankle: a shin leans 25 degrees over a flat foot and no further (the squat and the long strides had it at 50 to
+    // 78). Past that the heel comes off the ground: the foot turns about the ball of the foot, which stays where it
+    // stood, the ankle rises and moves forward with it, and the leg is solved again to the new ankle
+    if (!toeB) break;
+    if (r.wasAir && l.ft.userData.q0) { l.ft.quaternion.copy(l.ft.userData.q0); l.ft.updateMatrixWorld(true); turnWorld(l.ft, rt, -0.3); break; }   // off the ground the feet hang from the shins, toes a little down
+    if (!pass) { l.a0 = l.tgt.clone(); l.t0 = toeB.getWorldPosition(new THREE.Vector3()).sub(l.ft.getWorldPosition(_pa)).add(l.tgt); }   // where the ball of the foot stands with the foot as the gait has it
+    if (heel) turnWorld(l.ft, rt, -heel);
+    const A0 = r.ank0 || (r.ank0 = {}), a0 = A0[k] ?? (A0[k] = l.ft.position.clone().negate().angleTo(toeB.position.clone().applyQuaternion(l.ft.userData.q0 || l.ft.quaternion)));
+    const fp = l.ft.getWorldPosition(_pa), over = a0 - _pb.copy(l.kn.getWorldPosition(_pb)).sub(fp).angleTo(_t6.copy(toeB.getWorldPosition(_t6)).sub(fp)) - DORSI;
+    if (over < 0.02 || pass === 3) break;
+    heel = Math.min(1.1, heel + over); l.tgt.copy(l.a0).sub(l.t0).applyAxisAngle(rt, -heel).add(l.t0);
+   }
   }
 }
+const DORSI = 0.44;
 // ragdolls: the world they fall in and how many may fall at once (graphics tier: bodies that have settled don't count)
 const RAG = { W: null, cap: 4, live: new Set() };
 export function setRagdolls(W, cap) { RAG.W = W; RAG.cap = cap; for (const r of RAG.live) if (!r.rd) RAG.live.delete(r); }
@@ -1173,7 +1187,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     const gunCat = (r.tpGun && r.tpGun.userData && r.tpGun.userData.cat) || 'rifle', held = r.tpGun && r.tpGun.children.length > 0, p = Math.max(-1.2, Math.min(1.2, pitch));
     r.proneK = prone;
     if (!emote) {
-      const cr = crouch > 0.5 || r.kneel > 0.5; r._cr = crouch;
+      const cr = crouch > 0.5 || r.kneel > 0.5; r._cr = crouch; r._lean = lean || 0;
       stanceStep(r, dt, held ? HOLD_OF[gunCat] || 'long' : 'none', gunCat, Math.hypot(vx, vz), cr, air, rest, prone, r.kneel > 0.5);   // how the body stands for what it holds
       legs(r, _v, rest, cr, Math.hypot(vx, vz) > 0.3 || Math.abs(vy) > 2.2);   // knees forward, hips over the feet (the pelvis set to the stance inside)
       _v.set(1, 0, 0).applyQuaternion(r.g.getWorldQuaternion(_q2.identity()));
@@ -1181,7 +1195,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     } else if (B.Head) turnWorld(B.Head, _v, p * 0.15);
     if (lean && !emote) {   // leaning (Q / E while aimed in): the spine rolls about the facing direction
       _fw.set(0, 0, -1).applyQuaternion(r.g.getWorldQuaternion(_q2.identity()));
-      for (const n of ['Spine', 'Spine1', 'Spine2']) if (B[n]) turnWorld(B[n], _fw, lean * 0.2);
+      for (const n of ['Spine', 'Spine1', 'Spine2']) if (B[n]) turnWorld(B[n], _fw, lean * 0.165);   // (29 degrees of side bend in the back, the rest from the pelvis: a back bends ~30 to the side)
       if (B.Head) turnWorld(B.Head, _fw, -lean * 0.12);
     }
     if (r.stag && r.stag.live > 0 && !emote) {   // shoved: the trunk tips the way the hips went, the head held level over it
@@ -1233,7 +1247,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
       const X = V().copy(xA), Y = V().copy(yA);
       r.wrapR = { p: V().copy(grip), d: V().copy(Y).multiplyScalar(-0.988).addScaledVector(dir, -0.156).normalize(), rad: 0.022 };   // the pistol grip: down and raked back
       reachPalm(r, 'Right', V().copy(grip).addScaledVector(X, 0.03).addScaledVector(Y, -0.012), V().copy(dir).addScaledVector(Y, 0.16).addScaledVector(X, -0.25), V().copy(X).negate(),
-        B.RightArm.getWorldPosition(V()).addScaledVector(up, -0.6).addScaledVector(rt, 0.4).addScaledVector(fw, -0.3));   // elbow down and back by the ribs (kept out of them)
+        B.RightArm.getWorldPosition(V()).addScaledVector(up, -0.6).addScaledVector(rt, 0.4).addScaledVector(fw, -0.3), 0.5);   // elbow down and back by the ribs (kept out of them)
       const fore = (gm.userData.fore ? gm.localToWorld(V().copy(gm.userData.fore)) : V().copy(grip).addScaledVector(dir, 0.3)).addScaledVector(Y, -0.035).addScaledVector(X, -0.01);   // palm against the underside of the handguard
       r.wrapL = { p: V().copy(fore).addScaledVector(Y, 0.053), d: V().copy(dir), rad: 0.024 };   // the handguard, palm under it
       reachPalm(r, 'Left', fore, V().copy(X).addScaledVector(dir, 0.35).addScaledVector(Y, 0.2), Y,
@@ -1341,8 +1355,9 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
       flexN = clamp(flexN - mU * 9 * hA, -0.1, 0.56); clav = clamp(clav - mU * 3.5 * hA, 0, 0.14);        // forward and down onto it, the shoulder shrugging up
     }
     if (hA < 0.02) r.sightMiss = 0;
-    { const la = shR.distanceTo(B.RightForeArm.getWorldPosition(_t1)) + B.RightForeArm.getWorldPosition(_t1).distanceTo(B.RightHand.getWorldPosition(_t2)), w = _t1.copy(grip).addScaledVector(dir, -0.07).addScaledVector(uA, -0.04);
-      for (let k = 0; k < 10 && w.distanceTo(shR) > 0.92 * la; k++) { w.addScaledVector(dir, -0.005); grip.addScaledVector(dir, -0.005); } }   // a stock longer than the arm allows (the built guns' 40 cm): the butt beds up to 5 cm deeper so the firing elbow keeps its bend
+    { const la = shR.distanceTo(B.RightForeArm.getWorldPosition(_t1)) + B.RightForeArm.getWorldPosition(_t1).distanceTo(B.RightHand.getWorldPosition(_t2)), w = _t1.copy(grip).addScaledVector(dir, -0.07).addScaledVector(uA, -0.04), shL = B.LeftArm.getWorldPosition(_t2), w2 = _t3.copy(grip).addScaledVector(dir, 0.01).addScaledVector(rA, -0.03); let bed = 0;
+      for (; bed < 0.1 && (w.distanceTo(shR) > 0.92 * la || (bed < 0.1 && w2.distanceTo(shL) > 0.95 * la)); bed += 0.005) { w.addScaledVector(dir, -0.005); w2.addScaledVector(dir, -0.005); grip.addScaledVector(dir, -0.005); }
+      r.bedIn = bed; }   // a stock longer than the arms allow (the built guns' 40 cm against the models' 30 to 35): the butt beds deeper, up to 10 cm, so the firing elbow keeps its bend and the other hand reaches the gun in front of the trigger guard
     if (RK && !stock) grip.addScaledVector(dirA, -RK.back);   // nothing on the shoulder: the arms take it
     r.pocketErr = stock ? _t1.copy(grip).add(off(Bk, _t2)).sub(pocket).length() : 0;   // how far the butt plate sits from the pocket (tests read it)
   }
@@ -1369,7 +1384,7 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
     fore.lerp(to, RS.to === 'pouch' ? rOut : Math.min(1, rOut * 1.6));
   }
   r.wrapL = r.reloadT > 0 ? null : !hasFore ? { p: V().copy(grip), d: V().copy(r.wrapR.d), rad: 0.042 } : { p: V().copy(fore).addScaledVector(yA, 0.03 - 0.06 * hR).addScaledVector(xA, 0.045), d: V().copy(dir), rad: 0.024 };   // pistol: round the firing hand
-  reachPalm(r, 'Left', fore, fW, nW, V().copy(shL).addScaledVector(up, -1).addScaledVector(xA, hasFore ? -0.55 : -0.4).addScaledVector(dir, hasFore ? 0.1 : -0.25), hasFore ? 0.5 + 0.6 * hR : 0.4);   // elbow down under the gun
+  reachPalm(r, 'Left', fore, fW, nW, V().copy(shL).addScaledVector(up, -1).addScaledVector(xA, hasFore ? -0.55 : -0.4).addScaledVector(dir, hasFore ? 0.1 : -0.25), RS ? 0.5 + 1.2 * Math.min(1, rOut * 1.6) : hasFore ? 0.5 + 0.6 * hR : 0.4);   // elbow down under the gun
 }
 // ---- empty hands: the arms hang from the shoulders with a soft elbow and swing against the legs (walking), or pump
 // with the elbows bent (running); crouched they come forward over the thighs. (The clips' own arms hold a rifle that

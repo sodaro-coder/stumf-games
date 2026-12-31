@@ -141,10 +141,10 @@ export async function gait() {
   C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); globalThis.fetch = real;
   if (!C.charsReady()) return;
   const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url)), S = await import(new URL('skins.js', K)), sc = new THREE.Scene(), dt = 1 / 60;
-  // the weight-bearing foot (the lower ankle) and how fast it moves over the ground along the way he is going: the middle value over two seconds
+  // the weight-bearing foot (the lower one, read at the ball of the foot: that is what stands on the ground while the heel rolls up off it) and how fast it moves over the ground along the way he is going: the middle value over two seconds
   const drift = (speed, deg, o = {}) => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); const an = deg * Math.PI / 180, vx = -Math.sin(an) * speed, vz = -Math.cos(an) * speed, v = []; let prev = null;
     for (let k = 0; k < 240; k++) { p.g.position.x += vx * dt; p.g.position.z += vz * dt; sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, vx, vz, vy: o.vy || 0, yaw: 0, crouch: o.crouch || 0, air: o.air ?? false }); sc.updateMatrixWorld(true);
-      const A = (n) => p.bones[n + 'Foot'].getWorldPosition(new THREE.Vector3()), cur = { L: A('Left'), R: A('Right') };
+      const A = (n) => p.bones[n + 'ToeBase'].getWorldPosition(new THREE.Vector3()), cur = { L: A('Left'), R: A('Right') };
       if (prev && k > 110 && Math.abs(cur.L.y - cur.R.y) > 0.015) { const f = cur.L.y < cur.R.y ? 'L' : 'R'; v.push(((cur[f].x - prev[f].x) * vx + (cur[f].z - prev[f].z) * vz) / speed / dt); } prev = cur; }
     v.sort((a, b) => a - b); sc.remove(p.g); return { d: v[v.length >> 1] || 0, base: p.base, ts: p.act[p.base].timeScale }; };
   const fwd = drift(4, 0), slow = drift(1.2, 0), spr = drift(7.1, 0), back = drift(4, 180), left = drift(4, 90), right = drift(4, -90), shift = drift(2.84, 0);

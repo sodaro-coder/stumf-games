@@ -2,7 +2,7 @@
 // Used by pose.test.mjs and by the picture rig. Every angle is given the way an anatomy book gives it, with the range a
 // healthy adult has (RANGE below: AAOS / Kapandji figures, rounded outwards a few degrees).
 //   spine  (pelvis -> chest): flex + forward / - back, side, twist          neck (chest -> head): the same
-//   clav   (collar bone): up (shrug), fwd (protraction)                      shoulder: lift from hanging, across (0 = out to the side, 90 = forward, more = across the chest), back
+//   clav   (collar bone): up (shrug), fwd (protraction)                      shoulder: lift from hanging, across (0 = out to the side, 90 = forward, more = across the chest; only for an arm lifted 60 to 125 degrees), back
 //   elbow: bend (0 straight), hinge (cos between the bend and the elbow's own hinge: under 0 = bent backwards)
 //   forearm: twist of forearm + wrist from the neutral (thumb to the bend side): + palm up / - palm down;  wrist: bend, twist left at the wrist itself
 //   hip: flex + forward / - back, out;  knee: bend, hinge;  ankle: + toes down / - toes up from the standing angle
@@ -38,7 +38,7 @@ export function measurer(THREE) {
       M['clavUp' + k] = (Math.asin(Math.max(-1, Math.min(1, cl.dot(cU)))) - Math.asin(c0.y)) * D; M['clavFwd' + k] = (Math.asin(Math.max(-1, Math.min(1, cl.dot(cF)))) - Math.asin(-c0.z)) * D;
       const u = e.clone().sub(a), f = w.clone().sub(e), out = cR.clone().multiplyScalar(sx);
       M['shLift' + k] = ang(u, cU.clone().negate()); const un = u.clone().normalize();
-      M['shAcross' + k] = M['shLift' + k] > 30 ? Math.atan2(un.dot(cF), un.dot(out)) * D : 0; M['shBack' + k] = Math.max(0, Math.asin(Math.max(-1, Math.min(1, -un.dot(cF)))) * D) * (M['shLift' + k] <= 100 ? 1 : 0);
+      M['shAcross' + k] = M['shLift' + k] > 60 && M['shLift' + k] < 125 ? Math.atan2(un.dot(cF), un.dot(out)) * D : 0;   // (an arm raised near the body's own up axis has no 'across' to speak of) M['shBack' + k] = Math.max(0, Math.asin(Math.max(-1, Math.min(1, -un.dot(cF)))) * D) * (M['shLift' + k] <= 100 ? 1 : 0);
       M['elbow' + k] = ang(u, f);
       const hinge = V().set(0, sx, 0).applyQuaternion(frame(r, B[side + 'Arm'])), bend = V().crossVectors(u, f); M['elbowHinge' + k] = M['elbow' + k] > 12 ? bend.normalize().dot(hinge) : 1;
       const tf = twistOf(B[side + 'ForeArm'], B[side + 'ForeArm'].position.clone().normalize()), th = twistOf(B[side + 'Hand'], B[side + 'Hand'].position.clone().normalize());
