@@ -50,7 +50,8 @@ export function bakeLight(c, full = false) {
     for (let t = st; ; t += st) {
       const lim = maxH - t * tanEl; if (lim <= best || lim < y0 - 0.3) break;
       const qx = px + hx * t, qz = pz + hz * t; if (Math.floor(qx) === ox && Math.floor(qz) === oz) continue;
-      const v = occAt(qx, qz) - t * tanEl; if (v > best) best = v;
+      const o = occAt(qx, qz); if (o <= y0 + 0.02) continue;   // level ground next door shades nothing here (it left a shadow 5 cm under the floor at each cell's edge: with a low sun, a dark line every metre)
+      const v = o - t * tanEl; if (v > best) best = v;
     }
     return best;
   };
@@ -77,8 +78,9 @@ export function bakeLight(c, full = false) {
     best /= rays.length;
     let occ = 0;
     for (const [dx, dz] of AO_DIR) { let mo = 0; for (const dd of AO_D) { const dh = topR(px + dx * dd, pz + dz * dd) - y0; if (dh > 0.05) { const s = dh / Math.hypot(dh, dd); if (s > mo) mo = s; } } occ += mo; }
+    let blob = 1; if (c.blobs) for (const [bx, bz, br] of c.blobs) { const dd = Math.hypot(px - bx, pz - bz); if (dd < br * 1.6) blob = Math.min(blob, 0.5 + 0.5 * Math.min(1, Math.max(0, (dd - br * 0.5) / (br * 1.1)))); }   // a barrel, a trunk, a lamp post darken the ground they stand on
     const k = (tz * TW + tx) * 4;
-    out[k] = enc(best); out[k + 1] = Math.round(255 * (1 - occ / NDIR * 0.8) * (under ? 0.62 : 1)); out[k + 2] = enc(y0); out[k + 3] = under && !full ? Math.round(128 * roomLight(px, pz, y0)) : 128;
+    out[k] = enc(best); out[k + 1] = Math.round(255 * (1 - occ / NDIR * 0.8) * (under ? 0.62 : 1) * blob); out[k + 2] = enc(y0); out[k + 3] = under && !full ? Math.round(128 * roomLight(px, pz, y0)) : 128;
   }
   if (full) indirect(c, out, TW, TD);
   return { K, TW, TD, data: out };
@@ -119,6 +121,29 @@ function indirect(c, out, TW, TD) {
     const g = (gi[j * GW + i] * (1 - u) + gi[j * GW + i1] * u) * (1 - v) + (gi[j1 * GW + i] * (1 - u) + gi[j1 * GW + i1] * u) * v;
     out[(tz * TW + tx) * 4 + 3] = Math.max(0, Math.min(255, Math.round(g / ref * 0.5 * 255)));
   }
+}
+
+// Local lights (street lamps after dark, the lamps in lit rooms): what each lays on the floor and the foot of the walls
+// around it, as RGB at G texels per metre, 255 = `scale` times the surface shader's unit of light (A: see below). A light reaches a
+// point when the straight line between them clears every wall top and does not pass through a ceiling: light spills
+// out of a doorway and stops at the wall beside it. lights: [x, y, z, r, g, b, reach in metres]. Run at map load.
+export function bakeLamps(c, lights, G = 2, scale = 4) {
+  const { w, d, topR, roofAt } = c, LW = w * G, LD = d * G, out = new Uint8Array(LW * LD * 4);
+  const sees = (px, py, pz, L) => {
+    const dx = L[0] - px, dz = L[2] - pz, dist = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(dist / 0.3)); let above = false, below = false;
+    for (let i = 0; i <= n; i++) { const t = i / n, qx = px + dx * t, qz = pz + dz * t, y = py + (L[1] - py) * t;
+      if (i > 0 && i < n && topR(qx, qz) > y) return false;
+      const r = roofAt(qx, qz); if (r > -50 && r > topR(qx, qz) + 0.5) { if (y > r) above = true; else below = true; if (above && below) return false; } }
+    return true;
+  };
+  for (let tz = 0; tz < LD; tz++) for (let tx = 0; tx < LW; tx++) {
+    const px = (tx + 0.5) / G, pz = (tz + 0.5) / G, py = topR(px, pz) + 1.0; let r = 0, g = 0, b = 0;
+    for (const L of lights) { const dd = Math.hypot(L[0] - px, L[2] - pz); if (dd >= L[6] || L[1] < py - 0.5) continue;
+      const fall = (1 - dd / L[6]) ** 2 / (1 + dd * dd * 0.06); if (fall < 0.004 || !sees(px, py, pz, L)) continue; r += L[3] * fall; g += L[4] * fall; b += L[5] * fall; }
+    const k = (tz * LW + tx) * 4; out[k] = Math.min(255, r / scale * 255); out[k + 1] = Math.min(255, g / scale * 255); out[k + 2] = Math.min(255, b / scale * 255);
+    const rf = roofAt(px, pz), fl = py - 1.0; out[k + 3] = Math.min(255, (rf > fl + 0.5 ? rf - fl : 7) / 16 * 255);   // A: how high above the floor this light is let reach (the room's ceiling; 7 m outdoors)
+  }
+  return { LW, LD, data: out, scale };
 }
 
 // the key a shipped bake is valid for: the map's heights and its sun (weather can move the sun)

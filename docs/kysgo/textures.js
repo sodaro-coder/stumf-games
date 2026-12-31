@@ -233,6 +233,32 @@ export function weatherData(size = 256) {
   return d;
 }
 
+// the second shared layer, the wear every surface draws from (world.js reads it by world position at 5.3 m a tile):
+// R flakes and chips (thresholded in the shader: where paint or render has come away), G what has run down a wall (fine
+// streaks that keep their place along the wall and change slowly with height), B clumps (where dirt, moss, sand or snow
+// gathers; also oil on a road), A tyre marks (pairs of long, slightly wandering lines, broken where the tyre skipped)
+export function wearData(size = 256) {
+  const d = new Uint8Array(size * size * 4), c8 = (v) => (v < 0 ? 0 : v > 1 ? 255 : v * 255);
+  const tracks = [[0.18, 0.05, 1, 0.1], [0.63, 0.07, 2, 0.6]];   // centre across the tile, sway, waves along it, phase
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x / size, v = y / size, k = (y * size + x) * 4;
+    cell(u, v, 14, 931, C); const fl = 1 - C[0] * 1.5, n1 = fbm(u, v, 8, 4, 932);
+    d[k] = c8(fl * 0.45 + n1 * 0.75 - 0.1);
+    const run = vnoise(u * 36, v * 2, 36, 933, 2) * 0.55 + vnoise(u * 90, v * 4, 90, 934, 4) * 0.3 + vnoise(u * 12, v * 2, 12, 935, 2) * 0.35;
+    d[k + 1] = c8((run - 0.25) / 0.7);
+    cell(u, v, 7, 936, C); const cl = fbm(u, v, 5, 4, 937) * 0.75 + (1 - Math.min(1, C[0] * 1.3)) * 0.35;
+    d[k + 2] = c8((cl - 0.2) / 0.7);
+    let t = 0;
+    for (const [c0, sway, waves, ph] of tracks) for (const side of [-0.14, 0.14]) {
+      let dv = Math.abs(frac(v - (c0 + side + sway * Math.sin((u * waves + ph) * Math.PI * 2)) + 0.5) - 0.5);
+      const line = 1 - sm(0.012, 0.03, dv), skip = sm(0.35, 0.6, fbm(u, v + side, 6, 3, 938 + waves));
+      t = Math.max(t, line * skip * (0.6 + 0.4 * vnoise(u * 80, v * 80, 80, 939)));
+    }
+    d[k + 3] = c8(t);
+  }
+  return d;
+}
+
 // tiling cloud cover (alpha = cloud), for the sky dome
 export function cloudCanvas(size = 256) {
   const c = document.createElement('canvas'); c.width = c.height = size;

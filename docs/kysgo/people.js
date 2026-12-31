@@ -4,44 +4,184 @@
 import * as THREE from '../sdk/three.module.min.js';
 import { litPatch } from './world.js';
 const DIR = 'models/people/', LOADED = new Map(), WAIT = new Map(), TEX = new Map(), MATS = new Map();
-export const personReady = (name) => LOADED.has(name);
-export function loadPerson(name) {
-  if (LOADED.has(name) || WAIT.has(name)) return WAIT.get(name) || Promise.resolve(LOADED.get(name));
-  const p = Promise.all([fetch(DIR + name + '.json').then((r) => (r.ok ? r.json() : null)), fetch(DIR + name + '.bin').then((r) => (r.ok ? r.arrayBuffer() : null))])
-    .then(([meta, bin]) => { WAIT.delete(name); if (!meta || !bin) return null; const P = { meta, bin, geo: new Map() }; LOADED.set(name, P); return P; }).catch(() => { WAIT.delete(name); return null; });
-  WAIT.set(name, p); return p;
+// Three levels of detail, each in its own file (models/people/<name>.bin, .1.bin, .2.bin: about 30k, 11k and 3.5k
+// triangles): load the level a tier or a distance needs; personMeshes takes the one asked for, or the nearest one loaded.
+const levels = (m) => (m.lod ? m.lod.length : 1), nearest = (P, lod) => { const n = levels(P.meta); lod = Math.max(0, Math.min(n - 1, lod | 0)); for (let d = 0; d < n; d++) { if (P.bins[lod + d]) return lod + d; if (P.bins[lod - d]) return lod - d; } return -1; };
+export const personReady = (name, lod) => { const P = LOADED.get(name); return !!P && (lod === undefined ? nearest(P, 0) >= 0 : !!P.bins[Math.min(lod, levels(P.meta) - 1)]); };
+export const personLevels = (name) => { const P = LOADED.get(name); return P ? (P.meta.lod || [{ tris: P.meta.parts.reduce((t, p) => t + p.tris, 0) }]).map((l, k) => ({ tris: l.tris, loaded: !!P.bins[k] })) : null; };
+export function loadPerson(name, lod = 0) {
+  const P0 = LOADED.get(name), key = name + '|' + lod; if (P0 && P0.bins[Math.min(lod, levels(P0.meta) - 1)]) return Promise.resolve(P0); if (WAIT.has(key)) return WAIT.get(key);
+  const p = (P0 ? Promise.resolve(P0.meta) : fetch(DIR + name + '.json').then((r) => (r.ok ? r.json() : null))).then((meta) => { if (!meta) return null; const lv = Math.min(lod, levels(meta) - 1);
+    return fetch(DIR + (meta.lod ? meta.lod[lv].bin : name + '.bin')).then((r) => (r.ok ? r.arrayBuffer() : null)).then((bin) => { if (!bin) return null; let P = LOADED.get(name); if (!P) { P = { meta, bins: [], geo: new Map() }; LOADED.set(name, P); } P.bins[lv] = bin; return P; }); })
+    .then((P) => { WAIT.delete(key); return P; }, () => { WAIT.delete(key); return null; });
+  WAIT.set(key, p); return p;
 }
-function tex(name) { let t = TEX.get(name); if (!t) { t = new THREE.TextureLoader().load(DIR + name); t.colorSpace = THREE.SRGBColorSpace; t.flipY = true; t.anisotropy = 4; TEX.set(name, t); } return t; }
-function geometry(P, part) {
-  let g = P.geo.get(part.name); if (g) return g;
-  const b = P.bin; g = new THREE.BufferGeometry();
+// ---- what each graphics tier gets (game.js: setPeopleTier(gfx.tier)). shade 2: skin that lets light through, pores, two
+// highlights, strand-lit hair, woven cloth with a sheen (a few arithmetic lines in the one lit pass and one or two extra
+// texture reads a surface; no extra passes). shade 1: the soft terminator on skin and nothing else added (Medium, Xbox
+// Optimized). shade 0: plain Lambert (Performance tiers). skin / cloth / eye: the largest texture side loaded for each.
+const TIERS = { ultra: { shade: 2, skin: 2048, cloth: 1024, eye: 1024 }, high: { shade: 2, skin: 1024, cloth: 1024, eye: 512 }, xbox: { shade: 1, skin: 1024, cloth: 512, eye: 512 }, medium: { shade: 1, skin: 512, cloth: 512, eye: 512 }, low: { shade: 0, skin: 512, cloth: 512, eye: 512 }, potato: { shade: 0, skin: 512, cloth: 512, eye: 512 }, battery: { shade: 0, skin: 512, cloth: 512, eye: 512 } };
+let TIER = TIERS.ultra;
+export const peopleTier = () => TIER;
+export function setPeopleTier(name) { const t = TIERS[name] || TIERS.ultra; if (t === TIER) return; TIER = t; for (const x of TEX.values()) x.dispose(); for (const m of MATS.values()) m.dispose(); TEX.clear(); MATS.clear(); }   // the next person made takes the new sizes; memory of the old ones is given back
+// a texture at the size the tier allows: the build writes name.webp at its full size (base px) and name.sN.webp for each
+// smaller power of two down to 512, so a lower tier never downloads the big file
+export const texFile = (name, base, want) => { const sz = Math.max(512, Math.min(base || 0, want)); return base && sz < base ? name.replace(/\.webp$/, '.s' + sz + '.webp') : name; };
+function tex(name, base = 0, want = 1e9) { const f = texFile(name, base, want); let t = TEX.get(f); if (!t) { t = new THREE.TextureLoader().load(DIR + f); t.colorSpace = THREE.SRGBColorSpace; t.flipY = true; t.anisotropy = 4; TEX.set(f, t); } return t; }
+function dataTex(key, n, fill, srgb = false) { let t = TEX.get(key); if (!t) { const d = new Uint8Array(n * n * 4); fill(d, n); t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; TEX.set(key, t); } return t; }
+// a height field h(x, y) that tiles -> a tangent-space normal map
+const bumps = (d, n, h, k) => { const H = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) H[y * n + x] = h(x, y, n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const dx = (H[y * n + (x + 1) % n] - H[y * n + (x + n - 1) % n]) * k, dy = (H[((y + 1) % n) * n + x] - H[((y + n - 1) % n) * n + x]) * k, l = Math.hypot(dx, dy, 1), o = (y * n + x) * 4; d[o] = 128 - 127 * dx / l; d[o + 1] = 128 - 127 * dy / l; d[o + 2] = 128 + 127 / l; d[o + 3] = Math.round(255 * Math.min(1, Math.max(0, H[y * n + x]))); } };
+const rnd = (s) => () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) ^ Math.imul(s ^ (s >>> 13), 3266489909), (s ^= s >>> 16) >>> 0) / 4294967296);
+// skin close up: the fine cells between pores (irregular, 1-2 mm across on the face), with the pores at their corners
+const pores = () => dataTex('#pores', 256, (d, n) => { const C = 26, R = rnd(7), pt = []; for (let i = 0; i < C * C; i++) pt.push((i % C + 0.15 + 0.7 * R()) / C, (Math.floor(i / C) + 0.15 + 0.7 * R()) / C);
+  bumps(d, n, (x, y) => { const u = x / n, v = y / n, cx = Math.floor(u * C), cy = Math.floor(v * C); let d1 = 9, d2 = 9; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const k = ((cy + j + C) % C) * C + (cx + i + C) % C; let dx = Math.abs(pt[k * 2] - u), dy = Math.abs(pt[k * 2 + 1] - v); if (dx > 0.5) dx = 1 - dx; if (dy > 0.5) dy = 1 - dy; const q = Math.hypot(dx, dy) * C; if (q < d1) { d2 = d1; d1 = q; } else if (q < d2) d2 = q; } return Math.min(1, (d2 - d1) * 1.6) * 0.75 + 0.25 * Math.min(1, d1 * 1.4); }, 2.2); });
+// cloth close up: a plain weave (threads over and under), a twill (denim's diagonal ribs), a knit (rows of v-shaped loops)
+const WEAVE = { plain: (x, y, n) => { const k = 16, u = x / n * k, v = y / n * k, a = Math.abs(Math.sin(Math.PI * u)), b = Math.abs(Math.sin(Math.PI * v)); return ((Math.floor(u) + Math.floor(v)) & 1 ? a * (0.55 + 0.45 * b) : b * (0.55 + 0.45 * a)); },
+  twill: (x, y, n) => { const k = 16, u = x / n * k, v = y / n * k; return 0.5 + 0.5 * Math.sin(2 * Math.PI * (u + v)) * (0.7 + 0.3 * Math.abs(Math.sin(Math.PI * (u - v) * 2))); },
+  knit: (x, y, n) => { const k = 10, u = x / n * k, v = y / n * k, fu = u - Math.floor(u), fv = v - Math.floor(v), d = Math.abs(fv - (0.25 + 0.5 * Math.abs(fu - 0.5) * 2)); return Math.max(0, 1 - d * 3.2) * (0.6 + 0.4 * Math.sin(Math.PI * fu)); } };
+const weave = (kind, rep) => { const base = kind === 'grain' ? pores() : dataTex('#w' + kind, 128, (d, n) => bumps(d, n, WEAVE[kind], 1.6)), key = '#w' + kind + rep; let t = TEX.get(key); if (!t) { t = base.clone(); t.repeat.set(rep, rep); t.needsUpdate = true; TEX.set(key, t); } return t; };   // (clones share the one image)
+// what cloth is made of. rough: how matte; weave + rep: the detail normal and how many times it repeats across the garment's uv; nrm: its strength; sheen: the soft glow fibres give at grazing angles (wool most, leather none)
+const FAB = { cotton: { rough: 0.94, weave: 'plain', rep: 120, nrm: 0.35, sheen: 0.3 }, knit: { rough: 0.95, weave: 'knit', rep: 44, nrm: 0.5, sheen: 0.35 }, canvas: { rough: 0.9, weave: 'plain', rep: 40, nrm: 0.7, sheen: 0.15 }, denim: { rough: 0.88, weave: 'twill', rep: 48, nrm: 0.7, sheen: 0.12 },
+  wool: { rough: 0.98, weave: 'knit', rep: 26, nrm: 0.6, sheen: 0.6 }, leather: { rough: 0.52, weave: 'grain', rep: 14, nrm: 0.35, sheen: 0, env: 0.7 }, rubber: { rough: 0.7, weave: null, sheen: 0 }, lycra: { rough: 0.6, weave: 'plain', rep: 90, nrm: 0.25, sheen: 0.2 } };
+// a pattern laid over a dyed garment (look.pattern = { top: 'stripes' }), drawn from where the cloth is on the body at
+// rest (cm: x across, z up), so it needs no texture and no uv layout: 'stripes' = a mime's black hoops round the chest and
+// the arms; 'bands' = two reflective grey bands round a hi-vis top
+const PATTERN = { stripes: 'float ps = vRest.z - max(abs(vRest.x) - 21.0, 0.0); float pk = smoothstep(0.2, 0.3, abs(fract(ps / 6.4) - 0.5)); diffuseColor.rgb *= mix(vec3(0.035), vec3(1.0), pk);',
+  bands: 'float pb = max(1.0 - smoothstep(2.0, 2.5, abs(vRest.z - 117.0)), 1.0 - smoothstep(2.0, 2.5, abs(vRest.z - 127.5))) * (1.0 - smoothstep(22.0, 23.0, abs(vRest.x))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.63) * sampledDiffuseColor.g, pb);' };
+const KIND = { skin: { roughness: 0.6 }, eye: { roughness: 0.1 }, teeth: { roughness: 0.45, envMapIntensity: 0.3 }, hair: { roughness: 0.85, envMapIntensity: 0.4 }, cloth: { roughness: 0.9 } };
+// ---- the people's own shading, added to the lit material (world.js litPatch 'dyn') at the points three's shader offers.
+// Everything runs inside the one lit pass; the sun's term sits in three's directional-light loop, after litPatch has put
+// the baked shade and the players' shadow map into the light's colour, so nothing here lights a body in the shade.
+const HOOK = 'directLight.color *= litSun;';
+const SKIN_LIGHT = (lv) => `
+void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
+	float nl = dot(N, L.direction);
+	// light scattered under the skin comes back out past the terminator: red travels furthest, blue hardly at all
+	vec3 w = vec3(0.3, 0.16, 0.1)${lv > 1 ? ' * (1.0 + 0.8 * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(0.9, 0.78, 0.72);
+	${lv > 1 ? `// thin parts (ears, nostril wings) glow when the light is behind them
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.35 + 0.65 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.12 - nl, 0.0, 1.0) * 1.1);
+	// the oil on the surface: a second, tighter highlight over the broad one
+	PhysicalMaterial m2 = mat; m2.roughness = max(0.2, mat.roughness * 0.55);
+	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.1 + 0.32 * pz.r);` : ''}
+}`;
+function shade(m, kind, lv, o = {}) {
+  litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
+  const std = !!m.isMeshStandardMaterial && lv > 0; if (!std && !o.pattern) return m;
+  const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', vert = null;
+  if (!std) kind = '';   // Performance tiers (Lambert): only a pattern is added
+  if (kind === 'skin') { if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r, 0.3, 1.0), 0.3, pz.b);'; }
+    pars += SKIN_LIGHT(lv); light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);'; }
+  if (kind === 'eye' && o.iris) {   // the dark ring where the cornea meets the white, the lids' shade over the white, and a small bright point of sky on the wet cornea so the eye is alive in shade too
+    U.pIris = { value: new THREE.Vector4(...o.iris) }; pars += 'uniform vec4 pIris;\nfloat pEd = 1.0;';
+    map += 'pEd = min(distance(vMapUv, pIris.xy), distance(vMapUv, pIris.zw));\n\tdiffuseColor.rgb *= (1.0 - 0.5 * smoothstep(0.075, 0.108, pEd) * (1.0 - smoothstep(0.108, 0.135, pEd))) * mix(1.0, 0.5, smoothstep(0.13, 0.3, pEd)) * (1.0 - 0.3 * smoothstep(0.15, 0.7, normalize(vWN).y));';
+    out += 'outgoingLight += vec3(1.0, 0.98, 0.95) * (pow(max(dot(normal, normalize(normalize(vec3(-0.2, 0.36, 0.9)) + geometryViewDir)), 0.0), 420.0) * (1.0 - smoothstep(0.1, 0.16, pEd)) * min(2.5, 9.0 * dot(totalDiffuse, vec3(0.33))));'; }
+  if (kind === 'hair' && !o.soft) {   // hair lit as strands: light wraps round it, and two highlights run across the strands (a thin pale one, a broad one in the hair's own colour, set apart along the strand) under the sun and under the sky
+    pars += `vec3 pT = vec3(0.0, 1.0, 0.0); float pS = 0.0;
+float pKK(const in vec3 T, const in vec3 H, const in float e) { float th = dot(T, H); return pow(max(1.0 - th * th, 0.0), e); }
+void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
+	float nl = dot(N, L.direction), wr = clamp((nl + 0.45) / 1.45, 0.0, 1.0);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0));
+	${lv > 1 ? `vec3 H = normalize(L.direction + V);
+	rl.directSpecular += L.color * wr * (vec3(0.04) * pKK(normalize(pT + N * (0.1 + pS)), H, 80.0) + (mat.diffuseColor * 0.3 + 0.006) * pKK(normalize(pT + N * (pS - 0.3)), H, 26.0));   // (not divided by pi like the diffuse term: these weights are small on purpose)` : ''}
+}`;
+    light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);';
+    if (lv > 1) { map += '{ vec3 nW = normalize(vWN); vec3 d = normalize(vec3(nW.x * 0.35 + 0.001, -1.0, nW.z * 0.35)); pT = normalize((viewMatrix * vec4(normalize(d - nW * dot(d, nW)), 0.0)).xyz); pS = (sampledDiffuseColor.g - 0.55) * 0.55; diffuseColor.rgb += vec3(0.03, 0.026, 0.022) * pow(sampledDiffuseColor.g, 3.0); }';   // strands run down and out from the crown, along the surface; each strand's own shade shifts its highlight
+      out += '{ vec3 pI = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(0.03)), pH = normalize(normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + geometryViewDir); outgoingLight += pI * (vec3(0.1) * pKK(normalize(pT + normal * (0.1 + pS)), pH, 40.0) + (material.diffuseColor * 1.2 + 0.03) * pKK(normalize(pT + normal * (pS - 0.3)), pH, 10.0)); }'; }
+    if (o.fringe) map += 'diffuseColor.a = clamp(diffuseColor.a * 2.0, 0.0, 1.0);'; }
+  if (kind === 'cloth' && lv > 1 && o.sheen) {   // fibres standing off the cloth catch light at grazing angles: a soft pale rim under the sun and the sky
+    pars += `void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
+	float nl = dot(N, L.direction), rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
+	rl.directDiffuse += L.color * (mat.diffuseColor * 0.5 + 0.06) * (rim * clamp(nl * 0.7 + 0.3, 0.0, 1.0) * ${(o.sheen * 0.32).toFixed(3)});
+}`;
+    light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);';
+    out += '{ vec3 pI = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(0.03)); outgoingLight += pI * (material.diffuseColor * 0.5 + 0.06) * (pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 4.0) * ' + o.sheen.toFixed(3) + '); }'; }
+  if (o.pattern && PATTERN[o.pattern]) { pars += 'varying vec3 vRest;'; map += PATTERN[o.pattern]; if (std && o.pattern === 'bands') rough += 'roughnessFactor = mix(roughnessFactor, 0.38, pb);';
+    vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;'); }
+  if (o.soft) map += 'diffuseColor.a = clamp(diffuseColor.a * ' + o.soft.toFixed(1) + ', 0.0, 1.0);';   // a brow hair is a few faint texels: full strength at its middle
+  if (!pars && !out && !map) return m;
+  m.onBeforeCompile = (sh, r) => { lit(sh, r); Object.assign(sh.uniforms, U); let f = sh.fragmentShader;
+    f = f.replace('void main() {', pars + '\nvoid main() {'); if (map) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\t' + map); if (rough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t' + rough);
+    if (light) f = f.replace(HOOK, HOOK + '\n\t\t' + light); if (out) f = f.replace('#include <opaque_fragment>', out + '\n\t#include <opaque_fragment>');
+    sh.fragmentShader = f; if (vert) sh.vertexShader = vert(sh.vertexShader); };
+  const pk = key + '|p' + kind + lv + (o.key || ''); m.customProgramCacheKey = () => pk;
+  m.onBeforeCompile.toString = () => pk;   // three's default key is this function's text: a copy of the material that keeps the hook but not the key function (a tool that clones materials) still gets its own program
+  return m;
+}
+function geometry(P, lv, part) {
+  const key = lv + '|' + part.name; let g = P.geo.get(key); if (g) return g;
+  const b = P.bins[lv]; g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b, part.pos, part.n * 3), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(b, part.nrm, part.n * 3), 3));
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(b, part.uv, part.n * 2), 2));
   g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(b, part.si, part.n * 4), 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(b, part.sw, part.n * 4), 4, true));
   g.setIndex(new THREE.BufferAttribute(part.i32 ? new Uint32Array(b, part.idx, part.tris * 3) : new Uint16Array(b, part.idx, part.tris * 3), 1));
-  P.geo.set(part.name, g); return g;
+  P.geo.set(key, g); return g;
 }
-// what each kind of surface is made of (skin has a soft sheen, eyes are wet, cloth and hair are matte)
-const KIND = { skin: { roughness: 0.62 }, eye: { roughness: 0.12 }, teeth: { roughness: 0.3 }, hair: { roughness: 0.75 }, cloth: { roughness: 0.9 } };
-// look: { skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour } }
-function material(P, part, hq, look) {
-  const dye = look && look.tint && look.tint[part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null;
-  const key = P.meta.name + '|' + part.name + '|' + (hq ? 1 : 0) + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || ''); let m = MATS.get(key); if (m) return m;
-  const o = { map: skin ? tex(skin + '.webp') : part.tex ? tex(part.tex) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
-  if (part.alpha) { o.alphaTest = part.kind === 'hair' ? 0.3 : 0.5; o.transparent = false; } if (part.two) o.side = THREE.DoubleSide;
+// look: { skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour }, pattern: { top: 'stripes' | 'bands' } }
+function material(P, part, hq, look, fringe = false) {
+  const pat = (look && look.pattern && part.kind === 'cloth' && look.pattern[part.name]) || '', fab = part.kind === 'cloth' ? FAB[part.fab] || FAB.cotton : null;   // fringe: the second, blended pass of a head of hair (its feathered ends over what is behind them)
+  const dye = look && look.tint && look.tint[part.dye || part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : part.kind === 'eye' ? TIER.eye : TIER.cloth;
+  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat; let m = MATS.get(key); if (m) return m;
+  const o = { map: skin ? tex(skin + '.webp', part.tw, want) : part.tex ? tex(part.tex, part.tw, want) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
+  if (part.soft) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.03; }   // brows and lashes: fine hairs blended over the skin (cut out, they break into dots at any distance)
+  else if (fringe) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.02; }
+  else if (part.alpha) { o.alphaTest = part.kind === 'hair' ? (lv ? 0.5 : 0.3) : 0.5; o.transparent = false; } if (part.two) o.side = THREE.DoubleSide;
   m = hq ? new THREE.MeshStandardMaterial({ ...o, metalness: 0, ...(KIND[part.kind] || KIND.cloth) }) : new THREE.MeshLambertMaterial(o);
-  if (dye) m.color.multiply(new THREE.Color(dye)); if (st) m.color.multiply(new THREE.Color(st));
-  litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
+  if (dye) { m.color.multiply(new THREE.Color(dye)); if (part.kind === 'hair' && !part.soft && lv) { m.color.multiplyScalar(0.85); m.color.r += 0.024; m.color.g += 0.02; m.color.b += 0.017; } }   // the darkest dyes are nearly black in linear light: real dark hair still reflects a few per cent
+  if (st) m.color.multiply(new THREE.Color(st));
+  if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(44, 44); m.normalMap = n; m.normalScale = new THREE.Vector2(0.2, 0.2); }
+  if (fab && hq) { m.roughness = fab.rough; if (fab.env) m.envMapIntensity = fab.env; if (lv > 1 && fab.weave) { m.normalMap = weave(fab.weave, fab.rep); m.normalScale = new THREE.Vector2(fab.nrm, fab.nrm); } }
+  if (part.name === 'lashes') { m.color.multiply(new THREE.Color(0x5a4a44)); m.opacity = 0.9; }
+  if (part.kind === 'teeth') m.color.multiplyScalar(part.name === 'teeth' ? 0.62 : 0.5);   // inside the mouth: little light gets in
+  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, key: (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen : '') + pat });
   MATS.set(key, m); return m;
 }
-// the meshes of a loaded person, bound to a soldier's bones (bones: the rig's bone objects in chars.json order)
-export function personMeshes(name, bones, { hq = true, skip = null, look = null } = {}) {
-  const P = LOADED.get(name); if (!P) return null;
-  const inv = new Float32Array(P.bin, P.meta.inv, bones.length * 16), inverses = bones.map((_, i) => new THREE.Matrix4().fromArray(inv, i * 16)), skel = new THREE.Skeleton(bones, inverses), out = [];
-  for (const part of P.meta.parts) { if (skip && skip(part)) continue; const sm = new THREE.SkinnedMesh(geometry(P, part), material(P, part, hq, look)); sm.name = 'person_' + part.name; sm.frustumCulled = false; sm.userData.part = part; sm.bind(skel, new THREE.Matrix4()); out.push(sm); }
+// ---- a person's own skeleton ----------------------------------------------------------------------------------------
+// The soldier's bones keep their names and rest turns (every clip, IK pass, hit reaction and ragdoll works on them as it
+// is) but move to THIS body's joints: a person's proportions, not the rig's. Helper bones are added for the skin only:
+// a 'half' bone sits on a limb's joint and turns half-way between the pose the body was sculpted in and where the limb
+// is now, taking none of the limb's twist (shoulders, hips, elbows, knees keep their thickness instead of folding flat);
+// three 'limb twist' bones are the upper arm or thigh with none, a third and two thirds of its twist about its own
+// length, so a twisted limb turns gradually from shoulder to elbow instead of wringing the shoulder; a twist bone takes
+// a share of the hand's turn about the forearm (no candy-wrapper wrists). Each works itself out in its own
+// updateMatrix, so whatever moved the limb (a clip, the arm IK, a ragdoll), the helper has followed by the time anything reads it.
+const _hq = new THREE.Quaternion(), _ht = new THREE.Quaternion(), _hi = new THREE.Quaternion(), OM = THREE.Object3D.prototype.updateMatrix;
+// the limb's turn from its sculpted pose, in its own frame (left in _hq), and how much of it is twist about its own length
+function limbTwist(u) { const a = u.a; _hq.copy(u.qi).multiply(u.of.quaternion); let ang = 2 * Math.atan2(_hq.x * a.x + _hq.y * a.y + _hq.z * a.z, _hq.w); if (ang > Math.PI) ang -= 2 * Math.PI; else if (ang < -Math.PI) ang += 2 * Math.PI; return ang; }
+function halfUpdate() { const u = this.userData; this.position.copy(u.of.position); this.scale.copy(u.of.scale); const tw = limbTwist(u); _hq.multiply(_ht.setFromAxisAngle(u.a, -tw));   // (_hq is now the swing alone)
+  this.quaternion.copy(u.q).multiply(_hi.identity().slerp(_hq, u.k)); OM.call(this); }
+function limbUpdate() { const u = this.userData; this.position.copy(u.of.position); this.scale.copy(u.of.scale); const tw = limbTwist(u); this.quaternion.copy(u.of.quaternion).multiply(_ht.setFromAxisAngle(u.a, -tw * (1 - u.k))); OM.call(this); }
+function twistUpdate() { const u = this.userData, a = u.a; _hq.copy(u.of.quaternion).multiply(u.qi); let ang = 2 * Math.atan2(_hq.x * a.x + _hq.y * a.y + _hq.z * a.z, _hq.w); if (ang > Math.PI) ang -= 2 * Math.PI; else if (ang < -Math.PI) ang += 2 * Math.PI; this.quaternion.setFromAxisAngle(a, ang * u.k); OM.call(this); }
+function personRig(P, bones) {
+  const m = P.meta, r0 = bones[0].userData; if (r0.personRig) return r0.personRig; if (!m.rest) return bones;
+  if (!P.hipsOff) P.hipsOff = new THREE.Vector3().fromArray(m.rest, 0).sub(bones[0].position);   // how far this body's hips rest from the rig's: the clips' hip path is moved by it (personClips)
+  for (let i = 0; i < m.bones.length; i++) bones[i].position.fromArray(m.rest, i * 3);
+  const all = bones.slice();
+  for (const h of m.helpers || []) { const b = new THREE.Bone(), u = b.userData; b.name = h.n; u.of = bones[h.of]; u.q = new THREE.Quaternion().fromArray(h.q).normalize();
+    u.a = new THREE.Vector3().fromArray(h.a); u.qi = u.q.clone().invert();
+    if (h.tw) { u.k = h.tw; b.updateMatrix = twistUpdate; } else if (h.lt !== undefined) { u.k = h.lt; b.updateMatrix = limbUpdate; } else { u.k = h.k; b.updateMatrix = halfUpdate; }
+    bones[h.p].add(b); all.push(b); }
+  return (r0.personRig = all);
+}
+// the game's clips for this body: the same turns; the hips' path keeps its shape and starts from this body's own hip height
+export function personClips(name, clips) {
+  const P = LOADED.get(name); if (!P || !P.hipsOff) return clips; if (P.clipsOf === clips) return P.clips;
+  const o = P.hipsOff, out = {}; for (const [k, c] of Object.entries(clips)) { let moved = false; const tr = c.tracks.map((t) => { if (!/Hips\.position$/.test(t.name)) return t; moved = true; const n = t.clone(), a = n.values; for (let i = 0; i < a.length; i += 3) { a[i] += o.x; a[i + 1] += o.y; a[i + 2] += o.z; } return n; });
+    out[k] = moved ? new THREE.AnimationClip(c.name, c.duration, tr) : c; out[k].loop = c.loop; }
+  P.clipsOf = clips; return (P.clips = out);
+}
+// the meshes of a loaded person, bound to a soldier's bones (bones: the rig's bone objects in chars.json order; they are moved to this body's joints)
+export function personMeshes(name, bones, { hq = true, skip = null, look = null, lod = 0 } = {}) {
+  const P = LOADED.get(name), lv = P ? nearest(P, lod) : -1; if (lv < 0) return null;
+  const L = P.meta.lod ? P.meta.lod[lv] : P.meta; bones = personRig(P, bones);
+  const inv = new Float32Array(P.bins[lv], L.inv, bones.length * 16), inverses = bones.map((_, i) => new THREE.Matrix4().fromArray(inv, i * 16)), skel = new THREE.Skeleton(bones, inverses), out = [];
+  for (const part of L.parts) { if (skip && skip(part.dye === 'hair' ? { ...part, name: 'hair' } : part)) continue;   // (a second piece of hair goes when the hair goes)
+    const sm = new THREE.SkinnedMesh(geometry(P, lv, part), material(P, part, hq, look)); sm.name = 'person_' + part.name; sm.frustumCulled = false; sm.userData.part = part; sm.userData.lod = lv; sm.bind(skel, new THREE.Matrix4()); out.push(sm);
+    if (hq && lv < 2 && part.kind === 'hair' && part.alpha && !part.soft) {   // hair is drawn twice (not at the far level): its solid middle cut out and written to depth, then its feathered ends blended over the skin and the scene (no hard paper edge at the hairline, no dots)
+      const fr = new THREE.SkinnedMesh(sm.geometry, material(P, part, hq, look, true)); fr.name = sm.name + '_ends'; fr.frustumCulled = false; fr.userData.part = part; fr.userData.lod = lv; fr.userData.ends = true; fr.renderOrder = 2; fr.layers.enable = () => {}; /* never a shadow caster: its solid twin casts */ fr.bind(skel, new THREE.Matrix4()); out.push(fr); } }
   return out;
 }
-export const loadPeople = (names) => Promise.all([...new Set(names)].map(loadPerson));
+export const loadPeople = (names, lod = 0) => Promise.all([...new Set(names)].map((n) => loadPerson(n, lod)));
 export function releasePeople() { for (const P of LOADED.values()) for (const g of P.geo.values()) g.dispose(); for (const t of TEX.values()) t.dispose(); for (const m of MATS.values()) m.dispose(); LOADED.clear(); TEX.clear(); MATS.clear(); }

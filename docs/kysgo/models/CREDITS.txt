@@ -64,9 +64,10 @@ MakeHuman project and its community asset packs, all released CC0 (public domain
   body mesh, shapes and rig: MakeHuman / MPFB2 (github.com/makehumancommunity/mpfb2, data released CC0, Sept 2020;
     Data Collection AB, Joel Palmius, Jonas Hauquier)
   asset packs from files.makehumancommunity.org/asset_packs (each pack's own manifest marks the items CC0):
-    makehuman_system_assets (skins, hair short01/02/04, long01, bob01/02, ponytail01, eyebrows, eyelashes, eyes,
-    male_elegantsuit01, male_worksuit01, shoes02), shirts01 (elvs_crude_t-shirt_male, namuhekam_male_polo_shirt,
-    toigo_basic_tucked_t-shirt, toigo_fisherman_sweater), pants01 (cortu_cargo_pants, cortu_jeans_shorts,
+    makehuman_system_assets (skins, hair short01/02/04, afro01, long01, bob01/02, ponytail01, eyebrows, eyelashes, eyes,
+    teeth_base, tongue01, male_elegantsuit01, male_worksuit01, male_casualsuit02 and male_casualsuit04 (their chest logo
+    painted out of the texture), shoes02), hair01 (cortu_short_messy_hair, Cortu Johnstone), shirts01
+    (toigo_basic_tucked_t-shirt, toigo_fisherman_sweater), pants01 (cortu_jeans_shorts,
     toigo_wool_pants), shoes01 (toigo_ankle_boots_male, toigo_ankle_boots_female), gloves01 (toigo_gloves_short),
     dress01 (toigo_dress_with_tiered_skirt)
   Built by tools/people/build.mjs; the exact item list of a build is models/people/used.json. Items that are not CC0
@@ -75,3 +76,20 @@ MakeHuman project and its community asset packs, all released CC0 (public domain
 
 World surface sets in textures/ (plaster2, concrete2, metal2, snow2, vinyl, marble, ceiling): painted by tools/env/paint.py from
 noise, the game's own work. No outside picture is in them. The tx_*_256 files are the shipped tx_* sets scaled down (tools/env/lowres.py).
+
+Scanned surface textures (kysgo/textures/sc_*.webp, converted by tools/env/scan.py from the 2K JPG maps; colour adjusted as tools/env/scans.sh records). All CC0, from Poly Haven:
+sc_concrete: "Concrete Wall 008" by Dario Barresi and Charlotte Baglioni, CC0, https://polyhaven.com/a/concrete_wall_008
+sc_plaster: "Painted Plaster Wall" by Amal Kumar, CC0, https://polyhaven.com/a/painted_plaster_wall
+sc_brick: "Brick Wall 006" by Jan Burghardt, CC0, https://polyhaven.com/a/brick_wall_006
+sc_asphalt: "Asphalt 02" by Rob Tuytel, CC0, https://polyhaven.com/a/asphalt_02
+sc_metal: "Corrugated Iron 02" by Jenelle van Heerden and Sergej Majboroda, CC0, https://polyhaven.com/a/corrugated_iron_02
+sc_planks: "Weathered Brown Planks" by Dimitrios Savva and Rico Cilliers, CC0, https://polyhaven.com/a/weathered_brown_planks
+sc_parquet: "Wood Floor" by Dimitrios Savva, CC0, https://polyhaven.com/a/wood_floor
+sc_darkwood: "Dark Wooden Planks" by Amal Kumar, CC0, https://polyhaven.com/a/dark_wooden_planks
+sc_dirt: "Dirt" by Charlotte Baglioni, CC0, https://polyhaven.com/a/dirt
+sc_snow: "Snow 02" by Rob Tuytel, CC0, https://polyhaven.com/a/snow_02
+sc_grass: "Leafy Grass" by Charlotte Baglioni, CC0, https://polyhaven.com/a/leafy_grass
+sc_rock: "Rock Boulder Dry" by Dimitrios Savva and Rico Cilliers, CC0, https://polyhaven.com/a/rock_boulder_dry
+sc_roof: "Roof 09" by Rob Tuytel, CC0, https://polyhaven.com/a/roof_09
+sc_stone: "Floor Tiles 02" by Rob Tuytel, CC0, https://polyhaven.com/a/floor_tiles_02
+sc_terrazzo: "Terrazzo Tiles" by Amal Kumar, CC0, https://polyhaven.com/a/terrazzo_tiles
