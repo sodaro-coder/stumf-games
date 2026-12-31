@@ -155,6 +155,7 @@ float pFoldH(vec3 p) {
 `;
     map += 'pFh = pFoldH(vRest); diffuseColor.rgb *= 1.0 - 0.2 * clamp(-pFh * 2.0, 0.0, 1.0);';
     nrm += '{ vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), p1 = cross(py, normal), p2 = cross(normal, px); float pdet = dot(px, p1); vec2 pdh = vec2(dFdx(pFh), dFdy(pFh)) * 0.01; normal = normalize(abs(pdet) * normal - sign(pdet) * (pdh.x * p1 + pdh.y * p2)); }';
+    m.extensions = { ...(m.extensions || {}), derivatives: true };   // (dFdx above: WebGL 1 compiles it only with the extension asked for, and a mid-detail top has no normal map that would ask)
     if (!o.pattern || !PATTERN[o.pattern]) vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;'); else pars = pars.replace(' varying vec3 vRest;', ''); }
   if (!pars && !out && !map) return m;
   m.onBeforeCompile = (sh, r) => { lit(sh, r); Object.assign(sh.uniforms, U); let f = sh.fragmentShader;
