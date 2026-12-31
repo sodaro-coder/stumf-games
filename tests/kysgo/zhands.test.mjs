@@ -15,6 +15,7 @@ export default async function () {
   globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });   // the files' pictures are not needed to measure a hold
   const GLB = await import(new URL('glb.js', K)); GLB.forgetModels(); M.forgetRealGuns();   // (the tests before this one ran without the files)
   M.setModelQuality(1); G.graspSync(true);
+  check('with graspSync on (tests, tools) every hand is solved every frame: the per-frame budget goes by the clock, and with it these measures changed from run to run (a fifth gun over 8 mm about one run in two)', /inTick >= BUDGET && !o\.now && !SYNC\)/.test(readFileSync(new URL('grasp.js', K), 'utf8')));
   try {
     C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await sleep(20); await PP.loadPerson('man_tee', 0);
     if (!C.charsReady() || !PP.personReady('man_tee', 0)) { check('the person loads without a screen', false); return; }
