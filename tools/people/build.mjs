@@ -4,7 +4,7 @@
 // own bind matrices, so the game's animations move it with no retargeting at run time. Needs @napi-rs/canvas (dev
 // only, for resizing textures), resolved from the folder the tool is run in.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, statSync } from 'node:fs'; import { join, basename } from 'node:path'; import { createRequire } from 'node:module';
-import { M, V, loadObj, loadTarget, applyTarget, loadMhmat, loadMhclo, fit } from './mh.mjs'; import { PEOPLE as PEOPLE0, SKINS, FACES, HAIR, OPAQUE } from './people.mjs';
+import { M, V, loadObj, loadTarget, applyTarget, loadMhmat, loadMhclo, fit } from './mh.mjs'; import { PEOPLE as PEOPLE0, SKINS, FACES, HAIR, OPAQUE, FABRIC } from './people.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const MPFB = arg('mpfb'), ASSETS = arg('assets'), GAME = arg('game', 'kysgo'), OUT = arg('out', join(GAME, 'models/people')), ONLY = arg('only', '');
 const { createCanvas, loadImage } = createRequire(process.cwd() + '/')('@napi-rs/canvas');
@@ -181,16 +181,16 @@ async function build(spec) {
     let iris; if (o.kind === 'eye') { const fr = [-1e9, -1e9], acc = [[0, 0, 0], [0, 0, 0]], ov = obj.v; for (let i = 0; i < ov.length; i += 3) { const k = ov[i] < 0 ? 0 : 1; fr[k] = Math.max(fr[k], ov[i + 2]); }   // (the mesh as modelled: z forward)
       for (const f of obj.faces) for (const [vi, ti] of f.c) { const k = ov[vi * 3] < 0 ? 0 : 1; if (ti >= 0 && ov[vi * 3 + 2] > fr[k] - 0.003) { acc[k][0] += obj.vt[ti * 2]; acc[k][1] += obj.vt[ti * 2 + 1]; acc[k][2]++; } }
       iris = [acc[0][0] / acc[0][2], acc[0][1] / acc[0][2], acc[1][0] / acc[1][2], acc[1][1] / acc[1][2]].map((x) => +x.toFixed(4)); }   // where each pupil is in the eye texture (the middle of each ball's front ring)
-    parts.push({ name, tex, tw, alpha, ...(iris ? { iris } : {}), ...(o.dye ? { dye: o.dye } : {}), ...(o.soft ? { soft: true } : {}), two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
+    parts.push({ name, tex, tw, alpha, ...(iris ? { iris } : {}), ...(o.dye ? { dye: o.dye } : {}), ...(o.fab ? { fab: o.fab } : {}), ...(o.soft ? { soft: true } : {}), two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
        color: tex ? null : (mat.color || [0.6, 0.6, 0.6]), kind: o.kind || 'cloth', n: g.n, tris: g.I.length / 3, i32: g.I.BYTES_PER_ELEMENT === 4, pos: put(g.P), nrm: put(g.N), uv: put(g.U), si: put(g.SI), sw: put(g.SW), idx: put(g.I) }); };
   await add('body', base, gv, (vi) => SKIN[vi], bodyFaces, skinMat, { size: spec.skinSize || 2048, kind: 'skin' });
   for (const it of spec.wear) if (it.make === 'briefs') {   // trunks: the body's own surface from the hips to the top of the thighs, lifted 4 mm off the skin (no pack has men's swimwear)
     const zh = J.LeftUpLeg.head[2], lo = zh - (it.leg ?? 9), hi = zh + (it.rise ?? 12), ok = (c) => { const z = gv[c[0] * 3 + 2]; return z > lo && z < hi && Math.abs(gv[c[0] * 3]) < 30; };
     // every face that reaches into the band is taken, and the points outside it are brought onto its two edges: straight hems
     const gh = new Float64Array(gv); for (let i = 0; i < gh.length / 3; i++) gh[i * 3 + 2] = Math.min(hi, Math.max(lo, gh[i * 3 + 2]));
-    await add(it.as || 'legs', base, gh, (vi) => SKIN[vi], (f) => f.g === 'body' && f.c.some(ok) && f.c.every((c) => Math.abs(gv[c[0] * 3]) < 30), { color: [1, 1, 1] }, { puff: 0.4, kind: 'cloth' }); }
+    await add(it.as || 'legs', base, gh, (vi) => SKIN[vi], (f) => f.g === 'body' && f.c.some(ok) && f.c.every((c) => Math.abs(gv[c[0] * 3]) < 30), { color: [1, 1, 1] }, { puff: 0.4, kind: 'cloth', fab: 'lycra' }); }
   const overTop = worn.find((w) => w.it.as === 'top' && !w.it.tucked); let hem = Infinity; if (overTop) { for (let i = 2; i < overTop.gp.length; i += 3) hem = Math.min(hem, overTop.gp[i]); }
-  for (const w of worn) await add(w.it.as || w.clo.name || basename(w.clo.obj, '.obj'), w.obj, w.gp, w.skin, w.it.as === 'legs' && overTop ? (f) => !f.c.every((c) => w.gp[c[0] * 3 + 2] > hem + 2.5) : w.it.keep ? w.it.keep : null, w.mat, { dye: w.it.dye, opaque: OPAQUE.has(w.it.item), alpha: !!w.it.alpha, soft: !!w.it.soft, two: !!w.it.two || !!w.it.alpha, kind: w.it.kind || 'cloth', size: w.it.size, neutral: !!w.it.neutral, puff: w.it.puff ?? (w.it.kind ? 0 : 0.5) });   // cloth sits 5 mm off the fitted surface
+  for (const w of worn) await add(w.it.as || w.clo.name || basename(w.clo.obj, '.obj'), w.obj, w.gp, w.skin, w.it.as === 'legs' && overTop ? (f) => !f.c.every((c) => w.gp[c[0] * 3 + 2] > hem + 2.5) : w.it.keep ? w.it.keep : null, w.mat, { dye: w.it.dye, fab: w.it.kind ? null : FABRIC[w.it.item] || 'cotton', opaque: OPAQUE.has(w.it.item), alpha: !!w.it.alpha, soft: !!w.it.soft, two: !!w.it.two || !!w.it.alpha, kind: w.it.kind || 'cloth', size: w.it.size, neutral: !!w.it.neutral, puff: w.it.puff ?? (w.it.kind ? 0 : 0.5) });   // cloth sits 5 mm off the fitted surface
   writeFileSync(join(OUT, spec.name + '.bin'), Buffer.concat(chunks));
   const meta = { v: 1, name: spec.name, bones: BONES, inv: invOff, scale: +scale.toFixed(4), parts, credit: 'Body, skin, hair and clothes: MakeHuman community assets, CC0 (see models/CREDITS.txt)' };
   writeFileSync(join(OUT, spec.name + '.json'), JSON.stringify(meta));

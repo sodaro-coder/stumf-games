@@ -64,3 +64,5 @@ export const HAIR = {
 };
 // garments with no real cut-outs: drawn solid
 export const OPAQUE = new Set(['namuhekam_male_polo_shirt']);
+// what each garment is made of (people.js FAB: roughness, weave, sheen). Anything not listed is cotton.
+export const FABRIC = { toigo_fisherman_sweater: 'wool', toigo_wool_pants: 'wool', male_elegantsuit01: 'wool', cortu_jeans_shorts: 'denim', cortu_cargo_pants: 'canvas', male_worksuit01: 'canvas', toigo_ankle_boots_male: 'leather', toigo_ankle_boots_female: 'leather', shoes02: 'leather', toigo_gloves_short: 'leather', namuhekam_male_polo_shirt: 'knit' };
