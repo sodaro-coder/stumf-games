@@ -800,15 +800,28 @@ function turnWorld(b, axis, ang) {
 }
 // close a hand's fingers: each joint turns about the axis across the knuckles, towards the palm
 const _cA = new THREE.Vector3(), _cB = new THREE.Vector3(), _cC = new THREE.Vector3(), _cN = new THREE.Vector3();
-function curlHand(r, side, amt) {
-  const B = r.bones, hand = B[side + 'Hand'], mid = B[side + 'HandMiddle1'], th = B[side + 'HandThumb1'], idx = B[side + 'HandIndex1'], pin = B[side + 'HandPinky1'];
-  if (!hand || !mid || !idx || !pin || !th) return;
-  hand.getWorldPosition(_cA); mid.getWorldPosition(_cB); const f = _cB.sub(_cA).normalize();       // along the fingers
-  idx.getWorldPosition(_cC); pin.getWorldPosition(_cN); const across = _cC.sub(_cN).normalize();     // index to pinky
-  const axis = _cN.crossVectors(f, across).cross(f).normalize().cross(f).normalize();               // across the knuckles, square to the fingers
-  for (const fn of ['Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) { const b = B[side + 'Hand' + fn + k]; if (b && b.userData.q0) { b.quaternion.copy(b.userData.q0); b.updateMatrixWorld(true); } }
-  for (const fn of ['Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) { const b = B[side + 'Hand' + fn + k]; if (b) turnWorld(b, axis, amt * (side === 'Left' ? -1 : 1) * (k === 1 ? 0.9 : 1.1)); }
+const CURL_REL = { Index: 0.6, Middle: 0.9, Ring: 1.1, Pinky: 1.3 };   // an idle hand: the little finger curled most, the index least
+function knuckleAxis(r, side, out) {   // across the knuckles, square to the fingers: what every finger joint folds about
+  const B = r.bones, hand = B[side + 'Hand'], mid = B[side + 'HandMiddle1'], idx = B[side + 'HandIndex1'], pin = B[side + 'HandPinky1']; if (!hand || !mid || !idx || !pin) return null;
+  hand.getWorldPosition(_cA); mid.getWorldPosition(_cB); const f = _cB.sub(_cA).normalize(); idx.getWorldPosition(_cC); pin.getWorldPosition(_cN); const across = _cC.sub(_cN).normalize();
+  return out.crossVectors(f, across).cross(f).normalize().cross(f).normalize();
 }
+function curlHand(r, side, amt, relaxed = false) {
+  const B = r.bones, th = B[side + 'HandThumb1'], axis = knuckleAxis(r, side, _cN);
+  if (!axis || !th) return;
+  for (const fn of ['Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) { const b = B[side + 'Hand' + fn + k]; if (b && b.userData.q0) { b.quaternion.copy(b.userData.q0); b.updateMatrixWorld(true); } }
+  for (const fn of ['Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) { const b = B[side + 'Hand' + fn + k]; if (b) turnWorld(b, axis, amt * (relaxed ? CURL_REL[fn] : 1) * (side === 'Left' ? -1 : 1) * (k === 1 ? 0.9 : 1.1)); }
+}
+// The trigger finger: laid straight along the frame above the trigger guard; on the trigger only while firing.
+const _tf = new THREE.Vector3(), _tg2 = new THREE.Vector3();
+function triggerFinger(r, fire) {
+  const B = r.bones, i1 = B.RightHandIndex1, i2 = B.RightHandIndex2, i3 = B.RightHandIndex3, gd = r._gd; if (!i1 || !i2 || !gd || !i1.userData.q0) return;
+  for (const b of [i1, i2, i3]) if (b && b.userData.q0) b.quaternion.copy(b.userData.q0); i1.updateMatrixWorld(true);
+  const d = _tf.copy(i2.getWorldPosition(_tf)).sub(i1.getWorldPosition(_tg2)).normalize(), want = _tg2.copy(gd).addScaledVector(r._gu, 0.1).normalize();
+  if (d.dot(want) > 0.3) rotateWorld(i1, d, d.lerp(want, 0.85).normalize());   // (a hand turned well away from the frame keeps its own finger line)
+  if (fire > 0.01) { const ax = knuckleAxis(r, 'Right', _cN); if (ax) { turnWorld(i1, ax, 0.3 * fire); turnWorld(i2, ax, 1.0 * fire); if (i3) turnWorld(i3, ax, 0.5 * fire); } }
+}
+const FINGERS = []; for (const fn of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) FINGERS.push(fn + k);
 // wrap a hand round a cylinder (a pistol grip, a handguard): A = { p: a point on its axis, d: the axis direction, rad }.
 // Each finger joint bends only the way a finger bends (towards the palm, up to ~95 degrees), picked so the next joint
 // sits on the surface; the thumb closes round the other side. Gives a real fist round the part, whatever its size.
@@ -817,6 +830,13 @@ function axisDist(p, A) { _wa.copy(p).sub(A.p); return _wa.addScaledVector(A.d, 
 function wrapHand(r, side, A) {
   const B = r.bones, hand = B[side + 'Hand'], m1 = B[side + 'HandMiddle1'], i1 = B[side + 'HandIndex1'], p1 = B[side + 'HandPinky1'];
   if (!hand || !m1 || !i1 || !p1) return;
+  // The fingers' fold depends only on where the part lies in the hand. A steady hold keeps that the same from frame to
+  // frame, so the solved fold is kept and reused until the part has moved 4 mm or turned 3 degrees in the hand (the
+  // search below turns finger joints ~300 times a hand: it was most of the cost of posing a soldier).
+  { const C2 = (r.wrapC || (r.wrapC = {}))[side] || (r.wrapC[side] = { p: new THREE.Vector3(9, 9, 9), d: new THREE.Vector3(), rad: -1, q: FINGERS.map(() => new THREE.Quaternion()), ok: false });
+    hand.getWorldQuaternion(_iw).invert(); _wa.copy(A.p).sub(hand.getWorldPosition(_wb)).applyQuaternion(_iw); _wc.copy(A.d).applyQuaternion(_iw);
+    if (C2.ok && C2.rad === A.rad && _wa.distanceToSquared(C2.p) < 1.6e-5 && _wc.dot(C2.d) > 0.9986) { for (let i = 0; i < FINGERS.length; i++) { const b = B[side + 'Hand' + FINGERS[i]]; if (b) b.quaternion.copy(C2.q[i]); } hand.updateMatrixWorld(true); return; }
+    C2.p.copy(_wa); C2.d.copy(_wc); C2.rad = A.rad; C2.ok = false; }
   for (const fn of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) { const b = B[side + 'Hand' + fn + k]; if (b && b.userData.q0) b.quaternion.copy(b.userData.q0); }
   hand.updateMatrixWorld(true);
   const h = hand.getWorldPosition(new THREE.Vector3()), f = m1.getWorldPosition(new THREE.Vector3()).sub(h).normalize();
@@ -842,6 +862,7 @@ function wrapHand(r, side, A) {
       b.quaternion.copy(q0); turnWorld(b, ax, Math.max(-0.1, Math.min(fn === 'Thumb' ? 1.2 : 1.65, best)));
     }
   }
+  { const C2 = r.wrapC[side]; for (let i = 0; i < FINGERS.length; i++) { const b = B[side + 'Hand' + FINGERS[i]]; if (b) C2.q[i].copy(b.quaternion); } C2.ok = true; }
 }
 // turn a hand so its fingers (wrist to middle knuckle) run along fWant and its palm faces nWant
 const PALM = { Left: 1, Right: -1 };   // index-to-pinky crossed with the fingers points out of the palm on the right, the back on the left
@@ -1335,6 +1356,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   if (r.human && !r.dead && !emote && gm) {   // the hands close round what they hold, like a person's grip
     if (r.restGrip && r.wrapL && !swap) wrapHand(r, 'Left', r.wrapL); else if ((tg.userData || {}).cat !== 'knife') curlHand(r, 'Left', 0.55);
     if (r.restGrip && r.wrapR && !swap) wrapHand(r, 'Right', r.wrapR); else if (r.restGrip) curlHand(r, 'Right', 0.95);
+    if (r._gd && r._gun === gm && !swap && r.wrapR) triggerFinger(r, Math.max(0, Math.min(1, ((r.aimK || 0) - 0.75) / 0.2)));   // off the trigger until he fires
   }
   r.restGrip = false; r.wrapL = r.wrapR = null;
   if (r.reloadT > 0) r.reloadT -= dt;
@@ -1435,6 +1457,7 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
   gm.position.copy(R0).multiplyScalar(s).negate();
   tg.updateMatrixWorld(true);
   const shR = B.RightArm.getWorldPosition(V()), shL = B.LeftArm.getWorldPosition(V()), flare = pistol ? 0.4 : heavy ? 0.45 : 0.7;
+  (r._gd || (r._gd = new THREE.Vector3())).copy(dir); (r._gu || (r._gu = new THREE.Vector3())).copy(yA); r._gun = gm;
   r.wrapR = { p: V().copy(grip), d: V().copy(yA).multiplyScalar(-0.988).addScaledVector(dir, -0.156).normalize(), rad: pistol ? 0.019 : 0.022 };
   r.lastMiss = reachPalm(r, 'Right', V().copy(grip).addScaledVector(xA, 0.03).addScaledVector(yA, -0.012), V().copy(dir).addScaledVector(yA, pistol ? 0.12 : 0.4).addScaledVector(xA, -0.22), V().copy(xA).negate(),
     V().copy(shR).addScaledVector(up, -1).addScaledVector(xA, flare).addScaledVector(dir, -0.25), 0.3);   // elbow down and a little out
@@ -1444,7 +1467,7 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
   let fore, fW, nW;
   if (!hasFore) { fore = V().copy(grip).addScaledVector(xA, -0.045).addScaledVector(yA, -0.03).addScaledVector(dir, 0.01); fW = V().copy(dir).addScaledVector(yA, -0.15); nW = V().copy(xA); }   // a pistol (or a gun with nothing in front of the grip): the other hand wraps the firing hand
   else {
-    fore = gm.localToWorld(V().copy(S.L.position)).addScaledVector(yA, -0.024 + 0.044 * hR).addScaledVector(xA, -0.028); fW = V().copy(dir).multiplyScalar(0.7 - 0.2 * hR).addScaledVector(xA, 0.45).addScaledVector(yA, 0.55 - 1.15 * hR); nW = V().copy(yA).multiplyScalar(0.55 - 1.15 * hR).addScaledVector(xA, 0.83);   // (carried low at a run, the hand lies over the handguard from above and outside)   // the palm cups the handguard from below and outside
+    fore = gm.localToWorld(V().copy(S.L.position)).addScaledVector(yA, -0.024 + 0.044 * hR).addScaledVector(xA, -0.028); fW = V().copy(dir).multiplyScalar(0.55 - 0.05 * hR).addScaledVector(xA, 0.6).addScaledVector(yA, 0.55 - 1.15 * hR); nW = V().copy(yA).multiplyScalar(0.55 - 1.15 * hR).addScaledVector(xA, 0.83);   // (carried low at a run, the hand lies over the handguard from above and outside)   // the palm cups the handguard from below and outside
     const reach = (0.86 + 0.07 * hR) * (shL.distanceTo(B.LeftForeArm.getWorldPosition(_t1)) + B.LeftForeArm.getWorldPosition(_t1).distanceTo(B.LeftHand.getWorldPosition(_t2))), back = Math.max(0, _t1.copy(fore).sub(grip).dot(dir) - 0.06), wo = _t3.copy(fW).normalize().multiplyScalar(-0.08);   // (the wrist sits 8 cm behind the palm's middle)
     for (let k = 0, st = back / 20; k < 20 && _t1.copy(fore).add(wo).distanceTo(shL) > reach; k++) fore.addScaledVector(dir, -st);   // out of reach with a bent elbow: the hand slides back along the handguard, as far as the magazine well
   }
@@ -1453,7 +1476,7 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
     fore.lerp(to, RS.to === 'pouch' ? rOut : Math.min(1, rOut * 1.6));
   }
   r.wrapL = r.reloadT > 0 ? null : !hasFore ? { p: V().copy(grip), d: V().copy(r.wrapR.d), rad: 0.042 } : { p: V().copy(fore).addScaledVector(yA, 0.03 - 0.06 * hR).addScaledVector(xA, 0.045), d: V().copy(dir), rad: 0.024 };   // pistol: round the firing hand
-  reachPalm(r, 'Left', fore, fW, nW, V().copy(shL).addScaledVector(up, -1).addScaledVector(xA, hasFore ? -0.55 : -0.4).addScaledVector(dir, hasFore ? 0.1 : -0.25), RS ? 0.5 + 1.2 * Math.min(1, rOut * 1.6) : hasFore ? 0.5 + 0.6 * hR : 0.4);   // elbow down under the gun
+  reachPalm(r, 'Left', fore, fW, nW, V().copy(shL).addScaledVector(up, -1).addScaledVector(xA, hasFore ? -0.55 : -0.4).addScaledVector(dir, hasFore ? 0.1 : -0.25), RS ? 0.3 + 1.4 * Math.min(1, rOut * 1.6) : hasFore ? 0.3 + 0.8 * hR : 0.4);   // elbow down under the gun
 }
 // ---- empty hands: the arms hang from the shoulders with a soft elbow and swing against the legs (walking), or pump
 // with the elbows bent (running); crouched they come forward over the thighs. (The clips' own arms hold a rifle that
@@ -1477,7 +1500,7 @@ function armsFree(r, dt, crouch) {
     ik2(a, f, h, w, V().copy(sh).addScaledVector(fw, -1).addScaledVector(rt, sx * 0.3).addScaledVector(up, -0.3), r, HINGE[side]);
     const fd = V().copy(h.getWorldPosition(_t1)).sub(f.getWorldPosition(_t2)).normalize();
     orientHand(r, side, V().copy(fd).addScaledVector(fw, 0.08), V().copy(rt).multiplyScalar(-sx).addScaledVector(fw, -0.3 - 0.5 * r.fC).addScaledVector(up, -0.6 * r.fC));   // the wrist straight, the palm to the thigh (down over it when crouched)
-    shareTwist(r, side); curlHand(r, side, 0.3 + 0.25 * r.fR);
+    shareTwist(r, side); curlHand(r, side, 0.42 + 0.3 * r.fR, true);
   }
 }
 // ---- changing weapon: nothing jumps. The solved hold is where the arms are going; for a quarter of a second after the
@@ -1564,7 +1587,7 @@ function heldPose(r, cat, ap, dt, tg, gm) {
   placeItem(r, tg, gm, pc, cat === 'knife' ? dir : V().copy(fw), cat === 'knife' ? V().copy(palmN).negate().addScaledVector(up, 0.3) : up);
   if (cat === 'knife') r.wrapR = { p: V().copy(pc), d: V().copy(dir), rad: 0.016 }; else curlHand(r, 'Right', 0.62);
   if (cat === 'knife') r.restGrip = true;
-  curlHand(r, 'Left', th >= 0 ? 0.25 : cat === 'knife' ? 0.35 : 0.3);
+  curlHand(r, 'Left', th >= 0 ? 0.25 : cat === 'knife' ? 0.35 + 0.3 * (r.fR || 0) : 0.3, true);
 }
 function sm01(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 // planting: both hands set the bomb on the floor in front of the knee and tap the keypad; defusing: both hands down at

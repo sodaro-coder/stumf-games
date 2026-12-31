@@ -89,3 +89,24 @@ export async function transitions() {
     check('kneeling and in a crouch walk the drawn eyes are within 5 cm of the sim\'s crouched eye and inside the crouched head box (the squat held them 13 cm under it)', [kn, cw].every((e) => Math.abs(e[0] - eC) < 0.05 && Math.abs(e[1] - eC) < 0.05 && e[0] > bc[1] && e[1] < bc[4]), `kneel ${f2(kn)}, crouch walk ${f2(cw)} against ${eC.toFixed(2)}`);
     check('walking, the drawn eyes stay inside the standing head box; running they dip at most 15 cm under the sim\'s eye (they ran 21 cm under it)', wk[0] > bs[1] && wk[1] < bs[4] && rn[0] > eS - 0.15 && rn[1] > bs[1], `walk ${f2(wk)}, run ${f2(rn)}`); }
 }
+
+// Fingers: off the trigger until he fires, wrapped round the handguard, loosely curled when empty.
+export async function fingers() {
+  console.log('pose: fingers');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K));
+  if (!C.charsReady()) return;
+  const dt = 1 / 60, sc = new THREE.Scene(), V3 = () => new THREE.Vector3(), D = 180 / Math.PI;
+  const mk = (gun) => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); M.setTpGun(p, gun, null); return p; }, step = (p, o = {}) => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, ...o }); sc.updateMatrixWorld(true); };
+  const w = (p, n) => p.bones[n].getWorldPosition(V3()), bend = (p, a, b, c) => { const u = w(p, b).sub(w(p, a)), v = w(p, c).sub(w(p, b)); return u.angleTo(v) * D; };   // how far a finger folds at its middle joint
+  const curl = (p, side, f) => bend(p, side + 'Hand' + f + '1', side + 'Hand' + f + '2', side + 'Hand' + f + '3');
+  for (const gun of ['ak47', 'glock']) { const p = mk(gun); for (let k = 0; k < 50; k++) step(p, { aim: 1 });
+    const gm = p.tpGun.children[0], dir = new THREE.Vector3(0, 0, -1).applyQuaternion(gm.getWorldQuaternion(new THREE.Quaternion())), fd = w(p, 'RightHandIndex2').sub(w(p, 'RightHandIndex1')).normalize(), off = curl(p, 'Right', 'Index'), along = Math.acos(Math.min(1, fd.dot(dir))) * D, grip = curl(p, 'Right', 'Middle');
+    p.flashT = 0.05; step(p, { aim: 1 }); step(p, { aim: 1 }); const on = curl(p, 'Right', 'Index'); p.flashT = 0; for (let k = 0; k < 40; k++) step(p, { aim: 1 }); const after = curl(p, 'Right', 'Index');   // (the game counts flashT down itself)
+    check(`${gun}: the trigger finger lies straight along the frame, goes onto the trigger for the shot and comes off again; the other fingers stay closed on the grip`, off < 15 && along < 35 && on > 40 && after < 15 && grip > 35, `off the trigger: bent ${Math.round(off)} degrees, ${Math.round(along)} from the bore; firing ${Math.round(on)}; 0.7 s later ${Math.round(after)}; middle finger ${Math.round(grip)}`); sc.remove(p.g); }
+  { const p = mk('ak47'); for (let k = 0; k < 50; k++) step(p, { aim: 1 }); const L = ['Index', 'Middle', 'Ring', 'Pinky'].map((f) => [1, 2, 3].reduce((s, k) => { const b = p.bones['LeftHand' + f + k]; return s + (b ? b.quaternion.angleTo(b.userData.q0) * D : 0); }, 0));   // each finger's whole fold, knuckle to tip
+    check('the support hand\'s fingers are folded round the gun (none flat, none past a fist)', L.every((a) => a > 35 && a < 215), L.map(Math.round).join(' / '));
+    const q0 = p.bones.LeftHandMiddle2.quaternion.clone(); step(p, { aim: 1 }); check('a steady hold keeps its solved grip from frame to frame', p.bones.LeftHandMiddle2.quaternion.angleTo(q0) < 1e-6 && p.wrapC.Left.ok && p.wrapC.Right.ok); sc.remove(p.g); }
+  { const p = mk('fists'); for (let k = 0; k < 40; k++) step(p); const c = ['Index', 'Middle', 'Ring', 'Pinky'].map((f) => { const b = p.bones['RightHand' + f + '1']; return b.quaternion.angleTo(b.userData.q0) * D; });   // each finger's fold at its knuckle
+    check('empty hands are loosely curled, the little finger most and the index least (not flat, not a fist)', c[0] > 5 && c[3] > c[0] + 8 && c[3] < 60, c.map(Math.round).join(' / ')); sc.remove(p.g); }
+}
