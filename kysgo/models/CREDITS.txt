@@ -67,7 +67,7 @@ MakeHuman project and its community asset packs, all released CC0 (public domain
     makehuman_system_assets (skins, hair short01/02/04, afro01, long01, ponytail01, eyebrows, eyelashes, eyes,
     teeth_base, tongue01, male_elegantsuit01, male_worksuit01, male_casualsuit02 and male_casualsuit04 (their chest logo
     painted out of the texture), male_casualsuit01 (the shirt), male_casualsuit05 (the field jacket), shoes02, shoes04), hair01
-    (cortu_short_messy_hair, Cortu Johnstone; culturalibre_hair_05, culturalibre), underwear04 (joepal_crude_low_socks, Joel Palmius), shirts01
+    (cortu_short_messy_hair, Cortu Johnstone; culturalibre_hair_05, culturalibre; toigo_inverted_bob, MRT: Karen's bob), underwear04 (joepal_crude_low_socks, Joel Palmius), shirts01
     (toigo_basic_tucked_t-shirt, toigo_fisherman_sweater), pants01 (cortu_jeans_shorts,
     toigo_wool_pants), shoes01 (toigo_ankle_boots_male, toigo_ankle_boots_female), gloves01 (toigo_gloves_short),
     dress01 (toigo_dress_with_tiered_skirt)
