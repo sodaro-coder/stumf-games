@@ -154,7 +154,13 @@ function dye(m, cs) {
 // human: shirt, plate carrier, cargo trousers, balaclava, gloves and boots, each in a scanned fabric (Poly Haven),
 // coloured from the agent's look.
 const HAT_UP = 0.11, HAT_BACK = 0.03, HAT_FIT = 0.94;
-const PHAT_UP = +(globalThis.__PHAT_UP ?? 0.0), PHAT_BACK = +(globalThis.__PHAT_BACK ?? 0.0), PHAT_FIT = +(globalThis.__PHAT_FIT ?? 1.0);   // the same hats on a realistic person's head
+// the same hats on a realistic person's head: [up, back, size (or size across, up, front to back)] for each. Measured in the
+// hat's own frame on the twelve bodies (they agree within a centimetre): eyes at 0.22, brows 0.24, hairline 0.29, crown
+// 0.33 (hair 0.345), ears at 0.225 and 9.5 cm out, the skull's middle 3.5 cm forward of the head bone. A hat's rim goes
+// where the head is as wide as the rim (higher up, where the skull narrows, it reads as floating): a cap's rim and a
+// toque's band a finger above the brows, a cone's brim there too with the head inside it, a beret as a soft cap over the
+// crown (it was a flat disc), a headset's cups on the ears, curlers in the hair.
+const PHAT = { cap: [0.036, -0.022, 0.95], toque: [-0.002, -0.025, 1.1], cone: [0.002, -0.035, 1.18], beret: [-0.081, -0.035, 0.73, 1.33, 0.81], headset: [0.127, -0.02, 0.76], curlers: [0.005, -0.035, 0.8, 1, 1], ...(globalThis.__PHAT || {}) }, PHAT0 = [0, 0, 1];
 const HUMAN_HATS = new Set(['balaclava', 'helmet', 'shemagh', 'none', undefined]);
 // A costume that is a person in ordinary clothes with their own hat or hair (a cardigan and curlers, chef's whites), or
 // in nothing but a pair of trunks. They used to be the armoured soldier painted in the costume's colours, which read as
@@ -566,7 +572,7 @@ export function makeSoldier(look, team, hq = true) {
   if (!human) hat(head, L);
   else if (person && L.person.noHat) { /* their hair is their own now (the mullet and the bob were hats) */ }
   else if ((hatOn || person) && !HUMAN_HATS.has(L.hat)) {   // the hats were modelled for the small built head, whose middle is 5 cm above the head bone; the human skull's middle is 17 cm above it and 3 cm further back (measured on the rest pose), so their own hat is lifted to sit on the skull, not over the eyes
-    const hg = new THREE.Group(); if (person) { hg.position.set(0, PHAT_UP, PHAT_BACK); hg.scale.setScalar(PHAT_FIT); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true);
+    const hg = new THREE.Group(); if (person) { const f = PHAT[L.hat] || PHAT0; hg.position.set(0, f[0], f[1]); hg.scale.set(f[2], f[3] ?? f[2], f[4] ?? f[2]); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true);
   }   // the human's headgear is fitted to its head (charbuild.py); a story character's own hat sits on the bare head
   // the gear you bought, worn on top of the uniform: a plate carrier with its pouches, a ballistic helmet
   const chest = new THREE.Group(); chest.visible = false; g.add(chest);

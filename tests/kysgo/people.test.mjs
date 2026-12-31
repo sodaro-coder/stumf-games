@@ -31,6 +31,10 @@ async function bodies() {
   check('triangle budgets: full <= 48,000, mid <= 13,500, low <= 4,200', over.length === 0, over.join(' '));
   check('the mid level is under half of the full one and the low level under a sixth', sizes.length === 12 && sizes.every(([, a, b, c]) => b < a * 0.5 && c < a / 6), sizes.map((s) => s.join('/')).join(' '));
 
+  { let bad = ''; for (const n of names) { const m = JSON.parse(readFileSync(new URL(n + '.json', DIR), 'utf8')), t0 = m.lod[0].parts.find((p) => p.name === 'teeth'); if (!t0 || t0.tris > 2400 || m.lod[1].parts.some((p) => p.kind === 'teeth') || m.lod[2].parts.some((p) => p.kind === 'teeth' || p.name === 'lashes' || p.name === 'brows')) bad += n + ' '; }
+    check('teeth and tongue are only in the full level (teeth at most 2,400 triangles there); the low level has no brows or lashes either', !bad, bad); }
+  { const src = readFileSync(new URL('chars.js', K), 'utf8'), m = /const PHAT = \{([^}]*)\}/.exec(src), fit = m ? Object.fromEntries([...m[1].matchAll(/(\w+): \[([^\]]*)\]/g)].map((x) => [x[1], x[2].split(',').map(Number)])) : {}, worn = (await import(new URL('skins.js', K))).AGENTS.filter((a) => a.look.person && !a.look.person.noHat && a.look.hat && a.look.hat !== 'none').map((a) => a.look.hat);
+    check('every hat a person wears has its own fit on a person\'s head (the built head is smaller and sits lower)', worn.length >= 6 && worn.every((h) => fit[h] && fit[h].length >= 3 && fit[h].every(Number.isFinite)) && /const f = PHAT\[L\.hat\] \|\| PHAT0/.test(src), worn.filter((h) => !fit[h]).join(' ')); }
   // one person on the game's skeleton
   const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), PP = await import(new URL('people.js', K));
   const real = globalThis.fetch;
