@@ -9,6 +9,7 @@ import * as THREE from '../sdk/three.module.min.js';
 import { makeGun, makeKnife, makeFingerGun, makePlayer, posePlayer, skinTexture, setTpGun, animateGlow, realReady } from './models.js';
 import { itemInfo, AGENT_BY_ID, ITEM_BY_ID, EMOTE_BY_ID } from './skins.js';
 import { loadChars, charsReady, makeSoldier, poseSoldier } from './chars.js';
+import { loadPerson, personReady } from './people.js';
 import { LIGHT, loadTx } from './world.js';
 import { skyDome } from './fx.js';
 
@@ -57,12 +58,26 @@ function contactShadow(r = 0.55) {
 // ---- what to show for an item ------------------------------------------------------------------------------------------
 // figure: { o, kind: 'gun' | 'figure', emote, rig }. Outfits and emotes need the soldier: null (wait) until it has loaded.
 const PERFORMER = { look: { ...AGENT_BY_ID.a_t_default.look }, team: 'T' };
+// Looks that are a realistic person (people.js) show that person here too, where the game's graphics profile has people
+// (game.js: setThumbPeople(level of the live viewers), null on the Performance tiers, which keep the built body in the
+// match and so in the shop). Stills take the mid level (a figure 300 pixels tall), the viewers the level given.
+let PEOPLE = null; const noPerson = new Set();
+export function setThumbPeople(lv) { PEOPLE = lv === null || lv === undefined ? null : lv; }
+const personOf = (look) => (PEOPLE !== null && look && look.person ? look.person.n || look.person : null);
+// the look to build now: its person at that level if it has arrived; without the person where there are none or it cannot be fetched; null = wait (the download has been started: figureWait resolves when it ends)
+let figureWait = null;
+function lookNow(look, lv) {
+  const pn = personOf(look); if (!pn || noPerson.has(pn)) return look && look.person ? { ...look, person: undefined } : look;
+  if (personReady(pn, lv)) return { ...look, lod: lv };
+  figureWait = loadPerson(pn, lv).then((ok) => { if (!ok) noPerson.add(pn); }); return null;
+}
 function figureFor(item, opt = {}) {
   const info = itemInfo(item); if (!info) return undefined;
   if (info.kind === 'agent' || info.kind === 'emote') {
     if (!charsReady()) return null;
     const a = info.kind === 'agent' ? AGENT_BY_ID[info.weapon] : (opt.performer || PERFORMER); if (!a) return undefined;
-    const r = makeSoldier(a.look, a.team, true), g = new THREE.Group(); g.add(r.g); g.add(contactShadow());
+    const lk = lookNow(a.look, opt.live ? PEOPLE : 1); if (!lk) return null;
+    const r = makeSoldier(lk, a.team, true), g = new THREE.Group(); g.add(r.g); g.add(contactShadow());
     const em = info.kind === 'emote' ? EMOTE_BY_ID[info.weapon] : null;
     if (!em) setTpGun(r, a.team === 'CT' ? 'm4a4' : 'ak47');
     r.g.rotation.y = Math.PI;   // soldiers face -z (down their aim): turn them round to the camera
@@ -240,7 +255,7 @@ export function viewer(canvas, item, opt = {}) {
   const { sc, env } = studio(r3), vc = new THREE.PerspectiveCamera(24, 2, 0.01, 50);
   let f = null, stopped = false, raf = 0, t = 0, last = performance.now(), yaw = 0, pitch = 0, vyaw = 0.35, zoom = 1, drag = null, idle = 0;
   const build = () => { f = figureFor(item, { ...opt, live: true }); if (f) { r3.toneMappingExposure = f.kind === 'figure' ? 1.25 : 1.05; sc.add(f.o); if (f.kind === 'figure') yaw = f.emote ? -0.35 : -0.22; else { yaw = 0.3; pitch = 0.08; } } return f; };
-  if (build() === null) loadChars().then(() => { if (!stopped) build(); });
+  { let tries = 0; const again = () => { if (stopped || build() !== null || ++tries > 3) return; const w = figureWait; figureWait = null; (w ? Promise.all([w, loadChars()]) : loadChars()).then(again); }; again(); }   // (the soldier, then the look's person if it is one)
   // drag to turn (and tilt guns), wheel / pinch to zoom; it keeps drifting the way you threw it, then settles back
   const pts = new Map();
   const down = (e) => { canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); drag = { x: e.clientX, y: e.clientY, d: pts.size > 1 ? pinch() : 0 }; idle = 0; };
@@ -344,7 +359,9 @@ export function stage(canvas, look) {
   const set = (lk, team, wid) => {
     cur = { look: lk, team, wid };
     if (rig) sc.remove(rig.g);
-    rig = charsReady() ? makeSoldier(lk, team, true) : makePlayer(lk, team);   // the realistic soldier once it has loaded
+    const now = charsReady() ? lookNow(lk, PEOPLE) : null, w = figureWait; figureWait = null;   // a look that is a person: the built body until that person has arrived, then this again
+    if (charsReady() && !now && w) w.then(() => { if (!stopped && cur.look === lk) set(cur.look, cur.team, cur.wid); });
+    rig = charsReady() ? makeSoldier(now || { ...lk, person: undefined }, team, true) : makePlayer(lk, team);   // the realistic soldier once it has loaded
     rig.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     setTpGun(rig, wid || (team === 'CT' ? 'm4a4' : 'ak47')); rig.g.position.set(0.3, 0, 0); rig.g.rotation.y = (rig.soldier ? Math.PI + 0.85 : 0.08); sc.add(rig.g);
   };

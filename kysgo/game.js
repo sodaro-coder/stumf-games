@@ -26,18 +26,18 @@ import { MISSIONS, CHAPTERS, CHARACTERS, SQUAD, BOSS, STORY_LOOKS } from './stor
 const BOSS_LOOK = { body: BOSS.model.jersey, legs: BOSS.model.trim, head: '#a8805e', hat: 'cap', hatColor: BOSS.model.trim };
 import { Profile } from './backend.js';
 import { Menu, Hud, injectCss, esc, weaponIcon } from './ui.js';
-import { releaseThumbs } from './thumbs.js';
+import { releaseThumbs, setThumbPeople } from './thumbs.js';
 import { line, sfxFor, hasLine } from './voices.js';
 import { createCombatFx } from './fx2.js';
 import { Destruct, createDestructFx } from './destruct.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
-import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
+import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, personLevel, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
-import { setPeopleTier } from './people.js';
+import { setPeopleTier, loadPerson, personReady, releasePeople } from './people.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
 import { createGunFx, portOf } from './gunfx.js';
@@ -432,6 +432,14 @@ export default function start({ cfg, E, N, smoke }) {
     let Q = gfx.q, P = gfx.p;
     setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
     if (P.hqModels) loadArms('hi');   // the real first-person arms (Medium and up; Performance keeps the built ones)
+    // Realistic people (people.js) for the looks that are one, where the profile has them (graphics.js `people`: the level of
+    // detail within and beyond a distance; a phone takes the mid and the low one). pGen is in every rig's key: when the tier
+    // changes or the people are released, the rigs are built again from what the new tier loads. A person that has not
+    // arrived (or cannot be fetched) is drawn as the built body meanwhile.
+    let pGen = 0, peoOf = null, peoV = null; const pAsked = new Set(), peo = () => { if (peoOf !== P.people) { peoOf = P.people; peoV = P.people ? (gfx.mobile ? { near: Math.max(1, P.people.near), far: 2, at: P.people.at } : P.people) : null; } return peoV; };   // (worked out once for a profile: this is asked for every soldier every frame)
+    const needPerson = (n, lv) => { const k = n + '|' + lv; if (pAsked.has(k)) return; pAsked.add(k); loadPerson(n, lv).then((ok) => { if (ok) pAsked.delete(k); }); };   // (asked once; a failed download is not asked for every frame)
+    const dropPeople = () => { pGen++; pAsked.clear(); releasePeople(); const pp = peo(); setThumbPeople(pp ? pp.near : null); };
+    setThumbPeople(peo() ? peo().near : null);
     if (P.chars) loadChars(P.hqModels ? true : undefined);   // the real soldiers: Medium and up only
     // free every other WebGL context first (menu backdrop, map and item pictures): browsers cap how many can exist
     try { if (shotR) { shotR.dispose(); shotR.forceContextLoss(); shotR = null; } } catch (e) { shotR = null; }
@@ -670,7 +678,7 @@ export default function start({ cfg, E, N, smoke }) {
     let dsh = null;
     const applyTier = () => {
       Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
-      if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); }   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
+      if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); dropPeople(); } else setThumbPeople(peo() ? peo().near : null);   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
       applyTier.done = true;
       if (P.chars) loadChars(P.hqModels ? true : undefined);   // a step down from Ultra swaps the 2K soldiers for the 1K ones
       post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0;
@@ -963,7 +971,7 @@ export default function start({ cfg, E, N, smoke }) {
     function buildMap(id) {
       const tLoad = performance.now();
       gfx.bootMark(true); bootT = 0; playT = 0;   // a phone that dies (memory) between here and 20 s of play reopens a tier lower
-      if (W) { scene.remove(W.group); if (W.dispose) W.dispose(); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }   // the placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
+      if (W) { scene.remove(W.group); if (W.dispose) W.dispose(); W.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); dropPeople(); }   // the last map's people too: the next map's are loaded as they appear. The placed models' textures too (a tier step down may not use those files again; a rebuild that does re-uploads them)
       mapId = id; const wx = weather && WEATHER[weather] && weather !== 'day' ? weather : null;
       W = buildWorld(E, wx ? { ...MAPS[id], build: () => applyWeather(MAPS[id].build(), wx) } : MAPS[id], scene, Q, { ...gfx.worldOpts(), dynShadows: dsh ? P.shadows.cascades.length : 0, prebaked: BAKE[id] });
       if (W.txUsed) pruneTx(W.txUsed);   // photos only the previous map or tier used leave the GPU
@@ -1107,14 +1115,17 @@ export default function start({ cfg, E, N, smoke }) {
       const useS = charsReady();   // the realistic animated soldier on every quality (11k triangles); the simple rig only while it loads
       const role = info.look && STORY_LOOKS[info.look] ? 'look:' + info.look : info.boss === 'ballin' || info.boss === true ? 'boss' : info.char && CHARACTERS[info.char] ? info.char : '';   // story mode: squad characters, story people, the boss
       const rs = info.scale || (role === 'boss' ? BOSS.model.scale : 1);
-      const key = agentId + team + (useS ? 'S' + soldierModelsV() + (P.hqModels ? 'h' : '') : '') + role + rs;   // rebuilt once the real soldier model arrives
-      if (r0 && r0.key === key) return r0;
+      const pp = useS ? peo() : null, key0 = agentId + team + (useS ? 'S' + soldierModelsV() + (P.hqModels ? 'h' : '') + (pp ? 'P' + pGen : '') : '') + role + rs, pkey = (n) => (n && personReady(n) ? 'p' : '');   // rebuilt once the real soldier model arrives, and once the look's person has
+      if (r0 && r0.key === key0 + (r0.dieT != null ? r0.pk : pkey(r0.pn))) return r0;   // (a body lying dead is not built again because its person arrived: it would stand up and fall a second time)
       if (r0) dropRig(r0);
-      const look = lookFor(info, team, useS);
-      const r = useS ? makeSoldier(look, team, P.hqModels) : makePlayer(look, team);
+      let look = lookFor(info, team, useS);
+      const pn = pp && look.person ? look.person.n || look.person : null;
+      if (look.person && !pn) look = { ...look, person: undefined };   // no people on this tier: the built body, whatever else has loaded one
+      else if (pn) { if (personReady(pn)) look = { ...look, lod: r0 && r0.pFar === false ? pp.near : pp.far }; else needPerson(pn, pp.far); }   // the far level first (the smallest file); the frame loop asks for the near one when they are near
+      const r = useS ? makeSoldier(look, team, P.hqModels) : makePlayer(look, team); r.pn = pn; if (r0 && r0.pn === pn) r.pFar = r0.pFar;
       if (rs !== 1) r.g.scale.setScalar(rs);
       markCaster(r.g);   // drawn into the dynamic player-shadow map (Medium and up)
-      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.key = key; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r); warm(r.g);
+      r.blob = new THREE.Mesh(blobGeo, blobMat); r.blob.rotation.x = -Math.PI / 2; r.blob.renderOrder = 1; scene.add(r.blob); r.pk = pkey(pn); r.key = key0 + r.pk; r.x = 0; r.y = 0; r.z = 0; r.t = Math.random() * 10; scene.add(r.g); rigs.set(id, r); warm(r.g);
       if (id !== myId) {  // teammates' names float over their heads
         const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d');
         g.font = 'bold 28px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = team === 'CT' ? '#9cc4ff' : '#ffd27a';
@@ -2427,6 +2438,9 @@ export default function start({ cfg, E, N, smoke }) {
           if (window.__rigPin && window.__rigPin[p.id]) Object.assign(po, window.__rigPin[p.id]);   // (test films: a move held on one soldier)
           poseSoldier(r, po); }
         if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh
+        if (r.pn) { const pp = peo(); if (pp) { const d = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);   // a person: the level for this distance. It changes 12% beyond the line going out and 12% inside it coming back, so someone standing on the line does not flicker between two meshes
+            if (r.pFar === undefined) r.pFar = d > pp.at; else if (r.pFar ? d < pp.at * 0.88 : d > pp.at * 1.12) r.pFar = !r.pFar;
+            const want = r.pFar ? pp.far : pp.near; if (r.person && r.personLod !== want) { if (!personReady(r.pn, want)) needPerson(r.pn, want); else if (personLevel(r, want)) markCaster(r.g); } } }   // (the other level's materials are the same ones: nothing to compile)
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off
         if (!r.soldier) posePlayer(r, { speed: Math.min(sp, 7), t: r.t, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT ? Math.min(1, r.dieT * 3) : 0, emote: r.emote });
         if (!r.soldier && r.torso && p.lean) r.torso.rotation.z -= p.lean * 0.35;

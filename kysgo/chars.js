@@ -543,7 +543,7 @@ export function makeSoldier(look, team, hq = true) {
   let humanHelm = null;
   // a realistic person (people.js: a sculpted body with photo skin, hair and clothes) where the look names one and it is loaded.
   // look.lod picks its level of detail (0 full, 1 mid, 2 low; the weak tiers' built-quality soldiers take the low one), from the levels that were loaded
-  const pn = human && L.person ? (L.person.n || L.person) : null, person = pn && personReady(pn) ? personMeshes(pn, bones, { hq, lod: L.lod ?? (hq ? 0 : 2), look: typeof L.person === 'object' ? L.person : null, skip: (pt) => (pt.name === 'hair' && L.person.hair === false) }) : null;
+  const pn = human && L.person ? (L.person.n || L.person) : null, pOpts = pn ? { hq, look: typeof L.person === 'object' ? L.person : null, skip: (pt) => (pt.name === 'hair' && L.person.hair === false) } : null, person = pn && personReady(pn) ? personMeshes(pn, bones, { ...pOpts, lod: L.lod ?? (hq ? 0 : 2) }) : null;
   if (person) for (const m of person) root.add(m);
   else if (human) {   // one skinned mesh for the whole body (+ the helmet on its own, hidden until worn or bought)
     const sm = new THREE.SkinnedMesh(humanGeo(L.hat === 'shemagh', !!L.visor, bareHead, !!L.belly && (civ || suit), bareSkin(L) || (civ && !!L.gown) || suit, suit), humanBodyMat(L, team, hq)); sm.frustumCulled = false; root.add(sm);
@@ -582,6 +582,7 @@ export function makeSoldier(look, team, hq = true) {
   const helm = gearMesh(helmetParts(team)); helm.visible = false; head.add(helm);
   const headCol = L.hat === 'balaclava' || (human && !bareHead && !L.hat) ? (L.hatColor || '#22231f') : L.hat === 'helmet' ? (L.hatColor || '#2a3646') : L.head || '#c89a74', armCol = L.arms || L.body || (team === 'CT' ? '#3c4e66' : '#7a6a4a');   // what a severed piece looks like (gore)
   const r = { soldier: true, headCol, armCol, human, humanHelm, ownHat: hatOn && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, chain, tpKey: '', over: null, t: 0, dieDone: false };
+  if (person) { r.person = { n: pn, bones, root, opts: pOpts, meshes: person }; r.personLod = person[0].userData.lod; }   // (personLevel changes the level in place)
   // where the head and hand sit relative to their bones at rest: lets props follow the animated bones
   g.updateMatrixWorld(true);
   r.headCorr = byName.Head.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(g.getWorldQuaternion(new THREE.Quaternion()));
@@ -669,6 +670,15 @@ export function cutPiece(r, kind) {
   const cut = head ? new THREE.Vector3(c.x, bb.min.y, c.z) : new THREE.Vector3(inner, c.y, c.z), cutDir = head ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(Math.sign(inner - c.x) || 1, 0, 0);
   const rad = head ? Math.min(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.28 : Math.min(bb.max.y - bb.min.y, bb.max.z - bb.min.z) * 0.42;
   return (cache[kind] = { geometry: g, material: r.body.material, center: c, cut, cutDir, rad });
+}
+// A person's level of detail changed in place (0 full, 1 mid, 2 low; game.js picks by distance): the same bones, pose,
+// wounds and state, only the skinned meshes are exchanged. people.js keeps one geometry for each level and part, so a
+// change makes a skeleton and a few mesh objects, nothing more. False when that level is not loaded or is the one worn.
+export function personLevel(r, lod) {
+  const p = r.person; if (!p || r.personLod === lod || !personReady(p.n, lod)) return false;
+  const next = personMeshes(p.n, p.bones, { ...p.opts, lod }); if (!next || !next.length || next[0].userData.lod === r.personLod) return false;
+  if (p.meshes[0] && p.meshes[0].skeleton) p.meshes[0].skeleton.dispose(); for (const m of p.meshes) p.root.remove(m);
+  for (const m of next) p.root.add(m); p.meshes = next; r.personLod = next[0].userData.lod; return true;
 }
 // distance detail: beyond the tier's charLod (graphics.js; 9 m by default) the soldier swaps to the light mesh (same skeleton and atlas layout, about a sixth of the
 // triangles). A frame's work: one comparison
