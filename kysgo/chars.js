@@ -550,7 +550,7 @@ export function makeSoldier(look, team, hq = true) {
   root.position.fromArray(c.root.t); root.quaternion.fromArray(c.root.q); root.scale.fromArray(c.root.s); holder.add(root);
   const bones = c.bones.map((b) => { const o = new THREE.Bone(); o.name = b.n; o.position.fromArray(b.t); o.quaternion.fromArray(b.q); o.scale.fromArray(b.s); o.userData.q0 = o.quaternion.clone(); return o; });
   c.bones.forEach((b, i) => { if (b.p >= 0) bones[b.p].add(bones[i]); else root.add(bones[i]); });
-  const tk = team === 'CT' ? 'CT' : 'T', MD = isHuman(L) && L.plain && hq ? (MODELS.hi[tk] || MODELS.lo[tk]) : null;   // the team's standard agent on Medium and up; bought agents and story looks keep their own costume until remodelled; phones keep the built soldier
+  const tk = team === 'CT' ? 'CT' : 'T', MD = isHuman(L) && L.plain && hq && !(L.person && personReady(L.person.n || L.person)) ? (MODELS.hi[tk] || MODELS.lo[tk]) : null;   // (once the standard agent's person body is loaded it is drawn instead: the masked operator in the team's colours)   // the team's standard agent on Medium and up; bought agents and story looks keep their own costume until remodelled; phones keep the built soldier
   if (MD) return modelSoldier(MD, L, team, g, holder);
   // a stylised figure (the story's children: figure.js): its own mesh on these bones, no built body, no person, no hat
   const fig = L.figure ? figureMeshes(L.figure, bones, root) : null;

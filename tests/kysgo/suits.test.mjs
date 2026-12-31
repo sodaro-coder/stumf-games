@@ -24,5 +24,9 @@ export default async function () {
   const tube = posOf('man_log', 'log'); let zl = 1e9, zh = -1e9, xm = 0; for (let i = 0; i < tube.length; i += 3) { zl = Math.min(zl, tube[i + 2]); zh = Math.max(zh, tube[i + 2]); xm = Math.max(xm, Math.abs(tube[i])); }
   const head = posOf('man_log', 'hair'); let ht = -1e9; for (let i = 2; i < head.length; i += 3) ht = Math.max(ht, head[i]);
   check('the tube runs from the hips to above the head and stands clear of it (measured from the built file: bottom, top, top of the hair, half width, cm)', zh > ht + 3 && zl < 95 && xm > 18 && xm < 30, [zl, zh, ht, xm].map((x) => x.toFixed(1)).join(' '));
+  // the two standard agents
+  const T0 = S.AGENT_BY_ID.a_t_default.look, C0 = S.AGENT_BY_ID.a_ct_default.look;
+  check('the two standard agents keep their ids, team colours and hats, and wear the masked operator body in those colours (camouflage on shirt and trousers; the CT carrier and helmet dark)', T0.plain && C0.plain && T0.person.n === 'man_op' && C0.person.n === 'man_op' && T0.person.tint.top === T0.body && C0.person.tint.top === C0.body && T0.person.tint.legs === T0.legs && C0.person.tint.legs === C0.legs && T0.hat === 'balaclava' && C0.hat === 'helmet' && T0.person.pattern.top === 'camo' && C0.gear === 'black');
+  check('the scanned operator model is drawn only until the person body has loaded (and on tiers without people)', /MD = isHuman\(L\) && L\.plain && hq && !\(L\.person && personReady\(/.test(cs));
   check('plush cloth: matte, a wide soft sheen, a short pile; patterns combine (the hot dog\'s mustard over the zip)', /plush: \{ rough: 1, weave: 'nap'/.test(ps) && /patCode = \(p\)/.test(ps) && /zip: 'if \(vRest\.y > 2\.0\)/.test(ps));
 }

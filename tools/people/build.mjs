@@ -45,7 +45,7 @@ const SMOOTH = +(process.env.SMOOTH ?? 3);
 // its triangles at both levels (HEADW: what a collapse on the head costs against one elsewhere), eyes are whole, brows stay at the low level and lashes at the mid
 // one, cloth keeps more and its open edges are held ten times as stiff, hair keeps more cards.)
 const LEVELS = [null, { skin: [0.42, 7600], hair: [0.6, 2300], cloth: [0.75, 2400], shoes: [0.25, 1000], gloves: [0.35, 700], eye: [1, 400], brows: [1, 200], lashes: [1, 400], teeth: [0, 0], beard: [0.38, 700], hood: [0.5, 1400], log: [0.5, 1600], lining: [0.4, 900], logend: [1, 140] },
-  { skin: [0.14, 2400], hair: [0.28, 1000], cloth: [0.35, 700], shoes: [0.07, 280], gloves: [0.1, 200], eye: [1, 400], brows: [1, 200], lashes: [0, 0], teeth: [0, 0], beard: [0.16, 320], hood: [0.2, 520], log: [0.2, 600], lining: [0.15, 300], logend: [1, 140] }], HEADW = [1, 6, 16], HANDW = [1, 0.6, 0.35], FULL = { teeth: 2400 };
+  { skin: [0.14, 2400], hair: [0.28, 1000], cloth: [0.35, 700], shoes: [0.07, 280], gloves: [0.1, 200], eye: [1, 400], brows: [1, 200], lashes: [0, 0], teeth: [0, 0], beard: [0.16, 320], hood: [0.2, 520], log: [0.12, 420], lining: [0.06, 160], logend: [1, 140] }], HEADW = [1, 6, 16], HANDW = [1, 0.6, 0.35], FULL = { teeth: 2400 };
 const NH = HELPERS.length, hi = (n) => NB + HELPERS.findIndex((h) => h.n === n), BN = [...BONES, ...HELPERS.map((h) => h.n)];
 const below = (root) => { const out = new Set([bi(root)]); for (let i = 0; i < NB; i++) { let k = i; while (k >= 0 && !out.has(k)) k = PARENT[k]; if (k >= 0) out.add(i); } return out; };
 // the bone each bone points along (its main child)
