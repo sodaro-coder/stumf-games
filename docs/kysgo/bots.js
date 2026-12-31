@@ -1,7 +1,7 @@
 // Bots (run on the host). They buy like players do, split between bomb sites, take routes on the nav grid, hold
 // angles, react to what they see and hear, plant, defuse, pick up the bomb and trade. Difficulty (picked by the
 // host) sets reaction time, aim error, turn speed, headshot chance and spray control.
-import { W_BY_ID, BOT_LEVELS, PHYS, BOMB, botLevelAt } from './data.js';
+import { W_BY_ID, BOT_LEVELS, PHYS, BOMB, botLevelAt, forTeam } from './data.js';
 import { calOf, holdover } from './ballistics.js';
 import { moveStep, traceShot, eyeHeight, spreadOf, recoilAt, speedOf, aimDir } from './sim.js';
 const BOT_REC = { up: 0, side: 0 }, BOT_DIR = { x: 0, y: 0, z: 0 };
@@ -95,27 +95,45 @@ export class Bots {
     }
     const weak = !p.inv[1] || ['mac10', 'mp9', 'ump', 'mp7', 'mp5', 'bizon', 'nova', 'sawedoff', 'mag7'].includes(p.inv[1].wid);
     if (kind === 'eco') {   // saving: maybe a better pistol, maybe one grenade, nothing else (savers buy nothing at all)
-      if (who.style !== 'saver' && !p.inv[1] && r() < 0.35) one(['deagle', 'p250', 'cz75']);
+      if (who.style !== 'saver' && !p.inv[1] && r() < 0.35) one(r() < 0.4 ? ['deagle', 'p250'] : T ? ['tec9', 'p250', 'cz75', 'dualies'] : ['fiveseven', 'p250', 'cz75', 'r8', 'dualies']);
       if (who.style !== 'saver' && money() >= 1500 && r() < who.util * 0.4) try_('flash');
       return;
     }
     // a forced round is shopped like a full one (the best gun he can pay for, then armour) with fewer grenades: holding
     // money back for a rifle-and-vest pair left the defenders under-gunned (measured)
     const force = kind === 'force';
-    // a full buy
-    if (weak) {
-      const snipers = [...m.players.values()].filter((q) => q.team === p.team && q.inv[1] && W_BY_ID[q.inv[1].wid] && W_BY_ID[q.inv[1].wid].cat === 'sniper').length;
-      const rifles = T ? (r() < 0.82 ? ['ak47', 'sg553', 'galil'] : ['sg553', 'ak47', 'galil']) : (r() < 0.45 ? ['m4a4', 'm4a1s', 'aug', 'famas'] : r() < 0.8 ? ['m4a1s', 'm4a4', 'famas'] : ['aug', 'm4a4', 'famas']);
-      if (who.gun === 'sniper' && snipers < 1 && money() >= 5400) one(['awp']) || one(rifles);
-      else if (who.gun === 'sniper' && snipers < 1 && r() < 0.35) one(['ssg08']) || one(rifles);
-      else if (who.gun === 'smg' && r() < 0.5) one(['p90', 'ump', 'mp7']) || one(rifles);
-      else if (who.gun === 'cheap' && r() < 0.5) one([T ? 'galil' : 'famas']) || one(rifles);
-      else one(rifles) || one([T ? 'mac10' : 'mp9', 'ump']);
-    }
+    if (weak) { const g = this.pickGun(p, who, money(), force); if (g) try_(g); }
     if (p.inv[1] && money() >= 1000) try_('vesthelm'); else if (money() >= 650) try_('vest');
     if (!T && money() >= 400 && r() < 0.45 + who.patience * 0.35) try_('defuser');
     nades(who.style === 'saver' || force ? 1500 : 500, (0.25 + who.util * 0.6) * (force ? 0.5 : 1));
     if (!p.inv[1] && money() >= 700 && r() < 0.4) try_('deagle');
+  }
+  // The gun for one bot on a gun round. He picks a kind of gun by his style (and how rich the round is), then the best of
+  // that kind he can pay for. Before, every bot bought from one short list: no shotgun, machine gun, MP7, MP5 or Bizon was
+  // ever bought (measured, tools/econ). On a forced round a cheap rifle with no vest still beats an SMG with one in these
+  // short halves (measured: tools/econ/sim.mjs with RANDOM_BUY), so the rifle is not held back for armour; the other kinds
+  // keep 650 back for a vest when the money allows. With no gun in reach the bold ones still take the cheapest, the careful
+  // ones a better pistol and the vest.
+  pickGun(p, who, money, force) {
+    const T = p.team === 'T', r = who.rnd, m = this.m, ok = (id) => !!W_BY_ID[id] && forTeam(id, p.team);
+    const sniperMates = [...m.players.values()].filter((q) => q !== p && q.team === p.team && q.inv[1] && W_BY_ID[q.inv[1].wid] && W_BY_ID[q.inv[1].wid].cat === 'sniper').length;
+    const L = { rifle: T ? (r() < 0.75 ? ['ak47', 'sg553', 'galil'] : ['sg553', 'ak47', 'galil']) : (r() < 0.45 ? ['m4a4', 'm4a1s', 'aug', 'famas'] : r() < 0.8 ? ['m4a1s', 'm4a4', 'famas'] : ['aug', 'm4a4', 'famas']),
+      cheap: [T ? 'galil' : 'famas'], smg: ['p90', 'mp7', 'mp5', 'ump', 'bizon', T ? 'mac10' : 'mp9'].sort(() => r() - 0.5), shotgun: (T ? ['xm1014', 'nova', 'sawedoff'] : ['xm1014', 'mag7', 'nova']).sort(() => r() - 0.5),
+      mg: r() < 0.5 ? ['m249', 'negev'] : ['negev'], awp: sniperMates ? [] : ['awp'], scout: sniperMates ? [] : ['ssg08'], auto: sniperMates ? [] : [T ? 'g3sg1' : 'scar20'] };
+    // how likely each kind is, by the gun he likes (who.gun) and the round: [kind, weight]
+    const W = force ? { rifle: [['cheap', 7], ['smg', 2], ['shotgun', 0.8], ['scout', 0.4], ['mg', 0.4]], sniper: [['scout', 5], ['cheap', 3], ['smg', 2]], smg: [['smg', 5], ['shotgun', 2.5], ['cheap', 2.5]], cheap: [['cheap', 5], ['smg', 3], ['shotgun', 1.5]] }[who.gun]
+      : { rifle: [['rifle', 16], ['smg', 1], ['shotgun', 0.5], ['mg', who.style === 'support' || who.style === 'anchor' ? 1 : 0.3], ['scout', 0.4], ['auto', 0.25]], sniper: [['awp', 8], ['auto', 1], ['scout', 2], ['rifle', 3]],
+        smg: [['smg', 5], ['rifle', 3.5], ['shotgun', 1.5]], cheap: [['cheap', 5], ['rifle', 3], ['smg', 1], ['mg', 1]] }[who.gun];
+    const keep = money >= 1650 ? 650 : 0, fit = (list, k) => list.filter((id) => ok(id) && W_BY_ID[id].price + k <= money);
+    let tot = W.reduce((a, x) => a + x[1], 0), x = r() * tot, kindOf = W[W.length - 1][0];
+    for (const [k, w] of W) { if (x < w) { kindOf = k; break; } x -= w; }
+    // the chosen kind first, then the rest of his list, then the cheapest guns at all; armour kept back while it can be
+    // a forced rifle: his full rifle if it still leaves a vest, else the cheap one with none. The AWP is bought without a vest
+    // too (at 5,400 with one it was out of reach in a 3-round half: 0.1% of buys, measured)
+    if (force) L.cheap = [...fit(L.rifle, keep), ...L.cheap];
+    for (const k of [kindOf, ...W.map((w) => w[0]).filter((k) => k !== kindOf), 'cheap', 'smg']) { const c = fit(L[k] || [], k === 'cheap' || k === 'rifle' || k === 'awp' ? 0 : keep); if (c.length) return c[0]; }   // rifles in his order of taste, the rest as the list was shuffled
+    if (r() < who.aggro) { const c = fit([...L.smg, ...L.shotgun, ...L.cheap], 0).sort((a, b) => W_BY_ID[a].price - W_BY_ID[b].price); if (c.length) return c[0]; }
+    const pist = fit(T ? ['tec9', 'p250'] : ['fiveseven', 'p250'], 650); return pist.length && !(p.inv[2] && pist.includes(p.inv[2].wid)) ? pist[0] : null;
   }
 
   // ---- plan for the round (shared by the team) ----

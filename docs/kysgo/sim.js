@@ -100,6 +100,8 @@ function clearSpot(pts, n) {
   }
   return best;
 }
+const FIRE_SLACK = 0.5, TRAIL = 40;   // TRAIL: ticks of positions kept for lag compensation (two thirds of a second at 60 Hz)
+const _FS = 0;   // s of a gun's shots that may reach the host at once (see shot())
 export class Match {
   constructor({ W, mode, mapId, botLevel = 'normal', send, rng = Math.random, onLocal }) {
     this.W = W; this.mode = mode; this.M = MODES[mode]; this.mapId = mapId; this.botLevel = botLevel;
@@ -355,7 +357,7 @@ export class Match {
     if (!alive('T') && !alive('CT')) return this.endRound(this.bomb && this.bomb.state === 'planted' ? 'T' : 'CT', 'elim');
   }
   tick(dt) {
-    this.timer -= dt;
+    this.timer -= dt; this.trail();
     if (this.inflight && this.inflight.length) for (let i = this.inflight.length - 1; i >= 0; i--) { const f = this.inflight[i]; f.t -= dt; if (f.round !== this.round) this.inflight.splice(i, 1); else if (f.t <= 0) { this.inflight.splice(i, 1); f.land(); } }   // rounds in flight
     if (this.phase === 'freeze' && this.timer <= 0) {
       this.phase = this.kind === 'retake' && this.bomb ? 'planted' : 'live'; this.timer = this.M.round; this.event('round', { n: this.round, phase: 'live', score: this.score });
@@ -475,10 +477,32 @@ export class Match {
   }
   // ---- damage & kills ----
   // a reported hit (from a human's machine: checked for plausibility) or a bot/host hit
+  // where everyone stood over the last two thirds of a second (lag compensation; bots too: a remote shooter sees them late as well): a ring per player, no allocation per tick
+  trail() { const now = performance.now() / 1000; for (const p of this.players.values()) { if (!p.alive) continue; const r = p.trail || (p.trail = { i: 0, n: 0, t: new Float64Array(TRAIL), x: new Float32Array(TRAIL), y: new Float32Array(TRAIL), z: new Float32Array(TRAIL) }); let k = r.i;
+      if (r.n) { const q = (k - 1 + TRAIL) % TRAIL; if (Math.abs(r.x[q] - p.x) + Math.abs(r.z[q] - p.z) > 4) { r.n = 0; r.i = k = 0; } }   // (a respawn or a teleport: where he was before is not where he is)
+      r.t[k] = now; r.x[k] = p.x; r.y[k] = p.y; r.z[k] = p.z; r.i = (k + 1) % TRAIL; if (r.n < TRAIL) r.n++; } }
+  // a shot the host sees blocked: the shooter aimed at where his screen showed the target, which is where the host had
+  // him up to a round trip (plus the screen's smoothing) ago. Those places are tried too, as far back as the shooter's
+  // measured ping allows (at most 0.5 s). A target that stepped behind a wall just after the shot used to take nothing
+  // (80 ms ping: one hit in twelve at a corner lost; 200 ms: one in seven).
+  seenBefore(p, v, origin, w, y0, y1) {
+    const r = v.trail; if (!r || !r.n) return 0; const now = performance.now() / 1000, win = Math.min(0.5, 0.1 + (p.ping > 0 ? p.ping * 0.0012 : 0.3)); let best = 0;
+    for (let j = 0; j < r.n && best < 1; j += 2) { const k = (r.i - 1 - j + TRAIL) % TRAIL; if (now - r.t[k] > win) break; const dy = r.y[k] - v.y;
+      for (const f of [0.5, 0.85, 0.15]) { const q = penAlong(this.W, origin, { x: r.x[k], y: y0 + dy + (y1 - y0) * f, z: r.z[k] }, w); if (q > best) best = q; } }
+    return best;
+  }
   shot(p, wid, hits, origin) {
     const w = W_BY_ID[wid]; if (!w || !p.alive) return;
     const now = performance.now() / 1000;
-    if (!p.bot && now - p.lastShot < 60 / w.rpm * 0.7 && w.cat !== 'knife') return;  // faster than the gun can fire
+    // faster than the gun can fire? Judged on the running average, not on each gap: shots reach the host bunched up (a late
+    // or resent packet on the ordered channel holds back the ones behind it, then they land together), and one gap under
+    // 70% of the cycle threw an honest shot away (80 ms ping, 5% loss: a third of a sprayed rifle's hits lost). The long-run
+    // cap is where it was (1/0.7 of the gun's rate); up to FIRE_SLACK s of shots may land at once. A new gun starts from
+    // the last shot, as the old gap rule did.
+    if (!p.bot && w.cat !== 'knife') { const iv = 60 / w.rpm * 0.7;
+      if (p.lastShot) { if (p.fireWid !== wid) p.fireTat = Math.min(p.fireTat || 0, p.lastShot + iv); const tat = Math.max(p.fireTat || 0, now); if (tat - now > FIRE_SLACK) return; p.fireTat = tat + iv; }
+      else p.fireTat = now + iv;
+      p.fireWid = wid; }
     p.lastShot = now;
     if (w.cat === 'zeus') { if (!p.inv[6]) return; delete p.inv[6]; if (p.cur === 6) p.cur = 3; this.sendInv(p); }  // one charge
     const maxHits = (w.pellets || 1) * 2;
@@ -495,6 +519,7 @@ export class Match {
         // thrown out, because only the chest was checked).
         let best = 0; const sx = -(v.z - origin.z) / dist * 0.4, sz = (v.x - origin.x) / dist * 0.4;
         for (const f of [0.5, 0.85, 0.15]) for (const k of [0, 1, -1]) { const q = penAlong(this.W, origin, { x: v.x + sx * k, y: y0 + (y1 - y0) * f, z: v.z + sz * k }, w); if (q > best) best = q; }
+        if (best <= 0) best = this.seenBefore(p, v, origin, w, y0, y1);
         if (best <= 0) continue;
         h.pen = Math.min(h.pen, best);
       }

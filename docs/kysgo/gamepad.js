@@ -66,16 +66,30 @@ export function tvPrefs(S, con = isConsole()) {
   const o = S || {}, sv = typeof o.tvSafe === 'number' ? o.tvSafe : NaN, tv = typeof o.tvText === 'number' ? o.tvText : NaN;
   return { safe: sv >= 0 && sv <= 10 ? sv / 100 : con ? 0.03 : 0, text: tv === 0 ? 0 : TV_TEXT.includes(tv) ? tv : con ? 1.15 : 0 };
 }
+// Each floor is the larger of a desk size and a share of the screen's height (vh), times the player's text size: a TV
+// browser may report 1920x1080 or 960x540 CSS pixels for the same screen, and vh keeps the type the same size on the
+// glass either way. At 1080 lines with Auto (x1.15): small print 1.75vh = 21.7 px, body 1.9vh = 23.6 px, labels 2.05vh =
+// 25.5 px, titles 2.35vh = 29 px; the top bar's one-word tabs 1.6vh = 19.9 px so that thirteen of them fit across. On a 55"
+// screen at 3 m one CSS pixel at 1080 lines is about 0.73 arcminutes, so 23.6 px type has capitals about 12 arcminutes
+// tall (the old 13-16 px floors: 7-8). TV guidance asks for about 24 px at 1080 for body text; Largest (x1.3) gets 26.7 px.
+// Rules elsewhere that are !important (the PC top bar shrinks its labels with the window) are matched with !important here,
+// and inline small print (font-size:9-12px written on an element) gets the same floor through an attribute match.
 const TV_CSS = `html.kc-tvsafe{background:#000}html.kc-tvsafe body{width:100vw;height:100vh;transform:scale(var(--kc-k,1));transform-origin:50% 50%;overflow:hidden}
 html.kc-tvsafe body>.kc-full,html.kc-tvsafe body>.cs-scope,html.kc-tvsafe body>.cs-ads,html.kc-tvsafe body>.cs-flash,html.kc-tvsafe body>.cs-hurt{transform:scale(var(--kc-inv,1));transform-origin:50% 50%}
 html.kc-tvsafe .cs-menu{box-shadow:0 0 0 100vmax #0b0e13}html.kc-tvsafe .cs-modal{box-shadow:0 0 0 100vmax rgba(0,0,0,.7)}html.kc-tvsafe .sc-card{box-shadow:0 0 0 100vmax #05070b}
-body.kc-tv .cs-btn{min-height:44px;padding:10px 18px;font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-tile{transform-origin:center}
-body.kc-tv .cs-small{font-size:calc(14px*var(--kc-f,1))}body.kc-tv .cs-h{font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-sec,body.kc-tv .cs-tabs button,body.kc-tv .cs-seg button{font-size:calc(14px*var(--kc-f,1))}
-body.kc-tv .cs-nav button,body.kc-tv .cs-menu .cs-nav button span{font-size:calc(13px*var(--kc-f,1))}body.kc-tv .cs-tag,body.kc-tv .cs-tile .st,body.kc-tv .cs-tile .eq{font-size:calc(12px*var(--kc-f,1))}
-body.kc-tv .cs-tile .w,body.kc-tv .cs-item .w{font-size:calc(13px*var(--kc-f,1))}body.kc-tv .cs-tile .n,body.kc-tv .cs-item .n{font-size:calc(15px*var(--kc-f,1))}body.kc-tv .cs-tile .pr,body.kc-tv .cs-chip,body.kc-tv .cs-coinbox{font-size:calc(14px*var(--kc-f,1))}
-body.kc-tv .cs input,body.kc-tv .cs select{font-size:calc(16px*var(--kc-f,1));min-height:40px}
-body.kc-tv .cs-hud{font-size:calc(18px*var(--kc-f,1))}body.kc-tv .cs-hud .hint,body.kc-tv .cs-hud .loc,body.kc-tv .cs-hud .money,body.kc-tv .cs-hud .kf,body.kc-tv .cs-hud .kf .wpn,body.kc-tv .cs-hud .banner{font-size:calc(16px*var(--kc-f,1))}
-body.kc-tv .cs-buy .it,body.kc-tv .cs-buy .cat h4,body.kc-tv .cs-sb table,body.kc-tv .cs-radio,body.kc-tv .cs-chatin{font-size:calc(16px*var(--kc-f,1))}body.kc-tv .sc-talk,body.kc-tv .sc-bark,body.kc-tv .sc-skip{font-size:calc(18px*var(--kc-f,1))}body.kc-tv .kc-perf{font-size:calc(17px*var(--kc-f,1))!important}`;
+body.kc-tv{--kc-nav:max(calc(13px*var(--kc-f,1)),calc(1.6vh*var(--kc-f,1)));--kc-s:max(calc(13px*var(--kc-f,1)),calc(1.75vh*var(--kc-f,1)));--kc-m:max(calc(14px*var(--kc-f,1)),calc(1.9vh*var(--kc-f,1)));--kc-l:max(calc(15px*var(--kc-f,1)),calc(2.05vh*var(--kc-f,1)));--kc-xl:max(calc(17px*var(--kc-f,1)),calc(2.35vh*var(--kc-f,1)))}
+body.kc-tv .cs-btn{min-height:max(44px,4.4vh);padding:10px 18px;font-size:var(--kc-l,calc(15px*var(--kc-f,1)))}body.kc-tv .cs-tile{transform-origin:center}
+body.kc-tv .cs-small{font-size:var(--kc-m,calc(14px*var(--kc-f,1)))}body.kc-tv .cs-h{font-size:var(--kc-l)}body.kc-tv .cs-sec,body.kc-tv .cs-tabs button,body.kc-tv .cs-seg button,body.kc-tv .cs-panel2 h3{font-size:var(--kc-m)}
+body.kc-tv .cs-nav button,body.kc-tv .cs-menu .cs-nav button span,body.kc-tv .cs-topnav .cs-nav button{font-size:var(--kc-nav)!important;letter-spacing:.04em!important}body.kc-tv .cs-tag,body.kc-tv .cs-tile .st,body.kc-tv .cs-tile .eq{font-size:var(--kc-s)}
+@media (max-width:1500px){body.kc-tv .cs-topnav .cs-nav button{letter-spacing:0!important;padding:0 4px!important}}body.kc-tv .cs-topnav .cs-rank{display:none}body.kc-tv .cs-topnav{height:max(60px,6.6vh)}body.kc-tv .cs-page{top:max(60px,6.6vh)}
+body.kc-tv .cs-tile .w,body.kc-tv .cs-item .w,body.kc-tv .cs-map .nm small{font-size:var(--kc-s)}body.kc-tv .cs-tile .n,body.kc-tv .cs-item .n,body.kc-tv .cs-map .nm,body.kc-tv .cs-case b{font-size:var(--kc-l)}body.kc-tv .cs-tile .pr,body.kc-tv .cs-chip,body.kc-tv .cs-coinbox,body.kc-tv .cs-case span{font-size:var(--kc-m)}
+body.kc-tv .cs-tiles{grid-template-columns:repeat(auto-fill,minmax(max(176px,13vw),1fr))}body.kc-tv .cs-grid{grid-template-columns:repeat(auto-fill,minmax(min(max(170px,12.5vw),100%),1fr))}body.kc-tv .cs-maps{grid-template-columns:repeat(auto-fill,minmax(max(220px,15vw),1fr))}
+body.kc-tv .cs input,body.kc-tv .cs select{font-size:var(--kc-m,calc(16px*var(--kc-f,1)));min-height:max(40px,4.2vh)}
+body.kc-tv .cs [style*="font-size:9px"],body.kc-tv .cs [style*="font-size:10px"],body.kc-tv .cs [style*="font-size:11px"],body.kc-tv .cs [style*="font-size:12px"],body.kc-tv .cs [style*="font:700 11px"],body.kc-tv .cs [style*="font:600 11px"],body.kc-tv .cs [style*="font:800 10px"],body.kc-tv .cs [style*="font:800 11px"],body.kc-tv .cs [style*="font:700 12px"],body.kc-tv .cs [style*="font:11px"],body.kc-tv .cs [style*="font:12px"]{font-size:var(--kc-s)!important}
+body.kc-tv .cs-hud{font-size:var(--kc-l,calc(18px*var(--kc-f,1)))}body.kc-tv .cs-hud .hint,body.kc-tv .cs-hud .loc,body.kc-tv .cs-hud .money,body.kc-tv .cs-hud .kf,body.kc-tv .cs-hud .kf .wpn,body.kc-tv .cs-hud .banner small,body.kc-tv .cs-hud .slot,body.kc-tv .cs-hud .prog,body.kc-tv .cs-hud .chat,body.kc-tv .cs-hud .spec{font-size:var(--kc-m,calc(16px*var(--kc-f,1)))}body.kc-tv .cs-hud .banner{font-size:var(--kc-xl)}
+body.kc-tv .cs-hud .stat{font-size:max(28px,3.1vh)}body.kc-tv .cs-hud .ammo{font-size:max(32px,3.5vh)}body.kc-tv .cs-hud .ammo small{font-size:var(--kc-l)}body.kc-tv .cs-hud .timer,body.kc-tv .cs-hud .scoreb{font-size:max(22px,2.4vh)}body.kc-tv .cs-hud canvas.radar{width:max(190px,19vh);height:max(190px,19vh)}
+body.kc-tv .cs-buy .it,body.kc-tv .cs-buy .cat h4,body.kc-tv .cs-sb table,body.kc-tv .cs-radio,body.kc-tv .cs-chatin{font-size:var(--kc-m,calc(16px*var(--kc-f,1)))}body.kc-tv .sc-talk,body.kc-tv .sc-bark,body.kc-tv .sc-skip,body.kc-tv .sc-line{font-size:var(--kc-l,calc(18px*var(--kc-f,1)))}
+body.kc-tv .sc-obj b,body.kc-tv .sc-m,body.kc-tv .sc-watch{font-size:var(--kc-s)}body.kc-tv .sc-obj span{font-size:var(--kc-l)}body.kc-tv .sc-title{font-size:max(30px,3.6vh)}body.kc-tv .kc-perf{font-size:calc(17px*var(--kc-f,1))!important}`;
 let tvCss = null;
 export function applyTv(S) {
   try {
@@ -85,6 +99,37 @@ export function applyTv(S) {
     de.style.setProperty('--kc-k', String(L.k)); de.style.setProperty('--kc-inv', String(L.inv)); de.style.setProperty('--kc-f', String(p.text || 1));
     return p;
   } catch (e) { return null; }   // no page (the checks) or a browser without custom properties: the layout stays as it loads
+}
+
+// held buttons: down while held, and the press itself counts as a tap too, exactly as the touch buttons do (mobile.js).
+// Without the tap a pad could not fire a pistol, a sniper or a shotgun that is not automatic, throw a grenade, pick a gun
+// up or step to the next player while dead: the game reads those from the tap, and only touch made one.
+export function holdInto(hold, b, prev, t) {
+  for (const [i, n] of Object.entries(hold)) { if (b[i]) { if (!prev[i]) t.tapped.add(n); t.buttons.add(n); } else if (prev[i]) t.buttons.delete(n); }
+}
+// what the buttons do where the focus is, for the prompt bar (menus and in-match windows only)
+export const PROMPTS = {
+  page: [['A', 'Select'], ['B', 'Back'], ['LB', ''], ['RB', 'Tabs'], ['R', 'Scroll']],
+  window: [['A', 'Select'], ['B', 'Close'], ['R', 'Scroll']],
+  list: [['A', 'Next choice'], ['X', 'Previous'], ['B', 'Back']],
+  slider: [['◀▶', 'Change'], ['B', 'Back']],
+  text: [['A', 'Type'], ['B', 'Back']],
+};
+export function promptKey(el) {
+  if (el && el.tagName === 'SELECT') return 'list';
+  if (el && el.tagName === 'INPUT' && el.type === 'range') return 'slider';
+  if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|email|password|number|tel|url|)$/.test(el.type || '')))) return 'text';
+  try { if (el && el.closest && el.closest('.cs-modal,.cs-panel')) return 'window'; } catch (e) { /* detached */ }
+  return 'page';
+}
+// the box that scrolls round an element: its nearest ancestor that can scroll up and down, else the window on top, the
+// open in-match window, the menu page, the document
+export function scroller(el, doc = typeof document !== 'undefined' ? document : null) {
+  for (let e = el && el.parentElement; e; e = e.parentElement) {
+    if (e.scrollHeight > e.clientHeight + 2) { let oy = ''; try { oy = getComputedStyle(e).overflowY; } catch (x) { /* no styles */ } if (oy === 'auto' || oy === 'scroll') return e; }
+  }
+  if (!doc) return null;
+  return doc.querySelector('.cs-modal .cs-card') || doc.querySelector('.cs-panel') || doc.querySelector('.cs-page') || doc.scrollingElement || null;
 }
 
 let inst = null;
@@ -99,12 +144,30 @@ export function gamepadControls(input, opt = {}) {
   let cur = null;   // the map editor's controller cursor
   const ptr = (type) => { try { cur.el.dispatchEvent(new PointerEvent(type, { clientX: cur.x, clientY: cur.y, pointerId: 7, bubbles: true, cancelable: true, buttons: type === 'pointerup' ? 0 : 1 })); } catch (e) { /* old browser */ } };
   const css = document.createElement('style');
+  // the ring: thick enough to find from a couch, never clipped (a box that fills a strip which hides its overflow, as the
+  // top bar's tabs do, gets it drawn inside its own edge), and it does what hovering does (tiles lift, rows light up),
+  // since a pad never hovers. The prompt bar at the foot says what each button does here (only while a pad is in use).
   css.textContent = `.kc-pad-focus{outline:3px solid #f2a33a!important;outline-offset:3px;box-shadow:0 0 0 6px #f2a33a33!important;border-radius:8px}
+  body.kc-tv .kc-pad-focus{outline-width:4px!important;outline-offset:4px;box-shadow:0 0 0 9px #f2a33a40,0 0 26px 4px #f2a33a55!important}
+  .cs-nav button.kc-pad-focus,.cs-tabs button.kc-pad-focus,.cs-seg button.kc-pad-focus,.cs-buy .it.kc-pad-focus,.cs-panel .kc-pad-focus,.cs-sb .kc-pad-focus{outline-offset:-4px!important;box-shadow:inset 0 0 0 9px #f2a33a26!important}
+  .cs-nav button.kc-pad-focus,.cs-tabs button.kc-pad-focus{color:#fff!important;background:rgba(242,163,58,.14)!important}
+  .cs-tile.kc-pad-focus,.cs-map.kc-pad-focus,.cs-case.kc-pad-focus{transform:translateY(-3px) scale(1.03);border-color:#f2a33a!important;z-index:2}.cs-card.click.kc-pad-focus,.cs-buy .it.kc-pad-focus{border-color:#f2a33a!important}
+  .cs-btn.kc-pad-focus,.cs-go.kc-pad-focus{filter:brightness(1.12)}
+  @media (prefers-reduced-motion:reduce){.cs-tile.kc-pad-focus,.cs-map.kc-pad-focus,.cs-case.kc-pad-focus{transform:none}}
+  .kc-prompts{position:fixed;left:50%;bottom:max(10px,1.2vh);transform:translateX(-50%);z-index:450;display:none;gap:max(18px,1.8vw);align-items:center;padding:max(7px,.8vh) max(16px,1.4vw);border-radius:999px;background:rgba(10,12,16,.9);border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 30px #0008;font:700 max(14px,1.6vh)/1 "Segoe UI",system-ui,sans-serif;color:#e9edf3;pointer-events:none;white-space:nowrap}
+  body.kc-padon .kc-prompts.on{display:flex}body.kc-padon .cs-page{padding-bottom:max(70px,8vh)!important}
+  .kc-prompts span{display:inline-flex;align-items:center;gap:.45em}.kc-prompts b{display:inline-grid;place-items:center;min-width:1.7em;height:1.7em;padding:0 .35em;border-radius:999px;font-size:.86em;color:#0b0e13;background:#c8d0da}
+  .kc-prompts b.A{background:#6cc04a}.kc-prompts b.B{background:#e5533d;color:#fff}.kc-prompts b.X{background:#3d8fe5;color:#fff}.kc-prompts b.Y{background:#f2c23a}.kc-prompts b.sh{border-radius:6px;min-width:2.3em}
   .kc-osk{z-index:400}.kc-osk .kc-oskbox{background:#171c23;border:1px solid #343d4b;border-radius:12px;padding:16px;width:min(900px,92vw)}
   .kc-osk .kc-oskval{font:600 26px/1.3 system-ui,sans-serif;color:#fff;background:#0d1015;border:1px solid #343d4b;border-radius:8px;padding:10px 14px;min-height:40px;margin-bottom:12px;word-break:break-all}
   .kc-osk .kc-oskrow{display:flex;gap:8px;margin-top:8px;justify-content:center}.kc-osk button{min-width:58px;min-height:52px;font:600 20px system-ui,sans-serif;border-radius:8px;border:1px solid #343d4b;background:#202631;color:#fff}
   .kc-osk button.wide{min-width:140px}.kc-osk .kc-oskhelp{margin-top:12px;color:#9aa4b2;font:15px system-ui,sans-serif;text-align:center}`;
   document.head.appendChild(css);
+  const bar = document.createElement('div'); let barKey = ''; try { bar.className = 'kc-prompts'; } catch (e) { /* no page */ }
+  const showBar = (key) => {   // rebuilt only when what it says changes (not every frame)
+    if (key === barKey) return; barKey = key; try { bar.classList.toggle('on', !!key); } catch (e) { return; } if (!key) return;
+    try { bar.innerHTML = PROMPTS[key].map(([b, t]) => `<span><b class="${b.length > 1 ? 'sh' : b}">${b}</b>${t}</span>`).join(''); if (!bar.isConnected) document.body.appendChild(bar); } catch (e) { /* no page */ }
+  };
   if (!tvCss) applyTv(opt.tv ? opt.tv() : null);   // the TV layout (above), unless the game already set it from the saved settings
   const pads = () => { try { return Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean); } catch (e) { return []; } };
   const pressed = (p, i) => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5));
@@ -186,17 +249,20 @@ export function gamepadControls(input, opt = {}) {
   };
   const back = () => { const x = document.querySelector('.cs-modal [data-x]'); if (x) x.click(); else dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' })); };
 
+  // the mouse or a key takes over again: the pad's ring and prompt bar step aside until the pad is touched
+  const padOn = (on) => { try { document.body.classList.toggle('kc-padon', on); } catch (e) { /* no page */ } };
+  addEventListener('pointerdown', () => { if (active && !(opt.playing && opt.playing())) { active = false; padOn(false); showBar(''); if (focusEl) setFocus(null); } }, true);
   function poll() {
     raf = requestAnimationFrame(poll);
-    const ps = pads(); if (!ps.length) { if (active) { active = false; t.move.x = t.move.y = 0; } return; }
+    const ps = pads(); if (!ps.length) { if (active) { active = false; t.move.x = t.move.y = 0; padOn(false); showBar(''); } return; }
     const p = ps[0], now = performance.now(), dt = Math.min(0.05, (now - (poll.last || now)) / 1000); poll.last = now;
     const b = p.buttons.map((_, i) => pressed(p, i)), edge = (i) => b[i] && !prev[i];
     const anyInput = b.some(Boolean) || p.axes.some((v) => Math.abs(v) > 0.3);
-    if (anyInput) { lastUse = now; if (!active) { active = true; opt.onActive && opt.onActive(); }
+    if (anyInput) { lastUse = now; if (!active) { active = true; padOn(true); opt.onActive && opt.onActive(); }
       try { if (document.hasFocus && !document.hasFocus()) window.focus(); } catch (e) { /* the page takes the pad's input back (a console can leave it on the address bar) */ } }
     const inGame = opt.playing ? opt.playing() : false;
     if (inGame) {
-      if (focusEl) setFocus(null);
+      if (focusEl) setFocus(null); showBar('');
       t.active = true;
       const L = PAD_LAYOUTS[opt.layout ? opt.layout() : 'default'] || PAD_LAYOUTS.default, dz = opt.dead ? opt.dead() : 0.16, dzo = opt.deadOut ? opt.deadOut() : 0;
       const ax = L.swap ? [2, 3, 0, 1] : [0, 1, 2, 3];
@@ -209,7 +275,7 @@ export function gamepadControls(input, opt = {}) {
       // triggers are analogue: each counts from the pull its setting says (a digital one reads 0 or 1 and just works)
       const tv = (i) => (p.buttons[i] ? (p.buttons[i].value || (p.buttons[i].pressed ? 1 : 0)) : 0);
       fireOn = trigger(tv(B.RT), fireOn, opt.trigFire ? opt.trigFire() : 0.15); b[B.RT] = fireOn;
-      for (const [i, n] of Object.entries(L.hold)) { if (b[i]) t.buttons.add(n); else if (prev[i]) t.buttons.delete(n); }
+      holdInto(L.hold, b, prev, t);
       for (const [i, n] of Object.entries(L.tap)) if (edge(+i)) t.tapped.add(n);
       // aim down sights while LT is held (the game's aim is a toggle: tap on press and on release)
       const lt = trigger(tv(B.LT), aimHeld, opt.trigAim ? opt.trigAim() : 0.15);
@@ -258,8 +324,10 @@ export function gamepadControls(input, opt = {}) {
         const tabs = Array.from(document.querySelectorAll('[data-tab]')).filter(visible), on = tabs.findIndex((x) => x.classList.contains('on'));
         const nx = tabs[(on + (edge(B.RB) ? 1 : -1) + tabs.length) % tabs.length]; if (nx) { nx.click(); setFocus(nx); }
       }
-      // the right stick scrolls long pages
-      const ry = stick(0, p.axes[3] || 0)[1]; if (ry) { const sc = document.querySelector('.cs-modal .cs-card') || document.scrollingElement; if (sc) sc.scrollBy(0, ry * 900 * dt); }
+      // the right stick scrolls long pages: the box that actually scrolls round the focus (a menu page scrolls inside
+      // .cs-page, not the document: the stick used to scroll the document there, which never moves)
+      const ry = stick(0, p.axes[3] || 0)[1]; if (ry) { const sc = scroller(focusEl); if (sc) sc.scrollBy(0, ry * 900 * dt); }
+      showBar(osk || cur ? '' : promptKey(focusEl));
     }
     prev = b;
   }

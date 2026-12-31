@@ -1,5 +1,7 @@
-// Tactical kit data: the arsenal, the economy, the match rules. Numbers follow the classic competitive 5v5 bomb game
-// (prices, damage, armor penetration, fire rate, magazines, move speed, kill rewards); names are parodies.
+// Tactical kit data: the arsenal, the economy, the match rules. Numbers started from the classic competitive 5v5 bomb game
+// (prices, damage, armor penetration, fire rate, magazines, move speed, kill rewards); names are parodies. The economy step
+// (tools/econ, 1000-match bot benches) moved four numbers for this game's first-to-4 halves: the loss bonus ladder starts one
+// step higher, and three guns that gave the least for their price cost less (M249 5200 -> 4000, FAMAS 2050 -> 1950, AUG 3300 -> 3000).
 // Distances are in metres: 1 classic "unit" = 0.0254 m, so speeds and ranges feel the same.
 
 export const U = 0.0254;  // classic units -> metres
@@ -38,16 +40,16 @@ export const WEAPONS = [
   W('xm1014', 'XM-Auto Shotty', 'heavy', 'both', 2000, 20, 0.8, 171, 7, 32, 0.45, 215, 600, { rm: 0.7, pellets: 6, spread: 0.065, auto: true, inacc: [0.03, 0.04, 0.1], kick: 0.04, shellReload: true }),
   W('sawedoff', 'Sawed-Off Granny', 'heavy', 'T', 1100, 32, 0.75, 71, 7, 32, 0.55, 210, 900, { rm: 0.45, pellets: 8, spread: 0.1, inacc: [0.04, 0.05, 0.1], kick: 0.06, shellReload: true }),
   W('mag7', 'MAG-7 Swag', 'heavy', 'CT', 1300, 30, 0.75, 71, 5, 32, 2.5, 225, 900, { rm: 0.45, pellets: 8, spread: 0.06, inacc: [0.03, 0.04, 0.1], kick: 0.06 }),
-  W('m249', 'M249 Big Bertha', 'heavy', 'both', 5200, 32, 0.8, 750, 100, 200, 5.7, 195, 300, { rm: 0.97, pen: 2, auto: true, inacc: [0.02, 0.05, 0.15], kick: 0.010, sway: 0.01 }),
+  W('m249', 'M249 Big Bertha', 'heavy', 'both', 4000, 32, 0.8, 750, 100, 200, 5.7, 195, 300, { rm: 0.97, pen: 2, auto: true, inacc: [0.02, 0.05, 0.15], kick: 0.010, sway: 0.01 }),
   W('negev', 'Ne-Gev Spray', 'heavy', 'both', 1700, 35, 0.71, 800, 150, 300, 5.7, 150, 300, { rm: 0.97, pen: 2, auto: true, inacc: [0.03, 0.05, 0.15], kick: 0.008, sway: 0.01 }),
   // rifles (slot 1)
   W('galil', 'Galilama', 'rifle', 'T', 1800, 30, 0.775, 666, 35, 90, 3.0, 215, 300, { rm: 0.98, pen: 2, auto: true, inacc: [0.005, 0.07, 0.2], kick: 0.011 }),
-  W('famas', 'FAMOUS', 'rifle', 'CT', 2050, 30, 0.7, 666, 25, 90, 3.3, 220, 300, { rm: 0.96, pen: 2, auto: true, burst: true, inacc: [0.005, 0.07, 0.2], kick: 0.011 }),
+  W('famas', 'FAMOUS', 'rifle', 'CT', 1950, 30, 0.7, 666, 25, 90, 3.3, 220, 300, { rm: 0.96, pen: 2, auto: true, burst: true, inacc: [0.005, 0.07, 0.2], kick: 0.011 }),
   W('ak47', 'AK-69', 'rifle', 'T', 2700, 36, 0.775, 600, 30, 90, 2.5, 215, 300, { rm: 0.98, pen: 2, auto: true, inacc: [0.0045, 0.09, 0.25], kick: 0.016, sway: 0.008 }),
   W('m4a4', 'M4A4 Freedom Stick', 'rifle', 'CT', 3100, 33, 0.7, 666, 30, 90, 3.1, 225, 300, { rm: 0.97, pen: 2, auto: true, inacc: [0.004, 0.08, 0.25], kick: 0.013, sway: 0.007 }),
   W('m4a1s', 'M4A1-Shh', 'rifle', 'CT', 2900, 38, 0.7, 600, 20, 80, 3.1, 225, 300, { rm: 0.99, pen: 2, auto: true, silenced: true, inacc: [0.0035, 0.08, 0.25], kick: 0.011, sway: 0.006 }),
   W('sg553', 'Krieg-553', 'rifle', 'T', 3000, 30, 1.0, 545, 30, 90, 2.8, 210, 300, { rm: 0.98, pen: 2, auto: true, zoom: [45], inacc: [0.004, 0.09, 0.25], kick: 0.013 }),
-  W('aug', 'AUGH', 'rifle', 'CT', 3300, 28, 0.9, 600, 30, 90, 3.8, 220, 300, { rm: 0.98, pen: 2, auto: true, zoom: [45], inacc: [0.004, 0.08, 0.25], kick: 0.011 }),
+  W('aug', 'AUGH', 'rifle', 'CT', 3000, 28, 0.9, 600, 30, 90, 3.8, 220, 300, { rm: 0.98, pen: 2, auto: true, zoom: [45], inacc: [0.004, 0.08, 0.25], kick: 0.011 }),
   // snipers (slot 1)
   W('ssg08', 'Scoutie', 'sniper', 'both', 1700, 88, 0.85, 48, 10, 90, 3.7, 230, 300, { rm: 0.98, pen: 2.5, zoom: [40, 15], inacc: [0.03, 0.12, 0.003], scopedInacc: 0.0015, kick: 0.05, jumpAccurate: true }),
   W('awp', 'A-Whoopee', 'sniper', 'both', 4750, 115, 0.975, 41, 5, 30, 3.7, 200, 100, { rm: 0.99, pen: 3, zoom: [40, 10], inacc: [0.06, 0.2, 0.4], scopedInacc: 0.0008, kick: 0.07, scopedSpeed: 100 }),
@@ -98,7 +100,7 @@ export const forTeam = (item, team) => { const x = W_BY_ID[item] || G_BY_ID[item
 export const ECON = {
   start: 800, max: 16000,
   winElim: 3250, winBomb: 3500, winDefuse: 3500, winTime: 3250,
-  lossBonus: [1400, 1900, 2400, 2900, 3400],
+  lossBonus: [1900, 2400, 2900, 3400, 3400],   // one step up from the classic ladder: halves here are 3 rounds, so a loss streak never climbs it (measured: tools/econ)
   plantedLossBonus: 800, plantReward: 300, defuseReward: 300,
   teamKillPenalty: -300,
 };
