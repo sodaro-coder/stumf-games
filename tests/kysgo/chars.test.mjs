@@ -145,8 +145,8 @@ export async function gait() {
   const drift = (speed, deg, o = {}) => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); const an = deg * Math.PI / 180, vx = -Math.sin(an) * speed, vz = -Math.cos(an) * speed, v = []; let prev = null;
     for (let k = 0; k < 240; k++) { p.g.position.x += vx * dt; p.g.position.z += vz * dt; sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, vx, vz, vy: o.vy || 0, yaw: 0, crouch: o.crouch || 0, air: o.air ?? false }); sc.updateMatrixWorld(true);
       const A = (n) => p.bones[n + 'ToeBase'].getWorldPosition(new THREE.Vector3()), cur = { L: A('Left'), R: A('Right') };
-      if (prev && k > 110 && Math.abs(cur.L.y - cur.R.y) > 0.015) { const f = cur.L.y < cur.R.y ? 'L' : 'R'; v.push(((cur[f].x - prev[f].x) * vx + (cur[f].z - prev[f].z) * vz) / speed / dt); } prev = cur; }
-    v.sort((a, b) => a - b); sc.remove(p.g); return { d: v[v.length >> 1] || 0, base: p.base, ts: p.act[p.base].timeScale }; };
+      if (prev && k > 110 && Math.abs(cur.L.y - cur.R.y) > 0.015) { const f = cur.L.y < cur.R.y ? 'L' : 'R'; if (cur[f].y < 0.03 && prev[f].y < 0.03) v.push(((cur[f].x - prev[f].x) * vx + (cur[f].z - prev[f].z) * vz) / speed / dt); } prev = cur; }
+    v.sort((a, b) => a - b); sc.remove(p.g); return { d: v.length > 12 ? v[v.length >> 1] : 9, n: v.length, base: p.base, ts: p.act[p.base].timeScale }; };   // (too few frames with a foot down counts as a failure)
   const fwd = drift(4, 0), slow = drift(1.2, 0), spr = drift(7.1, 0), back = drift(4, 180), left = drift(4, 90), right = drift(4, -90), shift = drift(2.84, 0);
   check('running forward the planted foot stays put on the ground (it travelled forward at 7.8 m/s: every stride was a moonwalk)', Math.abs(fwd.d) < 0.35 && fwd.base === 'run', `drift ${fwd.d.toFixed(2)} m/s at 4 m/s`);
   check('and walking, and at a sprint', Math.abs(slow.d) < 0.2 && slow.base === 'walk' && Math.abs(spr.d) < 0.6, `walk ${slow.d.toFixed(2)} m/s at 1.2, sprint ${spr.d.toFixed(2)} m/s at 7.1`);
