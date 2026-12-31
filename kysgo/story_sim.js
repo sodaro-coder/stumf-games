@@ -264,12 +264,13 @@ export class StoryMatch extends Match {
     }
     return pt;
   }
+  // no living squad member within minD metres of q or able to see someone standing there
+  unseen(q, minD = 18) { const y = this.W.groundAt(q[0], q[1], 10) + 1.4; for (const s of this.players.values()) if (s.squad && s.alive && (Math.hypot(s.x - q[0], s.z - q[1]) <= minD || this.W.los({ x: s.x, y: s.y + 1.6, z: s.z }, { x: q[0], y, z: q[1] }))) return false; return true; }
   farFrom(pt, minD = 18) {   // an enemy spawn point out of the squad's sight, preferring the T side
     const cands = [...this.W.B.spawns.T, ...this.W.B.zones.map((z) => [(z[1] + z[3]) / 2, (z[2] + z[4]) / 2])];
-    const squad = [...this.players.values()].filter((p) => p.squad && p.alive);
     for (let k = 0; k < 12; k++) {
       const c = cands[Math.floor(this.rng() * cands.length)], q = this.reach(this.W.randomIn([c[0] - 3, c[1] - 3, c[0] + 3, c[1] + 3]));
-      if (squad.every((s) => Math.hypot(s.x - q[0], s.z - q[1]) > minD) && squad.every((s) => !this.W.los({ x: s.x, y: s.y + 1.6, z: s.z }, { x: q[0], y: this.W.groundAt(q[0], q[1], 10) + 1.4, z: q[1] }))) return q;
+      if (this.unseen(q, minD)) return q;
     }
     const c = this.W.B.spawns.T[0]; return [c[0], c[1]];
   }
@@ -293,7 +294,9 @@ export class StoryMatch extends Match {
   // a level or a single objective marked calm gets no gunmen while the player searches or picks something up: a flashback
   // thirty years before the Brotherhood, a memorial, the first morning's tutorial, a man alone in a hospital gown
   calm(o) { return !!(this.mission.calm || (o && o.calm)); }
-  spawnWave(n, at) { const k = Math.max(1, Math.round(n * this.diff.enemyCount)); for (let i = 0; i < k; i++) { const pt = at || this.farFrom(null); this.enemy(this.reach(this.W.randomIn([pt[0] - 2.5, pt[1] - 2.5, pt[0] + 2.5, pt[1] + 2.5]))); } }
+  // a wave: each man a few steps from a hidden spot. The step aside is checked again: taken blind, it put a man in plain
+  // view (a wave on a checkpoint retry shot the squad dead within a second of standing up; Real Shoota on Range, 1 in 20)
+  spawnWave(n, at) { const k = Math.max(1, Math.round(n * this.diff.enemyCount)); for (let i = 0; i < k; i++) { const pt = at || this.farFrom(null); let q = this.reach(this.W.randomIn([pt[0] - 2.5, pt[1] - 2.5, pt[0] + 2.5, pt[1] + 2.5])); if (!at && !this.unseen(q) && this.unseen(pt)) q = pt; this.enemy(q); } }
   // bots: enemies with a guard post hold it until they spot someone; squad AI stays with the humans or the NPC goal
   botGoal(p) {
     if (p === this.npc) { const lead = this.nearestHuman(p); return lead ? [lead.x, lead.z] : null; }

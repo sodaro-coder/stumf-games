@@ -38,7 +38,11 @@ export default async function () {
     for (const diff of ['normal', 'hard']) {
       const T = mission(id, { char, diff }); T.toObj(at); T.skip();
       const before = guns(T.me);
-      T.match.kill(T.me, null, 'world', false, false); T.step(0.1); T.match.checkWin(); T.step(5); T.skip();
+      T.match.kill(T.me, null, 'world', false, false); T.step(0.1); T.match.checkWin();
+      // the kit is read the moment the squad stands up again at the checkpoint (it used to be read at a fixed 5 s, a second
+      // after the respawn, by when a Real Shoota wave could already have shot him dead again: an empty kit, 1 run in 4)
+      for (let k = 0; k < 100 && (T.match.failT > 0 || !T.me.alive); k++) T.step(0.1);
+      T.skip();
       const after = guns(T.me);
       // on Real Shoota the retry goes back one objective on odd ones, so the kit may rightly be the earlier one: it must never be empty
       // on Real Shoota the retry goes back to the last even objective: the kit must be the one a fresh run has there
