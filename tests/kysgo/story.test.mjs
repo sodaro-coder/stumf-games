@@ -411,3 +411,26 @@ export async function yearlater() {
   check('the tape plays once and stops by itself: the tune, the sung middle, the tune', keysNotes === 52 && sung === 26 && mu.mood === '' && cleared >= 1, `${keysNotes} keyboard notes, ${sung} sung`);
   mu.stop(); globalThis.setInterval = SI; globalThis.clearInterval = CI;
 }
+
+// ---- what the script asks of single missions (the parts that are not props) -------------------------------------------------
+export async function notes() {
+  clock.on();
+  console.log('story: per-mission notes from the script: names, clue text, labels, friendly guards, four handles, the hold song\'s cues');
+  const ST = await import(new URL('story.js', K)); const by = (id) => ST.MISSIONS.find((m) => m.id === id);
+  const dirOf = (M, start) => { let o = null; const walk = (ls) => (ls || []).forEach((l) => { if (String(l[1]).startsWith(start)) o = l[2] || {}; }); walk(M.cut.in); walk(M.cut.out); M.objectives.forEach((g) => { walk(g.say); walk(g.scene); walk(g.done); (g.points || []).forEach((p) => walk(p.say)); }); return o; };
+  check('The Wrong House: the hold song runs quietly under the level, and the suits are all Sals and Vinnies', by('r1').music === 'holdlow' && by('r1').enemyNames.join('|') === 'Big Sal|Little Sal|Medium Sal|Sal\'s Friend|New Sal|Not Sal|Vinnie|Vinnie (Other)');
+  check('the song is heard where the story points at it (the captain\'s belt, the phone tree, the long call)', (dirOf(by('m12'), '(The captain has a Brotherhood radio') || {}).music === 'hold' && (dirOf(by('m19'), 'Thank you for calling.') || {}).music === 'hold' && (dirOf(by('s5'), '(A glass room.') || {}).music === 'hold2' && (dirOf(by('s5'), '(The song stops.') || {}).music === '');
+  const i1 = by('i1'); check('Twelve Winters Ago: the new clue answers, no strike (shell flashes, then snow)', i1.objectives.map((o) => o.answer).filter(Boolean).join('|') === 'BLUE SEAL 0600|RELAY 4.47|FOLDER K-7: ALERT' && i1.objectives[2].options.join('|') === 'FOLDER K-1: ALERT|FOLDER K-7: ALERT|FOLDER K-7: LAUNDRY' && (dirOf(i1, '(The whole valley goes white.)') || {}).vision === 'shells');
+  check('labels: label books in Returns, shipping seals in Clean-Up; Pudding has his name', by('m23').objectives[2].item === 'label book' && by('s1').objectives[2].item === 'shipping seal' && ST.CHARACTERS.recruit.short === 'Pudding');
+  check('Dale has his son\'s skin tone', ST.CHARACTERS.cancer.look.head === ST.CHARACTERS.ricky.look.head, ST.CHARACTERS.cancer.look.head);
+  // friendly guards: caught, he is walked back; nobody opens fire and nobody runs in
+  const T = mission('i1', { char: 'igor' }); T.skip(); T.step(0.5); const st = T.match.state, from = st.from.me.slice(), g0 = T.match.enemies.size, guard = T.match.players.get(st.guards[0]);
+  T.me.x = guard.x + 0.5; T.me.z = guard.z + 0.5; T.me.y = T.W.groundAt(T.me.x, T.me.z, 60); const n0 = T.evs.length; T.step(1);
+  const walked = Math.hypot(T.me.x - from[0], T.me.z - from[1]) < 0.01, ban = T.evs.slice(n0).filter((e) => e.type === 'banner').map((e) => e.data.text);
+  const hp = guard.hp; T.match.damage(guard, T.me, 60, 'ssg08', 'chest', false); T.step(3);
+  check('caught in the snow: "GARY!", back to where the goal began, no alarm, no reinforcements, and his friends cannot be shot', walked && ban.includes('GARY!') && !ban.includes('SPOTTED') && T.match.enemies.size === g0 && !st.spotted && guard.passive && guard.hp === hp && T.match.obj === 0, `${ban.join(',')} · ${T.match.enemies.size} guards`);
+  // four handles: the AI squad walks at the pot's corners
+  const W = mission('m26', { char: 'cancer' }); W.skip(); W.step(0.5); let far = 0, sum = 0, n = 0;
+  for (let k = 0; k < 40 && W.match.obj === 0; k++) { W.me.hp = W.me.maxHp; W.step(0.5); if (k > 12) for (const p of W.match.players.values()) if (p.squad && p.bot && p.alive) { const d = Math.hypot(p.x - W.me.x, p.z - W.me.z); far = Math.max(far, d); sum += d; n++; } }
+  check('The Walk: the three AI squadmates keep to the pot while they fight (they used to trail up to 6 m behind a player)', n > 20 && sum / n < 2.5, `${(sum / n).toFixed(1)} m on average, ${far.toFixed(1)} m at the furthest, ${n} samples`);
+}

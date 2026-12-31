@@ -2547,7 +2547,8 @@ export default function start({ cfg, E, N, smoke }) {
       }
       if (povShot) {   // through your own eyes: a child in a hallway, a man on the ground
         const sc2 = mineStory().scale || 1, h = cine.down ? 0.28 : eyeHeight(me) * sc2, sh = cine.shake || 0;
-        cam.position.set(me.x + (Math.random() - 0.5) * sh, me.y + h + (Math.random() - 0.5) * sh, me.z + (Math.random() - 0.5) * sh); cam.up.set(cine.down ? 0.25 : 0, 1, 0); cam.lookAt(cine.look); cam.up.set(0, 1, 0);
+        const pv = cine.at || me;   // (a scene may be seen through a squadmate's eyes: the one it belongs to)
+        cam.position.set(pv.x + (Math.random() - 0.5) * sh, pv.y + h + (Math.random() - 0.5) * sh, pv.z + (Math.random() - 0.5) * sh); cam.up.set(cine.down ? 0.25 : 0, 1, 0); cam.lookAt(cine.look); cam.up.set(0, 1, 0);
         if (Math.abs(cam.fov - 62) > 0.01) { cam.fov = 62; cam.updateProjectionMatrix(); }
       } else if (cine) {   // keep the camera out of walls: pull it in towards whoever it's looking at
         const lk2 = cine.look; let dx = cine.pos.x - lk2.x, dy = cine.pos.y - lk2.y, dz = cine.pos.z - lk2.z, L = Math.hypot(dx, dy, dz) || 1;

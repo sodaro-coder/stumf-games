@@ -188,6 +188,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     call: { f: 'brightness(.22) saturate(.5) blur(3px)', bg: 'radial-gradient(ellipse at 50% 65%, #1a2430aa 0%, #05070bf0 80%)', o: 1, m: 0.7 },   // a glass room with two phones in a lap: the world is a long way off
     night: { f: 'saturate(.85) brightness(.95) hue-rotate(6deg)', bg: 'radial-gradient(ellipse at center, transparent 55%, #00061888 100%)', o: 1, m: 0 },
     blizzard: { f: 'contrast(.9) brightness(1.05) saturate(.7)', bg: 'radial-gradient(ellipse at center, #ffffff10 30%, #eef3f8b0 100%)', o: 1, m: 0.15 },
+    shells: { f: 'contrast(.85) brightness(1.3) saturate(.5)', bg: 'radial-gradient(ellipse at center, #ffffff30 20%, #f4f7fad0 100%)', o: 1, m: 0.5 },   // shell flashes along the valley, then only snow
     nuke: { f: 'sepia(.4) saturate(1.6) brightness(1.15) contrast(1.2) hue-rotate(-12deg)', bg: 'radial-gradient(ellipse at 50% 90%, #ffb04866 0%, #3a100088 100%)', o: 1, m: 0.5 },
   };
   let visNow = null;
@@ -196,7 +197,8 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     if (canvas) { canvas.style.transition = 'filter .9s'; canvas.style.filter = v.f; }
     const el = $('.sc-vis'); el.style.background = v.bg; el.style.opacity = v.o;
     if (audio && audio.muffle) audio.muffle(v.m);
-    snow.visible = mode === 'blizzard'; $('.sc-phones').style.display = mode === 'call' ? 'flex' : 'none';
+    snow.visible = mode === 'blizzard' || mode === 'shells'; $('.sc-phones').style.display = mode === 'call' ? 'flex' : 'none';
+    if (mode === 'shells') for (let k = 0; k < 4; k++) setTimeout(() => { const f = document.createElement('div'); f.style.cssText = 'position:absolute;inset:0;background:#fff;opacity:.55;transition:opacity .5s'; ui.appendChild(f); setTimeout(() => { f.style.opacity = 0; }, 60); setTimeout(() => f.remove(), 700); if (audio) audio.play('he', 0.18); }, k * 520 + (k % 2) * 130);   // four far flashes, each with its thud a long way off
     if (mode === 'nuke') { const f = document.createElement('div'); f.style.cssText = 'position:absolute;inset:0;background:#fff;opacity:1;transition:opacity 2.5s'; ui.appendChild(f); setTimeout(() => { f.style.opacity = 0; }, 80); setTimeout(() => f.remove(), 2800); if (audio) audio.play('he', 0.4); }
   }
   // snowfall around the camera (the blizzard)
@@ -331,9 +333,10 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     const title = !!$('.sc-title').textContent && lineIdx <= 1;   // cleared after the first line
     const cam1 = l.o && l.o.cam, me = posOf(myId);
     if (cam1 === 'pov' || cam1 === 'pov_down') {   // through the eyes (a child in a hallway; a man on the ground)
-      const lk = zoneAt(l.o.look) || (me ? { x: me.x - Math.sin(me.yaw || 0) * 4, y: me.y, z: me.z - Math.cos(me.yaw || 0) * 4 } : null);
-      if (!me || !lk) return null;
-      return { pov: true, down: cam1 === 'pov_down', look: new THREE.Vector3(lk.x, (lk.y || 0) + (cam1 === 'pov_down' ? 3.5 : 1.4), lk.z), shake: cam1 === 'pov_down' ? 0.02 : 0.006 };
+      const eye = (l.who !== (((S && S.chars) || []).find((q) => q.id === myId) || {}).char && who) || me;   // through the eyes of the one the line belongs to: his body, whoever is playing (a captured squadmate watches from where Wiener lies)
+      const lk = zoneAt(l.o.look) || (eye ? { x: eye.x - Math.sin(eye.yaw || 0) * 4, y: eye.y, z: eye.z - Math.cos(eye.yaw || 0) * 4 } : null);
+      if (!eye || !lk) return null;
+      return { pov: true, down: cam1 === 'pov_down', at: eye === me ? null : eye, look: new THREE.Vector3(lk.x, (lk.y || 0) + (cam1 === 'pov_down' ? 3.5 : 1.4), lk.z), shake: cam1 === 'pov_down' ? 0.02 : 0.006 };
     }
     let p, look;
     const bossP = S && S.boss ? posOf(S.boss.id) : null, actor = (k) => { const a = ((S && S.actors) || []).find((q) => q.who === k); return a ? posOf(a.id) : null; };

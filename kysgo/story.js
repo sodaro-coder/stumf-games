@@ -23,7 +23,7 @@ export const CHARACTERS = {
   },
   cancer: {
     name: 'Captain Cancer', short: 'Cancer', role: 'Close quarters · area denial',
-    look: { face: { hair: 'none', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' }, body: '#d8e2e8', legs: '#d8e2e8', head: '#e8c4a8', hat: 'none', gown: true },   // bald, in a hospital gown
+    look: { face: { hair: 'none', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' }, body: '#d8e2e8', legs: '#d8e2e8', head: '#5a3a26', hat: 'none', gown: true },   // bald, in a hospital gown; his son's skin tone (Ricky's head colour)
     bio: 'Bald, in a hospital gown, IV pole long since traded for an SMG. Has nothing to lose and says so constantly. Dark jokes, short temper, never misses a chance to correct Ricky.',
     guns: { cats: ['smg'], ids: [] },   // SMGs only
     ability: { id: 'cancer_nade', unlock: { mission: 'o1', obj: 3 }, name: 'Cancer Nade', desc: 'One per mission: a canister of hospital-grade nasty. A lingering poison cloud that hurts and slows anyone standing in it.', perLevel: 1, dps: 9, radius: 4.5, dur: 9, slow: 0.6 },
@@ -192,7 +192,7 @@ export const CHAPTERS = [
       ] },
   ] },
   { id: 'c2', map: 'mansion', missions: [
-    { id: 'r1', tier: 2, featured: 'ricky', vision: 'night', music: '', loadout: { ricky: { guns: [], armor: false } }, enemyLook: 'suit', enemyNames: ['Big Sal', 'Little Sal', 'Tony Two-Times', 'Mikey Cufflinks', 'Paulie Napkins', 'Vinnie Valet', 'Jimmy Coat Check', 'Nicky Bones'],
+    { id: 'r1', tier: 2, featured: 'ricky', vision: 'night', music: 'holdlow', loadout: { ricky: { guns: [], armor: false } }, enemyLook: 'suit', enemyNames: ['Big Sal', 'Little Sal', 'Medium Sal', 'Sal\'s Friend', 'New Sal', 'Not Sal', 'Vinnie', 'Vinnie (Other)'],   // he is on hold the whole time: the hold song, quiet, under the level
       objectives: [
         { kind: 'explore', points: [{ zone: 'Foyer' }, { zone: 'Study' }] },
         { kind: 'stealth', zone: 'Gallery', guards: 4 },
@@ -315,11 +315,12 @@ export const CHAPTERS = [
       ] },
   ] },
   { id: 'c8', map: 'nuke', missions: [
-    { id: 'i1', somber: true, map: 'outpost', tier: 4, featured: 'igor', vision: 'blizzard', music: '', loadout: { igor: { guns: ['ssg08', 'usp'], armor: false } }, sight: 3.2, botSight: 12, enemyLook: 'winter_a', enemyNames: ['Sentry', 'Patrol', 'Signals Officer', 'Sentry', 'Patrol', 'Duty Officer'],
+    { id: 'i1', somber: true, friendly: true, map: 'outpost', tier: 4, featured: 'igor',   // friendly: the guards know him. Caught, they call his name and walk him back to where the goal began (nobody opens fire)
+      vision: 'blizzard', music: '', loadout: { igor: { guns: ['ssg08', 'usp'], armor: false } }, sight: 3.2, botSight: 12, enemyLook: 'winter_a', enemyNames: ['Sentry', 'Patrol', 'Signals Officer', 'Sentry', 'Patrol', 'Duty Officer'],
       objectives: [
         { kind: 'intel', zone: 'Eastern Post', options: ['RED SEAL 0600', 'BLUE SEAL 0600', 'BLUE SEAL 1800'], answer: 'BLUE SEAL 0600', guards: 4, look: 'winter_b' },
         { kind: 'intel', zone: 'Radio Station', options: ['RELAY 3.31', 'RELAY 4.47', 'RELAY 4.43'], answer: 'RELAY 4.47', guards: 6, look: 'winter_a' },
-        { kind: 'intel', zone: 'Command Bunker', options: ['FOLDER K-1: EXERCISE', 'FOLDER K-7: EXERCISE', 'FOLDER K-7: LOGISTICS'], answer: 'FOLDER K-7: EXERCISE', guards: 8, look: 'winter_b' },
+        { kind: 'intel', zone: 'Command Bunker', options: ['FOLDER K-1: ALERT', 'FOLDER K-7: ALERT', 'FOLDER K-7: LAUNDRY'], answer: 'FOLDER K-7: ALERT', guards: 8, look: 'winter_b' },
         { kind: 'reach', zone: 'Treeline' },
       ] },
     { id: 'm20', tier: 5,
@@ -345,7 +346,7 @@ export const CHAPTERS = [
       objectives: [
         { kind: 'reach', zone: 'Long Doors' },
         { kind: 'clear', zone: 'Long A', count: 22 },
-        { kind: 'collect', item: 'arming code', count: 2 },
+        { kind: 'collect', item: 'label book', count: 2 },
         { kind: 'interact', targets: 2, zone: 'A Site' },
       ] },
     { id: 'm24', map: 'barracks_night', tier: 6,
@@ -376,7 +377,7 @@ export const CHAPTERS = [
       objectives: [
         { kind: 'reach', zone: 'Mid' },
         { kind: 'clear', zone: 'Second Mid', count: 14 },
-        { kind: 'collect', item: 'cuff key', count: 3 },
+        { kind: 'collect', item: 'shipping seal', count: 3 },
         { kind: 'interact', sceneAfter: true, targets: 1, zone: 'Church' },
       ] },
     { id: 's2', tier: 6, absent: ['cancer'],

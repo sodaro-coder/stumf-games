@@ -301,6 +301,9 @@ export class StoryMatch extends Match {
     if (p.squad && p.bot && this.state && this.state.kind === 'revive' && this.state.who !== p.id) { const v = this.players.get(this.state.who); if (v && v.alive && !H1(this, v)) return Math.hypot(v.x - p.x, v.z - p.z) > 1.2 ? [v.x, v.z] : 'hold'; }
     if (p.team === 'T' && p.passive && p.guard) return 'hold';
     if (p.team === 'T' && p.guard) return Math.hypot(p.x - p.guard[0], p.z - p.guard[1]) > 3 ? p.guard : 'hold';
+    if (p.squad && p.bot && this.mission.together && this.state && this.state.kind === 'carry' && !p.carrying) {   // four handles: each AI squadmate keeps to a corner of the pot
+      const c = this.players.get(this.state.who); if (c && c.alive) { const k = hash(p.id) % 4, tx = c.x + [0.9, -0.9, 0.9, -0.9][k], tz = c.z + [0.9, 0.9, -0.9, -0.9][k]; return Math.hypot(tx - p.x, tz - p.z) > 0.7 ? [tx, tz] : 'hold'; }
+    }
     if (p.squad && p.bot) {
       const lead = this.nearestHuman(p); if (!lead) return null;
       if (Math.hypot(lead.x - p.x, lead.z - p.z) > 6) return [lead.x + Math.sin(hash(p.id)) * 2, lead.z + Math.cos(hash(p.id)) * 2];
@@ -373,7 +376,8 @@ export class StoryMatch extends Match {
         (o.options || []).forEach((lab, k) => { const p2 = this.reach([q[0] + (k - (o.options.length - 1) / 2) * 1.6, q[1]]); this.markers.push({ id: 'i' + k, x: p2[0], z: p2[1], kind: 'terminal', label: lab, opt: lab, prog: 0 }); });
         const n = o.guards | 0, H = this.humans();
         for (let k = 0; k < n; k++) { let g = null; for (let j = 0; j < 10 && (!g || H.some((h) => Math.hypot(h.x - g[0], h.z - g[1]) < 12)); j++) g = this.reach(this.W.randomIn([q[0] - 12, q[1] - 12, q[0] + 12, q[1] + 12])); const e = this.enemy(g, { guard: g, look: o.look || this.mission.enemyLook }); e.passive = true; e.yaw = this.rng() * 6.28; st.guards = (st.guards || []).concat(e.id); }
-        st.spotted = false; st.lookT = 0; st.sight = o.sight || this.mission.sight || 16; break;
+        st.spotted = false; st.lookT = 0; st.sight = o.sight || this.mission.sight || 16;
+        st.from = {}; for (const h of H) st.from[h.id] = [h.x, h.z]; for (const id of st.guards || []) { const e = this.players.get(id); if (e) e.post = e.guard; } break;   // (where each player stood as the goal began, and each guard's post: a friendly level walks them back there)
       }
       case 'ability': {   // the tutorial: use it for real, on people who need it
         st.need = 1; st.who = o.who; this.healed = 0;
@@ -472,7 +476,13 @@ export class StoryMatch extends Match {
     this.push(true);
   }
   // stealth blown: every guard wakes up and a few more come running (the objective carries on)
-  alarm2() { const st = this.state; if (!st || st.spotted) return; st.spotted = true; this.event('banner', { text: 'SPOTTED', sub: 'they know you\'re here' }); for (const id of st.guards || []) { const e = this.players.get(id); if (e) { e.passive = false; e.guard = null; } } this.spawnWave(2); this.push(true); }
+  alarm2() { const st = this.state; if (!st || st.spotted) return;
+    if (this.mission.friendly) {   // the guards are his friends: they shout his name and walk him back to where this goal began. Nobody wakes, nobody runs in.
+      if ((this.clock || 0) < (st.backAt || 0)) return; st.backAt = (this.clock || 0) + 3; this.event('banner', { text: 'GARY!', sub: 'they walk you back' }); for (const m of this.markers) if (!m.done) m.prog = 0;
+      for (const h of this.humans()) { const at = (st.from || {})[h.id]; if (!at) continue; h.x = at[0]; h.z = at[1]; h.y = this.W.groundAt(at[0], at[1], 10); h.vx = h.vz = 0; h.tpAt = [h.x, h.z, this.clock || 0]; const m = { x: h.x, y: h.y, z: h.z, yaw: null }; if (h.local) this.onLocal('tp', m); else this.send('tp', m, h.id); }
+      for (const id of st.guards || []) { const e = this.players.get(id); if (e) { e.sus = false; if (e.post) { e.guard = e.post; e.passive = true; } } }
+      this.push(true); return;
+    } st.spotted = true; this.event('banner', { text: 'SPOTTED', sub: 'they know you\'re here' }); for (const id of st.guards || []) { const e = this.players.get(id); if (e) { e.passive = false; e.guard = null; } } this.spawnWave(2); this.push(true); }
   bossBark(k) { const l = (BOSS.barks || {})[k]; if (l && l.length) this.event('bark', { who: 'boss', name: 'Ballin', text: l[Math.floor(this.rng() * l.length)] }); }   // one of his lines for that move, at random (story_words.js, Ballin' Arena)
   hushed() { const st = this.state; return !!(st && st.hushed && (this.clock || 0) < st.hushUntil); }
   // the held silence: how long nobody speaks once this goal's fight is over (0: it was no fight, or nothing is said next)
@@ -501,6 +511,7 @@ export class StoryMatch extends Match {
   }
   // ---- damage: difficulty scales what the Brotherhood deals; real players take softer headshots ----
   damage(v, by, amount, weapon, group, wallbang, silent) {
+    if (this.mission.friendly && v.team === 'T' && by && by.squad) { this.alarm2(); return; }   // (his friends: a shot at one is a walk back, and it does not land)
     if (v.team === 'T' && v.guard && by && by.team !== 'T') { v.guard = null; if (v.passive) this.alarm2(); }   // shot at: leave the post and hunt
     if (v.squad || v === this.npc) {
       if (by && by.team === 'T') amount *= this.diff.enemyDmg;

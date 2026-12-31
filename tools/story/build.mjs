@@ -26,6 +26,7 @@ const BEATS = { silence: 3, firstKill: { mission: 'm2', who: 'wiener', after: 1.
 const DIRS = [
   ['s5', 'You are number. Four hundred', { music: 'hold' }], ['s5', '(A glass room.', { vision: 'call', music: 'hold2' }], ['s5', '(The song stops.', { music: '' }],
   ['s6', '(Tape hiss.', { music: '' }], ['s6', '(Then the song, all of it', { music: 'tape', hold: 44 }], ['s6', '(The title comes up small', { title: true, hold: 6 }],
+  ['m12', '(The captain has a Brotherhood radio on his belt.', { music: 'hold', hold: 3 }], ['m19', 'Thank you for calling. We\'ve changed our name!', { music: 'hold' }], ['i1', '(The whole valley goes white.)', { vision: 'shells' }],
   ['m27', 'OPERATION BALLIN', { music: 'credits', vision: '', hold: 3 }], ['m27', 'Thanks for playing!', { hold: 4 }],
 ];
 const ABILITY = { wiener: 'Every squadmate within 10 m back to full health. Learned on a little brother who fell off a lot of stuff.' };
