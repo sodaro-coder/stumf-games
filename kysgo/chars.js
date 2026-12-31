@@ -852,7 +852,10 @@ const FINGERS = []; for (const fn of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky
 // Each finger joint bends only the way a finger bends (towards the palm, up to ~95 degrees), picked so the next joint
 // sits on the surface; the thumb closes round the other side. Gives a real fist round the part, whatever its size.
 const _wa = new THREE.Vector3(), _wb = new THREE.Vector3(), _wc = new THREE.Vector3();
-function axisDist(p, A) { _wa.copy(p).sub(A.p); return _wa.addScaledVector(A.d, -_wa.dot(A.d)).length(); }
+const _pfU = [0, 0, 0, 0, 0], _pfW = [0, 0, 0, 0, 0], _pfC = [0, 0, 0, 0, 0], _pfT = [0, 0, 0, 0, 0], _wd = new THREE.Vector3();
+// how far a point lies from the middle line of what a hand closes on: a round bar, or (A.box) a part with flat sides: then the distance to its rounded section, plus the bar's radius so both read alike
+function axisDist(p, A) { _wa.copy(p).sub(A.p); _wa.addScaledVector(A.d, -_wa.dot(A.d)); if (!A.box) return _wa.length();
+  const b = A.box, y = _wa.dot(b.u) - b.off, x = _wa.dot(_wd.crossVectors(A.d, b.u)), qx = Math.abs(x) - (b.w - b.r), qy = Math.abs(y) - (b.h / 2 - b.r); return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - b.r + A.rad; }
 function wrapHand(r, side, A) {
   const B = r.bones, hand = B[side + 'Hand'], m1 = B[side + 'HandMiddle1'], i1 = B[side + 'HandIndex1'], p1 = B[side + 'HandPinky1'];
   if (!hand || !m1 || !i1 || !p1) return;
@@ -862,19 +865,22 @@ function wrapHand(r, side, A) {
   // search below turns finger joints ~300 times a hand: it was most of the cost of posing a soldier).
   { const C2 = (r.wrapC || (r.wrapC = {}))[side] || (r.wrapC[side] = { p: new THREE.Vector3(9, 9, 9), d: new THREE.Vector3(), rad: -1, q: FINGERS.map(() => new THREE.Quaternion()), ok: false });
     hand.getWorldQuaternion(_iw).invert(); _wa.copy(A.p).sub(hand.getWorldPosition(_wb)).applyQuaternion(_iw); _wc.copy(A.d).applyQuaternion(_iw);
-    if (C2.ok && C2.rad === A.rad && _wa.distanceToSquared(C2.p) < 1.6e-5 && _wc.dot(C2.d) > 0.9986) { for (let i = 0; i < FINGERS.length; i++) { const b = B[side + 'Hand' + FINGERS[i]]; if (b) b.quaternion.copy(C2.q[i]); } hand.updateMatrixWorld(true); return; }
-    C2.p.copy(_wa); C2.d.copy(_wc); C2.rad = A.rad; C2.ok = false; }
+    if (C2.ok && C2.rad === A.rad && C2.bw === (A.box ? A.box.w + A.box.h : 0) && _wa.distanceToSquared(C2.p) < 1.6e-5 && _wc.dot(C2.d) > 0.9986) { for (let i = 0; i < FINGERS.length; i++) { const b = B[side + 'Hand' + FINGERS[i]]; if (b) b.quaternion.copy(C2.q[i]); } hand.updateMatrixWorld(true); return; }
+    C2.p.copy(_wa); C2.d.copy(_wc); C2.rad = A.rad; C2.bw = A.box ? A.box.w + A.box.h : 0; C2.ok = false; }
   for (const fn of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) { const b = B[side + 'Hand' + fn + k]; if (b && b.userData.q0) b.quaternion.copy(b.userData.q0); }
   hand.updateMatrixWorld(true);
   const h = hand.getWorldPosition(new THREE.Vector3()), f = m1.getWorldPosition(new THREE.Vector3()).sub(h).normalize();
   const across = i1.getWorldPosition(new THREE.Vector3()).sub(p1.getWorldPosition(new THREE.Vector3()));
   const n = new THREE.Vector3().crossVectors(f, across).normalize().multiplyScalar(PALM[side]), kax = new THREE.Vector3().crossVectors(n, f).normalize();
+  if (A.box) { const dm = B[side + 'HandMiddle2'].getWorldPosition(new THREE.Vector3()).sub(m1.getWorldPosition(new THREE.Vector3())).normalize();   // a hand that holds has its fingers side by side: each one's own line (as the hand was modelled they fan out, and each is bent a little more than the last) is turned towards the middle finger's
+    for (const fn of ['Index', 'Ring', 'Pinky']) { const b1 = B[side + 'Hand' + fn + '1'], b2 = B[side + 'Hand' + fn + '2']; if (!b1 || !b2) continue; const df = b2.getWorldPosition(new THREE.Vector3()).sub(b1.getWorldPosition(new THREE.Vector3())).normalize(); if (df.dot(dm) < 0.9995) rotateWorld(b1, df, df.clone().lerp(dm, 0.9).normalize()); }
+    hand.updateMatrixWorld(true); }
   const R = A.rad + 0.009;   // finger thickness
   let mcp = 0;   // the middle finger's knuckle is solved first: the others fold at least 85% as far (a knuckle that starts inside the part's round was left standing straight beside its neighbours)
   for (const fn of ['Middle', 'Index', 'Ring', 'Pinky', 'Thumb']) {
     const bs = [1, 2, 3].map((k) => B[side + 'Hand' + fn + k]).filter(Boolean); if (bs.length < 2) continue;
     let Lc = null;   // a bar a hand can close on: each finger bone lies as a chord on the bar's round (a slanted finger winds round it as a helix: a wider round), so the three joints' turns follow from the bones' own lengths; the knuckle adds the cup of the palm
-    if (fn !== 'Thumb' && A.rad < 0.035) { const p0 = bs[0].getWorldPosition(new THREE.Vector3()), p1 = bs[1].getWorldPosition(new THREE.Vector3()), p2 = bs[2] ? bs[2].getWorldPosition(new THREE.Vector3()) : null, l1 = p0.distanceTo(p1), l2 = p2 ? p1.distanceTo(p2) : l1 * 0.75, l3 = l2 * 0.8,   // (the little finger has two bones in this rig: its second carries both end joints)
+    if (fn !== 'Thumb' && A.rad < 0.035 && !A.box) { const p0 = bs[0].getWorldPosition(new THREE.Vector3()), p1 = bs[1].getWorldPosition(new THREE.Vector3()), p2 = bs[2] ? bs[2].getWorldPosition(new THREE.Vector3()) : null, l1 = p0.distanceTo(p1), l2 = p2 ? p1.distanceTo(p2) : l1 * 0.75, l3 = l2 * 0.8,   // (the little finger has two bones in this rig: its second carries both end joints)
       fd = p1.sub(p0).normalize().dot(A.d), Re = (A.rad + 0.008) / Math.max(HT.helix, 1 - fd * fd), as = (x) => Math.asin(Math.min(1, x / (2 * Re)));
       Lc = p2 ? [0, as(l1) + as(l2), as(l2) + as(l3)] : [0, as(l1) + as(l2) + 0.5 * as(l3)]; }
     for (let i = 0; i < bs.length; i++) {
@@ -892,7 +898,8 @@ function wrapHand(r, side, A) {
       {
       for (let ang = -0.1; ang <= 1.65; ang += 0.175) { const c = cost(ang); if (c < bc) { bc = c; best = ang; } }
       for (let ang = best - 0.12; ang <= best + 0.12; ang += 0.04) { const c = cost(ang); if (c < bc) { bc = c; best = ang; } } }
-      if (Lc) { best = Math.max(best, i ? Lc[i] : Math.max(HT.cup, 0.85 * mcp)); if (!i && fn === 'Middle') mcp = best; }   // (the search finds the turn that lays the next joint on the round; on a part that is not round, or with a knuckle already inside it, the chord's own turn is the least a holding finger closes)
+      if (Lc) { best = Math.max(best, i ? Lc[i] : Math.max(HT.cup, 0.85 * mcp)); if (!i && fn === 'Middle') mcp = best; }
+      else if (A.box && fn !== 'Thumb' && !i) { if (fn === 'Middle') mcp = best; else best = mcp + Math.max(-HT.lfan, Math.min(HT.lfan, best - mcp)); }   // (the knuckles fold nearly together, as a hand's do)   // (the search finds the turn that lays the next joint on the round; on a part that is not round, or with a knuckle already inside it, the chord's own turn is the least a holding finger closes)
       b.quaternion.copy(q0); turnWorld(b, ax, Math.max(-0.1, Math.min(fn === 'Thumb' ? 1.2 : 1.65, best + (A.tip && fn !== 'Thumb' && i ? A.tip : 0))));   // (A.tip: the end joints press in a little further: a hand that holds, not one that rests)
     }
   }
@@ -1009,7 +1016,7 @@ const CAL = new Map();
 // head, collar bone and back go to the stock; ride: the pocket's share of the shoulder's shrug; toe: a high-sighted gun mounts by the toe of its plate;
 // r*: the firing palm on the grip (right, up, forward of the socket; its line; wrist give; elbow flare); l*: the support hand (palm's angle round the
 // handguard, sideways wrist bend, elbow, knuckle's place, reach as a share of the arm, how much a short reach turns the body); cup: a holding knuckle's least bend
-export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.5, clav: 0.2, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.15, lphiLo: 0.05, lphiHi: 0.5, lext: 0.07, lextMax: 0.33, lsoft: 0.9, lgap: 0.011, lrad: 0.65, ltip: 0.3, lsig: 0, ldev: 0.17, lpx: -0.16, lk: -0.4, helix: 0.35, iter: 6, lreach: 0.95, lblade: 1.3, cup: 0.45, hipUp: 0.14 };
+export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.5, clav: 0.2, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.15, lphiLo: 0.05, lphiHi: 0.5, lext: 0.07, lextMax: 0.33, lsoft: 0.9, lgap: 0.011, lrad: 0.65, ltip: 0.5, lsig: 0, ldev: 0.17, lpx: -0.16, lk: -0.4, lkB: 0.9, lfan: 0.25, helix: 0.35, iter: 6, lreach: 0.95, lblade: 1.3, cup: 0.45, hipUp: 0.14 };
 function bodyCal(r) {
   let key = '', first = null; r.root.traverse((o) => { if (o.isSkinnedMesh && o.geometry.attributes.skinIndex && !first) { first = o; key = o.geometry.uuid; } });
   let c = CAL.get(key); if (c) return c;
@@ -1536,7 +1543,16 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
     if (ud.foreY !== undefined) { const dy = (ud.foreY - S.L.position.y) * s * ease(clamp(sl / 0.06, 0, 1)); fore.addScaledVector(yA, dy); cx.addScaledVector(yA, dy); }   // back from the socket the underside is where the model has it there (the socket can sit on a foregrip or a rail)
     if (r.extraL && r.extraGun === gm) { const d = Math.min(r.extraL, lim2 - sl); if (d > 0) { fore.addScaledVector(dir, -d); cx.addScaledVector(dir, -d); sl += d; } }
     r.slideL = slHard + Math.max(0, sl - Math.max(slHard, lim1)); r.slideAll = sl; r.shortL = Math.max(0, sl - lim1);   // (stanceStep turns the support side forward by what the hand had to give)
-    lw = { p: cx, d: V().copy(dir), rad: hw * HT.lrad, lim: lim2, sl, tip: HT.ltip };
+    // where the hand ended up along the gun, the gun as it is there (models.js foreProf: underside, top and sides, centimetre by centimetre, measured on the file): the knuckles go
+    // against that underside (a socket on a foregrip or a rail put them up to 4 cm under the UMP) and the fingers close on that section, wide or narrow, not on a round bar of a guessed size
+    // (HT.lkB: the knuckles under the far edge, so the gun lies in the palm and the fingers stand up its far side; r.lkE: as far across as the shoulder allows, see below)
+    let box = null, hw2 = hw;
+    if (ud.foreProf) { const pf = ud.foreProf, lp = gm.worldToLocal(_t1.copy(cx)), k0 = Math.floor((pf.z - lp.z) / 0.01) - 4; let n = 0;
+      for (let k = k0 - 2; k <= k0 + 2; k++) if (k >= 0 && k < pf.u.length && pf.u[k] !== null && pf.l[k] + pf.r[k] > 16) { _pfU[n] = pf.u[k]; _pfW[n] = (pf.l[k] + pf.r[k]) / 2; _pfC[n] = (pf.r[k] - pf.l[k]) / 2; _pfT[n++] = pf.t[k]; }
+      if (n > 2) { const md = (a) => { for (let i = 1; i < n; i++) { const x = a[i]; let j = i - 1; for (; j >= 0 && a[j] > x; j--) a[j + 1] = a[j]; a[j + 1] = x; } return a[n >> 1] * 0.001; }, u = md(_pfU), w = clamp(md(_pfW) * s, 0.012, 0.038), c = md(_pfC), top = md(_pfT), k = 1 - clamp(hR * 4, 0, 1);
+        hw2 = clamp(w, 0.015, 0.03); const h = clamp((top - u) * s, 2 * hw2, 0.085), d1 = gm.localToWorld(_t1.set(c, u + hw2 / s, lp.z)).sub(cx);
+        cx.addScaledVector(d1, k); fore.addScaledVector(d1, k).addScaledVector(e, (hw2 - hw) * k).addScaledVector(t, ((r.lkE ?? HT.lkB) * hw2 - HT.lk * hw) * k); box = { u: V().copy(yA), w, h, r: Math.min(0.009, w * 0.6), off: h / 2 - hw2 }; } }
+    lw = { p: cx, d: V().copy(dir), rad: hw2 * HT.lrad, lim: lim2, sl, tip: HT.ltip, box };
   }
   if (RS && B.Hips) {   // reload, by class of weapon: the left hand goes to the mag pouch and brings a fresh one up; a shotgun's hand feeds the port under the receiver; a belt-fed's goes over the feed cover
     const to = RS.to === 'port' ? V().copy(grip).addScaledVector(dir, 0.1).addScaledVector(yA, -0.07).addScaledVector(xA, -0.03) : RS.to === 'top' ? V().copy(grip).addScaledVector(dir, 0.12).addScaledVector(yA, 0.11).addScaledVector(xA, -0.04) : B.Hips.getWorldPosition(V()).addScaledVector(rtv, -0.18).addScaledVector(up, 0.05);
@@ -1548,6 +1564,9 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
   if (hasFore && !RS && lw && B.LeftForeArm && B.LeftHand) {   // the palm's angle round the handguard for the next frame: the one that leaves the wrist bent back by HT.lext and no more
     const fa = B.LeftHand.getWorldPosition(_t1).sub(B.LeftForeArm.getWorldPosition(_t3)).normalize(), A = fa.dot(yA), Bx = fa.dot(xA), R = Math.hypot(A, Bx), want = clamp(R > 1e-4 ? Math.atan2(Bx, A) - Math.acos(Math.min(1, Math.sin(HT.lext) / R)) : HT.lphi, HT.lphiLo, HT.lphiHi), k = r.lphi === undefined ? 1 : Math.min(1, dt * 12);
     r.lphi = (r.lphi ?? want) + (want - (r.lphi ?? want)) * k; }
+  if (hasFore && !RS && lw && lw.box && B.LeftArm && B.LeftForeArm) {   // reaching that far across, the upper arm may cross the chest further than a shoulder goes (aiming up, a long gun): the knuckles come back towards the near edge until it does not
+    const un = B.LeftForeArm.getWorldPosition(_t1).sub(B.LeftArm.getWorldPosition(_t3)).normalize(), lift = Math.acos(clamp(-un.dot(cU), -1, 1)) * 57.2958, ac = lift > 60 && lift < 125 ? Math.atan2(un.dot(cF), -un.dot(cR)) * 57.2958 : 0, e0 = r.lkE ?? HT.lkB;
+    r.lkE = ac > 130 ? Math.max(HT.lk, e0 - Math.min(0.2, (ac - 130) * 0.04)) : ac < 124 ? Math.min(HT.lkB, e0 + 0.03) : e0; }
   if (hasFore && !RS && lw) {   // the wrist is where the solved hand puts it, not where it was guessed: an arm that ended straighter than asked slides the hand back by the difference and closes again (the extra is kept for this gun, and eases off when the arm has room)
     const la = B.LeftArm.getWorldPosition(_t1).distanceTo(B.LeftForeArm.getWorldPosition(_t3)) + _t3.distanceTo(B.LeftHand.getWorldPosition(_t2)), ext = _t1.distanceTo(_t2) / la, want = HT.lreach - 0.03 * hR, room = lw.lim - lw.sl;
     if (ext > want + 0.012 && room > 0.002) { const d = Math.min(room, (ext - want) * la * 1.4); fore.addScaledVector(dir, -d); lw.p.addScaledVector(dir, -d); r.slideL += d; r.extraL = (r.extraGun === gm ? r.extraL || 0 : 0) + d; r.extraGun = gm; reachPalm(r, 'Left', fore, fW, nW, lpole, 0, HT.ldev, 0.45 * hlL * (1 - hR)); }

@@ -1321,12 +1321,12 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
 // the middle of the grip 4 cm under the receiver; the handguard anchor sits on its underside where the built one was.
 const anchorCache = new Map(), _av = new THREE.Vector3();
 export const anchorInfo = new Map();   // what the fit found, per model (tests read it)
-export const anchorDump = () => { const o = {}; for (const [k, A] of anchorCache) if (A) o[k] = { grip: A.grip.toArray(), butt: A.butt ? A.butt.toArray() : null, fore: A.fore ? A.fore.toArray() : null, foreBack: A.foreBack, foreR: A.foreR, foreY: A.foreY, foreAll: A.foreAll }; return o; };   // (tools/guns/anchors.mjs writes these into the manifest)
+export const anchorDump = () => { const o = {}; for (const [k, A] of anchorCache) if (A) o[k] = { grip: A.grip.toArray(), butt: A.butt ? A.butt.toArray() : null, fore: A.fore ? A.fore.toArray() : null, foreBack: A.foreBack, foreR: A.foreR, foreY: A.foreY, foreAll: A.foreAll, prof: A.prof }; return o; };   // (tools/guns/anchors.mjs writes these into the manifest)
 function realAnchors(g, F, mid, cg, stored = null) {
   const ud = g.userData, gk = (cg.hold.grip || []).join(','), key = mid + '|' + gk; let A = anchorCache.get(key);
   // measured once from the full file and kept in the manifest (models/manifest.json anchors, by the built gun's grip): the light file a soldier carries has other
   // corners, and measured from those its grip came out up to 8 cm off the full file's (AWP, M249); which of the two was measured first then decided where both sets of hands went
-  if (A === undefined && stored && stored[gk] && !globalThis.__NO_STORED_ANCHORS) { const q = stored[gk], V3 = (a) => (a ? new THREE.Vector3(a[0], a[1], a[2]) : undefined); A = { grip: V3(q.grip) }; if (q.butt) A.butt = V3(q.butt); if (q.fore) A.fore = V3(q.fore); if (q.foreBack != null) A.foreBack = q.foreBack; if (q.foreR != null) A.foreR = q.foreR; if (q.foreY != null) A.foreY = q.foreY; if (q.foreAll) A.foreAll = 1; anchorCache.set(key, A); }
+  if (A === undefined && stored && stored[gk] && !globalThis.__NO_STORED_ANCHORS) { const q = stored[gk], V3 = (a) => (a ? new THREE.Vector3(a[0], a[1], a[2]) : undefined); A = { grip: V3(q.grip) }; if (q.butt) A.butt = V3(q.butt); if (q.fore) A.fore = V3(q.fore); if (q.foreBack != null) A.foreBack = q.foreBack; if (q.foreR != null) A.foreR = q.foreR; if (q.foreY != null) A.foreY = q.foreY; if (q.foreAll) A.foreAll = 1; if (q.prof) { const nums = (t) => (typeof t === 'string' ? t.split(',').map((x) => (x === '' ? null : +x)) : t); A.prof = { z: q.prof.z, u: nums(q.prof.u), t: nums(q.prof.t), l: nums(q.prof.l), r: nums(q.prof.r) }; } anchorCache.set(key, A); }   // (the section's rows are kept as text: a number a line would treble the file)
   if (A === undefined) {
     A = null;
     try {
@@ -1372,6 +1372,13 @@ function realAnchors(g, F, mid, cg, stored = null) {
         const zb = A.grip.z - A.foreBack, yu = (ud.fore ? (A.fore || ud.fore).y : yR); const ws = []; for (let i = 0; i < ptsE.length; i += 3) if (ptsE[i + 2] < zb + 0.02 && ptsE[i + 2] > zb - 0.12 && ptsE[i + 1] > yu - 0.004 && ptsE[i + 1] < yu + 0.05 && Math.abs(ptsE[i]) < 0.045) ws.push(Math.abs(ptsE[i]));
         { const us = []; for (let b = 0; b < n; b++) { const z = z0 + (b + 0.5) * 0.01; if (z < zb + 0.005 && z > zb - 0.1 && isFinite(loE[b])) us.push(loE[b]); } if (us.length > 3) { us.sort((a, b) => a - b); const u = us[Math.floor(us.length * 0.6)]; if (u > yR - 0.05) A.foreY = u; } }   // its underside there (most of those slices: a vertical grip or a rail cover hangs lower)
         if (ws.length > 12) { ws.sort((a, b) => a - b); A.foreR = Math.min(0.028, Math.max(0.017, ws[Math.floor(ws.length * 0.75)])); } }   // (three quarters of the points lie inside it: rails and sling loops stand out further)
+      // the handguard's own section, centimetre by centimetre from 4 cm in front of the grip to the muzzle (mm, gun space: underside, top, and how far each side stands out
+      // within 3.5 cm above the underside): the hand closes on the gun as it is where the hand ends up, not on a round bar of a guessed size at the socket's height
+      if (A) { const nb = 52, u = new Array(nb).fill(Infinity), t = new Array(nb).fill(-Infinity), xs = Array.from({ length: nb }, () => [[], []]), kOf = (z) => Math.floor((A.grip.z - z) / 0.01) - 4;
+        for (let i = 0; i < ptsE.length; i += 3) { const k = kOf(ptsE[i + 2]); if (k < 0 || k >= nb || Math.abs(ptsE[i]) > 0.04) continue; u[k] = Math.min(u[k], ptsE[i + 1]); t[k] = Math.max(t[k], ptsE[i + 1]); }
+        for (let i = 0; i < ptsE.length; i += 3) { const k = kOf(ptsE[i + 2]); if (k < 0 || k >= nb || Math.abs(ptsE[i]) > 0.045 || ptsE[i + 1] < u[k] + 0.008 || ptsE[i + 1] > u[k] + 0.035) continue; xs[k][ptsE[i] < 0 ? 0 : 1].push(Math.abs(ptsE[i])); }
+        const mm = (x) => Math.round(x * 1000), q9 = (a) => (a.length ? mm(a.sort((p, q) => p - q)[Math.floor(a.length * 0.98)]) : 0);   // (nearly the widest: the barrel and gas tube inside put most points near the middle)
+        A.prof = { z: +A.grip.z.toFixed(4), u: u.map((x) => (isFinite(x) ? mm(x) : null)), t: t.map((x) => (isFinite(x) ? mm(x) : null)), l: xs.map((x) => q9(x[0])), r: xs.map((x) => q9(x[1])) }; while (A.prof.u.length && A.prof.u[A.prof.u.length - 1] === null) for (const k of 'utlr') A.prof[k].pop(); }
     } catch (e) { A = null; anchorInfo.set(key, { err: String(e) }); }
     anchorCache.set(key, A);
   }
@@ -1380,7 +1387,7 @@ function realAnchors(g, F, mid, cg, stored = null) {
   if (A.fore && ud.fore && ud.leftHand) { const d = A.fore.clone().sub(ud.fore); ud.fore.copy(A.fore); ud.leftHand.add(d); }
   else if (A.fore && ud.fore && A.foreAll) ud.fore.copy(A.fore);   // (a soldier's gun too, where the whole hold moved)
   if (A.butt) ud.butt = A.butt.clone();
-  if (A.foreBack) ud.foreBack = A.foreBack; if (A.foreR) ud.foreR = A.foreR; if (A.foreY !== undefined) ud.foreY = A.foreY;
+  if (A.foreBack) ud.foreBack = A.foreBack; if (A.foreR) ud.foreR = A.foreR; if (A.foreY !== undefined) ud.foreY = A.foreY; if (A.prof) ud.foreProf = A.prof;
   ud.anchored = mid; sockets(g);
 }
 // Hand sockets on every gun (third person): grip_R (the middle of the pistol grip, where the right palm closes), support_L
