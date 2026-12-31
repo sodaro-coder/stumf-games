@@ -1025,8 +1025,9 @@ function legs(r, rt, rest, crouched, moving) {
   const gy0 = r.g.getWorldPosition(_pa).y;   // the floor the body stands on (the rig's origin)
   r._floorY = gy0 + 0.085;
   const dt = r._dt || 1 / 60, knl = still && crouched, T = FEET[knl ? 'kneel' : rest ? 'none' : r._cls || 'none'];
-  r.crK = Math.max(0, Math.min(1, (r.crK ?? (crouched ? 1 : 0)) + (crouched ? dt : -dt) / 0.22)); r.knK = Math.max(0, Math.min(1, (r.knK ?? (knl ? 1 : 0)) + (knl ? dt : -dt) / 0.22));   // how far down into the crouch / onto the knee he is (0.22 s each way, eased where used)
+  r.crK = Math.max(0, Math.min(1, (r.crK ?? (crouched ? 1 : 0)) + (crouched ? dt : -dt) / 0.28)); r.knK = Math.max(0, Math.min(1, (r.knK ?? (knl ? 1 : 0)) + (knl ? dt : -dt) / 0.28));   // how far down into the crouch / onto the knee he is (0.28 s each way, eased where used)
   r.ftB = still ? 1 : Math.max(0, (r.ftB ?? 0) - dt / 0.14);   // moving off: the feet leave where they stood over 0.14 s
+  if (still && r.gaitF) r.gaitF.base = '';
   const SF = still ? stillFeet(r, dt, hips.x - (SG ? SG.ox : 0), hips.z - (SG ? SG.oz : 0), rt, fw, T, !SG) : (r.ft && (r.ft.on = false), null);
   if (still && !SG && !rest && !crouched) { const sw = Math.sin(r.t * 0.7) * 0.011 * (1 - 0.6 * (r.hA || 0)); hips.x += rt.x * sw - fw.x * T[6]; hips.z += rt.z * sw - fw.z * T[6]; const p = hips.clone(); B.Hips.parent.worldToLocal(p); B.Hips.position.copy(p); B.Hips.updateMatrixWorld(true); }   // idle: the weight drifts from foot to foot, a centimetre each way every nine seconds; the hips sit a little back
   else if (knl && !SG) { hips.x -= fw.x * T[6]; hips.z -= fw.z * T[6]; const p = hips.clone(); B.Hips.parent.worldToLocal(p); B.Hips.position.copy(p); B.Hips.updateMatrixWorld(true); }
@@ -1063,7 +1064,13 @@ function legs(r, rt, rest, crouched, moving) {
       const f = SF[side]; tgt = new THREE.Vector3(f.x, (crouched ? gy0 + 0.1 : yStill) + f.lift, f.z); yawF = f.a;
       if (knl && sx > 0) { tgt.y = gy0 + 0.17 + f.lift; toes = !(f.t > 0); }   // kneeling: the back foot on its toes behind the knee
       if (SG) { const g = SG.feet[side]; tgt.x += g.x; tgt.z += g.z; tgt.y += g.lift; }   // shoved: planted where it was until it steps under the body
-    } else { if (r.ftB > 0 && r.ft) { const f = r.ft[side], e = r.ftB * r.ftB * (3 - 2 * r.ftB); tgt.x += (f.x - tgt.x) * e; tgt.z += (f.z - tgt.z) * e; } (r.lastFt || (r.lastFt = { Left: { x: 0, z: 0 }, Right: { x: 0, z: 0 } }))[side].x = tgt.x; r.lastFt[side].z = tgt.z; }
+    } else { if (r.ftB > 0 && r.ft) { const f = r.ft[side], e = r.ftB * r.ftB * (3 - 2 * r.ftB); tgt.x += (f.x - tgt.x) * e; tgt.z += (f.z - tgt.z) * e; }
+      const G = r.gaitF || (r.gaitF = { b: 0, Left: new THREE.Vector3(), Right: new THREE.Vector3(), fromLeft: new THREE.Vector3(), fromRight: new THREE.Vector3(), base: '' }), lp = _t6.copy(tgt); r.g.worldToLocal(lp);
+      if (sx < 0) { if (G.base && G.base !== r.base + (r.wasAir ? '~' : '')) { G.b = 1; G.fromLeft.copy(G.Left); G.fromRight.copy(G.Right); } G.base = r.base + (r.wasAir ? '~' : ''); G.b = Math.max(0, G.b - dt / 0.16); }   // a change of gait (walk to run, a new direction, leaving the ground): the feet ease from where the last stride had them, over 0.16 s (they jumped 35 cm in a frame)
+      if (G.b > 0) { const e = G.b * G.b * (3 - 2 * G.b); lp.lerp(G['from' + side], e); tgt.copy(lp); r.g.localToWorld(tgt); }
+      G[side].copy(lp);
+      (r.lastFt || (r.lastFt = { Left: { x: 0, z: 0 }, Right: { x: 0, z: 0 } }))[side].x = tgt.x; r.lastFt[side].z = tgt.z; }
+
     // the ground under each foot (steps, stairs, ramps): the foot goes where the floor really is, not where the clip
     // put it on flat ground. Two height-grid reads a soldier, only near the camera (r.feetIK)
     if (RAG.W && r.feetIK && RAG.W.groundAt) { const gf = RAG.W.groundAt(tgt.x, tgt.z, gy0 + 0.45, 0.06); if (gf > gy0 - 0.6 && Math.abs(gf - gy0) > 0.015) tgt.y += Math.max(-0.45, Math.min(0.45, gf - gy0)); }
@@ -1086,16 +1093,17 @@ function legs(r, rt, rest, crouched, moving) {
   // On the move the hips used to come down by all of that gap: the clips stride with the knees deeply bent, which held a
   // walking head 11 cm and a running head 21 cm under the standing one (and under the head's hit box, which does not
   // move). The feet still go to the floor, but the hips only come down as far as the legs need to reach their stride,
-  // plus a little give in the knees: 2 cm at a walk, 5 at a run.
-  const give = still ? 0 : r._gap > 0 ? (/^run/.test(r.base) ? 0.05 : 0.02) : 0;
+  // plus 2 cm of give in the knees.
+  const give = still ? 0 : r._gap > 0 ? 0.02 : 0;
   const drop = Math.min(still ? 0.1 : 0.3, still && !crouched ? Math.max(hard, soft / n) + (rest ? 0 : 0.02) : Math.max(0, hard) + give) + (r.dipY || 0);   // + a landing / leg-hit dip (armed and still, the knees a little softer)
-  // crouching: the hips go to a height of their own, eased down and up over 0.22 s whatever the clips do: 0.555 m in a
+  // crouching: the hips go to a height of their own, eased down and up over 0.28 s whatever the clips do: 0.555 m in a
   // moving crouch, 0.57 m down on one knee. With the back as the stance has it that puts the eyes at 1.15 to 1.17 m, the
   // sim's crouched eye height (1.168), and the head inside the crouched head box (1.08 to 1.34): the squat it replaces
   // held the eyes at 1.04 m, most of the head below its own hit box.
   let hy = hips.y - Math.min(drop, 0.6);
   if (!crouched && !r.wasAir) r.yStand = hy - gy0;
   if (r.crK > 0.001) { const e = r.crK * r.crK * (3 - 2 * r.crK), k = r.knK * r.knK * (3 - 2 * r.knK), yC = gy0 + HIP_CROUCH + (HIP_KNEEL - HIP_CROUCH) * k - (r.dipY || 0), yS = crouched ? gy0 + (r.yStand ?? 1.02) : hy; hy = Math.min(yS + (yC - yS) * e, crouched ? 9e9 : hips.y - hard); }
+  { const rel = hy - gy0; r.hyS = r.hyS == null ? rel : r.hyS + (rel - r.hyS) * (1 - Math.exp(-dt / 0.04)); hy = gy0 + r.hyS; }   // the hips' height eased over a few frames: leaving the ground, landing and changing gait moved them 7 cm in one
   if (Math.abs(hy - hips.y) > 1e-3) { hips.y = hy; const p = hips.clone(); B.Hips.parent.worldToLocal(p); B.Hips.position.copy(p); B.Hips.updateMatrixWorld(true); }
   for (const k in L) { const l = L[k]; let heel = 0;
    for (let pass = 0; pass < 4; pass++) {
@@ -1136,6 +1144,7 @@ function legs(r, rt, rest, crouched, moving) {
     if (over < 0.02 || pass === 3) break;
     heel = Math.min(0.85, heel + over); l.tgt.copy(l.a0).sub(l.t0).applyAxisAngle(rt, -heel).add(l.t0);
    }
+   const toeE = B[k + 'ToeBase']; if (toeE && !l.toes && !r.wasAir && r.ank0 && r.ank0[k] != null) { const toeB = toeE, a0 = r.ank0[k], fp = l.ft.getWorldPosition(_pa), an = a0 - _pb.copy(l.kn.getWorldPosition(_pb)).sub(fp).angleTo(_t6.copy(toeB.getWorldPosition(_t6)).sub(fp)); if (an > DORSI + 0.03) turnWorld(l.ft, rt, -(an - DORSI)); else if (an < -0.9) turnWorld(l.ft, rt, -(an + 0.9)); }   // whatever is left (a foot in the air between two stances): the foot gives, not the ankle
   }
 }
 const DORSI = 0.44;
@@ -1322,9 +1331,10 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     if (armed && (r.kneel || 0) > 0.5 && !r.dead) kneelHands(r, cat, tg, gm, r.plantK || 0, r.defuseK || 0);   // planting / defusing: both hands down on the bomb
     reloadMag(r, cat);
   } else if (!emote && !r.dead && r.soldier && B.Hips) armsFree(r, dt, crouch);   // nothing in the hands
+  const swap = !r.dead && !emote ? swapArms(r, dt, tg, gm) : 0;   // a change of weapon: the arms carry over from where they were
   if (r.human && !r.dead && !emote && gm) {   // the hands close round what they hold, like a person's grip
-    if (r.restGrip && r.wrapL) wrapHand(r, 'Left', r.wrapL); else if ((tg.userData || {}).cat !== 'knife') curlHand(r, 'Left', 0.55);
-    if (r.restGrip && r.wrapR) wrapHand(r, 'Right', r.wrapR); else if (r.restGrip) curlHand(r, 'Right', 0.95);
+    if (r.restGrip && r.wrapL && !swap) wrapHand(r, 'Left', r.wrapL); else if ((tg.userData || {}).cat !== 'knife') curlHand(r, 'Left', 0.55);
+    if (r.restGrip && r.wrapR && !swap) wrapHand(r, 'Right', r.wrapR); else if (r.restGrip) curlHand(r, 'Right', 0.95);
   }
   r.restGrip = false; r.wrapL = r.wrapR = null;
   if (r.reloadT > 0) r.reloadT -= dt;
@@ -1469,6 +1479,25 @@ function armsFree(r, dt, crouch) {
     orientHand(r, side, V().copy(fd).addScaledVector(fw, 0.08), V().copy(rt).multiplyScalar(-sx).addScaledVector(fw, -0.3 - 0.5 * r.fC).addScaledVector(up, -0.6 * r.fC));   // the wrist straight, the palm to the thigh (down over it when crouched)
     shareTwist(r, side); curlHand(r, side, 0.3 + 0.25 * r.fR);
   }
+}
+// ---- changing weapon: nothing jumps. The solved hold is where the arms are going; for a quarter of a second after the
+// weapon in the hands changes they travel there from where they were (each arm bone turned from its last pose to the
+// new one, eased), and the new weapon rides the firing hand up into the hold instead of appearing in place with the
+// hands snapping to it (measured: the hands moved 50 to 66 cm in one frame on a switch).
+const ARM_BONES = ['RightShoulder', 'RightArm', 'RightForeArm', 'RightHand', 'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand'], SWAP_T = 0.26, _sm = new THREE.Matrix4(), _sm2 = new THREE.Matrix4();
+function swapArms(r, dt, tg, gm) {
+  const B = r.bones, key = r.tpKey + (gm ? '' : '~'), W = r.sw || (r.sw = { key, t: 0, last: ARM_BONES.map(() => new THREE.Quaternion()), from: ARM_BONES.map(() => new THREE.Quaternion()), init: false });
+  if (W.init && W.key !== key) { W.t = SWAP_T; for (let i = 0; i < 8; i++) W.from[i].copy(W.last[i]); }
+  W.key = key; let e = 0;
+  if (W.t > 0 && B.RightHand) {
+    W.t -= dt; const u = 1 - Math.max(0, W.t) / SWAP_T; e = 1 - u * u * (3 - 2 * u);
+    const rel = gm ? _sm.copy(B.RightHand.matrixWorld).invert().multiply(tg.matrixWorld) : null;   // the weapon as the solved hand holds it
+    for (let i = 0; i < 8; i++) { const b = B[ARM_BONES[i]]; if (b) b.quaternion.slerp(W.from[i], e); }
+    for (const n of ['RightShoulder', 'LeftShoulder']) if (B[n]) B[n].updateMatrixWorld(true);
+    if (rel) { _sm2.copy(r.g.matrixWorld).invert().multiply(B.RightHand.matrixWorld).multiply(rel).decompose(tg.position, tg.quaternion, _s); tg.scale.set(1, 1, 1); tg.updateMatrixWorld(true); }
+  }
+  for (let i = 0; i < 8; i++) { const b = B[ARM_BONES[i]]; if (b) W.last[i].copy(b.quaternion); }
+  W.init = true; return e > 0.02 ? e : 0;
 }
 // ---- the knife, a grenade and the bomb in the hand (third person). The item is placed in the hand first, then the arm is
 // solved onto it, as with the guns: a knife at the ready (fist at the lower chest, blade forward and up, edge down, the

@@ -53,3 +53,39 @@ export default async function () {
   { const p = mk('fists'); for (let k = 0; k < 60; k++) step(p, {}); sc.updateMatrixWorld(true); const m = measure(p), B = p.bones, w = (n) => B[n].getWorldPosition(new THREE.Vector3()), hands = [w('RightHand'), w('LeftHand')], hips = w('Hips');
     check('empty hands hang by the thighs with a soft elbow (they crossed in front of the face)', hands.every((h) => h.y < hips.y + 0.08 && h.y > hips.y - 0.3) && hands[0].x > 0.15 && hands[1].x < -0.15 && m.elbowR > 8 && m.elbowR < 45 && m.elbowL > 8 && m.elbowL < 45, `hands ${hands.map((h) => ((h.y - hips.y) * 100).toFixed(0)).join(' / ')} cm from hip height, elbows ${Math.round(m.elbowR)} / ${Math.round(m.elbowL)}`); sc.remove(p.g); }
 }
+
+// Changing state: nothing jumps, a turn in place is stepped, and the body stays on the sim's hit boxes.
+export async function transitions() {
+  console.log('pose: changes of hold and stance are eased, turns are stepped, heights match the hit boxes');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K)), D = await import(new URL('data.js', K)), Wp = await import(new URL('weapons.js', K));
+  if (!C.charsReady()) return;
+  const measure = measurer(THREE), dt = 1 / 60, sc = new THREE.Scene(), V3 = () => new THREE.Vector3();
+  const mk = () => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); return p; };
+  // one soldier through: ready, aim, kneel, stand, walk, run, stop, pistol, pistol aim, knife, empty hands, rifle, a turn, a strafe, a jump
+  { const p = mk(), SEQ = [[60, 'ak47', {}], [30, 'ak47', { aim: 1 }], [40, 'ak47', { aim: 1, crouch: 1 }], [40, 'ak47', { crouch: 1 }], [40, 'ak47', {}], [50, 'ak47', { vz: -1.3 }], [40, 'ak47', { vz: -5 }], [50, 'ak47', {}], [40, 'deagle', {}], [30, 'deagle', { aim: 1 }], [40, 'knife', {}], [40, 'fists', {}], [40, 'ak47', {}], [60, 'ak47', { turn: 2.5 }], [50, 'ak47', {}], [40, 'ak47', { vx: 2.5 }], [40, 'ak47', { air: true, vy: 3 }], [40, 'ak47', {}]];
+    const prev = {}, worst = { Hips: 0, Head: 0, RightHand: 0, LeftHand: 0, RightFoot: 0, LeftFoot: 0, gun: 0 }, at = {}; let yaw = 0, f = 0, x = 0, z = 0, bad = [];
+    for (const [n, gun, o] of SEQ) for (let k = 0; k < n; k++, f++) { if (o.turn) yaw += o.turn * dt; const vx = o.vx || 0, vz = o.vz || 0, c = Math.cos(yaw), s = Math.sin(yaw), wx = vx * c + vz * s, wz = -vx * s + vz * c; x += wx * dt; z += wz * dt;
+      p.g.position.set(x, 0, z); p.g.rotation.y = yaw; M.setTpGun(p, gun, null); sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw, air: false, ...o, vx: wx, vz: wz }); sc.updateMatrixWorld(true);
+      if (f % 6 === 0) for (const b of outOfRange(measure(p))) bad.push(b[0] + ' ' + b[1] + ' @' + f);
+      for (const nm in worst) { const v = nm === 'gun' ? (p.tpGun.children[0] ? p.tpGun.children[0].getWorldPosition(V3()) : null) : p.bones[nm].getWorldPosition(V3()); if (!v) { prev[nm] = null; continue; } p.g.worldToLocal(v); if (prev[nm] && f > 5) { const d = v.distanceTo(prev[nm]); if (d > worst[nm]) { worst[nm] = d; at[nm] = gun + ' ' + JSON.stringify(o) + ' +' + k; } } prev[nm] = v; } }
+    const cm = (k) => (worst[k] * 100).toFixed(1);
+    check('through 12 changes of weapon, stance and gait no hand moves more than 12 cm in a frame, the weapon 14, the head 6 (a weapon switch moved the hands 50 to 66 cm in one frame, a change of gait the feet 35)', worst.RightHand < 0.12 && worst.LeftHand < 0.12 && worst.gun < 0.14 && worst.Head < 0.06 && worst.Hips < 0.06 && worst.RightFoot < 0.22 && worst.LeftFoot < 0.22, `hands ${cm('RightHand')} / ${cm('LeftHand')} cm (${at.LeftHand}), weapon ${cm('gun')}, head ${cm('Head')}, hips ${cm('Hips')}, feet ${cm('RightFoot')} / ${cm('LeftFoot')} (${at.RightFoot})`);
+    check('and every joint stays in range on the way', bad.length === 0, bad.slice(0, 6).join('; ')); sc.remove(p.g); }
+  // a turn in place: 143 degrees in a second, then still
+  { const p = mk(); M.setTpGun(p, 'ak47', null); let yaw = 0, slide = 0, twist = 0, lag = 0; const last = {};
+    const run = (n, w) => { for (let k = 0; k < n; k++) { yaw += w * dt; p.g.rotation.y = yaw; sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw, air: false }); sc.updateMatrixWorld(true);
+      for (const sd of ['Left', 'Right']) { const f = p.ft[sd], v = p.bones[sd + 'ToeBase'].getWorldPosition(V3()), down = !(f.t > 0) && f.lift === 0; if (down && last[sd]) slide = Math.max(slide, Math.hypot(v.x - last[sd].x, v.z - last[sd].z)); last[sd] = down ? v : null; }
+      twist = Math.max(twist, Math.abs(measure(p).spineTwist)); lag = Math.max(lag, Math.abs(p.ft.lag)); } };
+    run(60, 0); const s0 = p.ft.Left.steps + p.ft.Right.steps; run(60, 2.5); run(70, 0); const steps = p.ft.Left.steps + p.ft.Right.steps - s0, F = p.ft, off = Math.max(...['Left', 'Right'].map((k) => Math.hypot(F[k].x - F[k].ix, F[k].z - F[k].iz)));
+    check('turning in place he steps round: the feet never slide while they are down, the pelvis trails by under 35 degrees, the back twists under 42', steps >= 3 && steps <= 10 && slide < 0.004 && lag < 0.61 && twist < 42 && off < 0.035, `${steps} steps for 143 degrees, a planted foot moved ${(slide * 1000).toFixed(1)} mm at most, pelvis ${Math.round(lag * 180 / Math.PI)} degrees behind, back twist ${Math.round(twist)}, feet ${(off * 100).toFixed(1)} cm from the stance at the end`);
+    const sA = F.Left.steps + F.Right.steps; run(120, 0.25); check('a slow drift of the aim (14 degrees a second) is taken by the back and one step now and then, not a shuffle', F.Left.steps + F.Right.steps - sA <= 3, String(F.Left.steps + F.Right.steps - sA)); sc.remove(p.g); }
+  // heights: the drawn head against the sim's eye and head box, standing, kneeling, in a crouch walk, walking and running
+  { const eyeOf = (o, gun = 'ak47', n = 90) => { const p = mk(); M.setTpGun(p, gun, null); let z = 0, lo = 9, hi = 0; for (let k = 0; k < n; k++) { z += (o.vz || 0) * dt; p.g.position.z = z; sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, ...o }); if (k > n - 40) { sc.updateMatrixWorld(true); const y = p.bones.Head.getWorldPosition(V3()).y + 0.115; lo = Math.min(lo, y); hi = Math.max(hi, y); } } sc.remove(p.g); return [lo, hi]; };
+    const box = (crouch) => Wp.hitboxes({ x: 0, y: 0, z: 0, yaw: 0, crouch })[0][1], bs = box(0), bc = box(1), U = D.U, eS = 64 * U, eC = 46 * U;
+    const st = eyeOf({ aim: 1 }), kn = eyeOf({ aim: 1, crouch: 1 }), cw = eyeOf({ crouch: 1, vz: -1.5 }), wk = eyeOf({ vz: -1.3 }), rn = eyeOf({ vz: -5 }), f2 = (a) => a.map((x) => x.toFixed(2)).join('-');
+    check('the sim\'s eye heights and head boxes are what they were (1.63 m standing, 1.17 crouched; head 1.50-1.86 and 1.08-1.34)', Math.abs(D.PHYS.eye - eS) < 1e-9 && Math.abs(D.PHYS.crouchEye - eC) < 1e-9 && Math.abs(bs[1] - 1.5) < 1e-6 && Math.abs(bs[4] - 1.86) < 1e-6 && Math.abs(bc[1] - 1.08) < 1e-3 && Math.abs(bc[4] - 1.3392) < 1e-3);
+    check('standing and aiming, the drawn eyes are within 4 cm of the sim\'s', Math.abs(st[0] - eS) < 0.04 && Math.abs(st[1] - eS) < 0.04, f2(st) + ' against ' + eS.toFixed(2));
+    check('kneeling and in a crouch walk the drawn eyes are within 5 cm of the sim\'s crouched eye and inside the crouched head box (the squat held them 13 cm under it)', [kn, cw].every((e) => Math.abs(e[0] - eC) < 0.05 && Math.abs(e[1] - eC) < 0.05 && e[0] > bc[1] && e[1] < bc[4]), `kneel ${f2(kn)}, crouch walk ${f2(cw)} against ${eC.toFixed(2)}`);
+    check('walking, the drawn eyes stay inside the standing head box; running they dip at most 15 cm under the sim\'s eye (they ran 21 cm under it)', wk[0] > bs[1] && wk[1] < bs[4] && rn[0] > eS - 0.15 && rn[1] > bs[1], `walk ${f2(wk)}, run ${f2(rn)}`); }
+}
