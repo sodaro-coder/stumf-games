@@ -44,7 +44,9 @@ const XBOX_LADDER = ['potato', 'low', 'medium', 'xbox'];   // what Auto walks on
 //  charLod      metres: soldiers nearer than this draw the full mesh, further the light one;  shadowLo: the player shadow
 //               map draws every soldier with the light mesh (a shadow 10 m wide cannot show 48k triangles of detail)
 //  people       realistic people (people.js) for the looks that are one: { near, far: level of detail (0 full ~35k
-//               triangles, 1 mid ~12k, 2 low ~4k) within and beyond `at` metres }; null: the built body stays (no download)
+//               triangles, 1 mid ~12k, 2 low ~4k, drawn as one joined mesh) within and beyond the size an ordinary man has at `at`
+//               metres on a 1080-line 74-degree view (chars.js personPick), full: only the nearest this many may take the
+//               near level (0 = all) }; null: the built body stays (no download)
 //  ragdolls     bodies that may be falling limp at once (ragdoll.js); more deaths at the same moment use the death clip
 //  pixel        render scale band for the frame-time governor: start / max as multiples of the screen's pixel ratio;
 //               or { px, maxPx, minPx }: a number of pixels to draw whatever the screen reports (the console: a TV);
@@ -88,7 +90,7 @@ export const PROFILES = {
   // fewer bodies, cases and tumbling guns at once, and 1080p worth of pixels that gives ground (down to 720p worth)
   // before the frame rate does. Auto may add to it on measured headroom (boosts below) and takes that back at once.
   xbox: { ...BASE, q: 1.5, texSize: 1024, normalMaps: true, detail: true, aniso: 4, bakeK: 6, shadows: { cascades: [{ r: 10, size: 2048 }], pcf: 4 },
-    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 50 }, people: { near: 1, far: 2, at: 6 }, charLod: 3.5, ragdolls: 4, env: true, casings: 16, drops: 6, precip: 2000,
+    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 50 }, people: { near: 1, far: 2, at: 6, full: 4 }, charLod: 3.5, ragdolls: 4, env: true, casings: 16, drops: 6, precip: 2000,
     pixel: { px: 1920 * 1080, maxPx: 1920 * 1080, minPx: 1280 * 720 }, targetMs: 16.7, budget: { texMB: 640, geoMB: 128 } },   // budget: a guess at what a console's browser tab holds comfortably, not a measured limit
   // BATTERY SAVER: a laptop or phone off the charger. Half the frames (30 a second), about a third of the pixels, no
   // dynamic shadows, no post-processing, the light sound set. Picked by hand only.

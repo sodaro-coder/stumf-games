@@ -8,7 +8,7 @@ import * as THREE from '../sdk/three.module.min.js';
 import { litPatch } from './world.js';
 import { glowMask, glowify, gunSurface } from './models.js';
 import { loadGLB, modelManifest, modelFile, texTierKey } from './glb.js';
-import { personReady, personMeshes, personClips, peopleTier, clothWeave } from './people.js';
+import { personReady, personMeshes, personClips, peopleTier, clothWeave, cullSphere } from './people.js';
 import { figureMeshes, figureClips } from './figure.js';
 import { tpRecoilStep } from './vmanim.js';
 import { graspHand, gunGap, levelHand, pastEdge } from './grasp.js';
@@ -605,6 +605,7 @@ export function makeSoldier(look, team, hq = true) {
   const headCol = L.hat === 'balaclava' || (human && !bareHead && !L.hat) ? (L.hatColor || '#22231f') : L.hat === 'helmet' ? (L.hatColor || '#2a3646') : L.head || '#c89a74', armCol = L.arms || L.body || (team === 'CT' ? '#3c4e66' : '#7a6a4a');   // what a severed piece looks like (gore)
   const r = { soldier: true, carrier, headCol, armCol, human, humanHelm, ownHat: hatOn && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, chain, tpKey: '', over: null, t: 0, dieDone: false };
   if (person) { r.person = { n: pn, bones, root, opts: pOpts, meshes: person }; r.personLod = person[0].userData.lod; }   // (personLevel changes the level in place)
+  r.cull = cullSphere(bones[0]); root.traverse((o) => { if (o.isSkinnedMesh) { o.frustumCulled = true; o.boundingSphere = r.cull; } });   // every body here is culled with one sphere that follows its hips (personPick): off screen and out of the sun's shadow box it costs no draw
   if (fig) { r.figure = true; r.child = !!L.figure.child; }   // a child's body is never cut or wounded (game.js goreKill, bodyWound)
   // where the head and hand sit relative to their bones at rest: lets props follow the animated bones
   g.updateMatrixWorld(true);
@@ -694,14 +695,41 @@ export function cutPiece(r, kind) {
   const rad = head ? Math.min(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.28 : Math.min(bb.max.y - bb.min.y, bb.max.z - bb.min.z) * 0.42;
   return (cache[kind] = { geometry: g, material: r.body.material, center: c, cut, cutDir, rad });
 }
-// A person's level of detail changed in place (0 full, 1 mid, 2 low; game.js picks by distance): the same bones, pose,
+// A person's level of detail changed in place (0 full, 1 mid, 2 low, 3 the low one joined into one draw; personPick chooses): the same bones, pose,
 // wounds and state, only the skinned meshes are exchanged. people.js keeps one geometry for each level and part, so a
 // change makes a skeleton and a few mesh objects, nothing more. False when that level is not loaded or is the one worn.
 export function personLevel(r, lod) {
   const p = r.person; if (!p || r.personLod === lod || !personReady(p.n, lod)) return false;
-  const next = personMeshes(p.n, p.bones, { ...p.opts, lod }); if (!next || !next.length || next[0].userData.lod === r.personLod) return false;
+  if (lod === 3 && (r.pTry = (r.pTry || 0) - 1) > 0) return false;   // the joined level waits for its textures: asked again every 20th frame, not every frame
+  const next = personMeshes(p.n, p.bones, { ...p.opts, lod }); if (next === false) r.pNo3 = true; if (!next) { r.pTry = 20; return false; } if (!next.length || next[0].userData.lod === r.personLod) return false;
   if (p.meshes[0] && p.meshes[0].skeleton) p.meshes[0].skeleton.dispose(); for (const m of p.meshes) p.root.remove(m);
   for (const m of next) p.root.add(m); p.meshes = next; r.personLod = next[0].userData.lod; return true;
+}
+// ---- which level each person is drawn at (game.js calls these every frame) ----------------------------------------
+// By the size a body takes on the screen, not by metres: the profile's people.at is the distance at which an ordinary
+// man stands 1080 pixels' worth of a 74-degree view away from his near level; what counts is how tall he is drawn
+// (render height, field of view, zoom, his scale), so a scope keeps him detailed and a lower render scale lets go sooner.
+// Only the nearest people.full bodies (by distance) may take the near level at all; the rest take the far one wherever
+// they stand. The far level is the joined one (people.js: one draw) once it is ready, else its parts.
+const REF_PX = 1080 / (2 * Math.tan(73.74 * Math.PI / 360));   // pixels a metre at one metre on the reference screen
+let _rk = []; const _rkN = { n: 0 };
+export function peopleRank(rigs, x, z, full) {   // marks r.pTop on the nearest `full` people (all of them when full is 0); no allocation once the list has grown
+  let k = 0; for (const r of rigs) { if (!r.person) continue; if (!r.g.visible) { r.pTop = !full; continue; }   // (your own body in first person, the gibbed: they take no place)
+    const dx = r.g.position.x - x, dz = r.g.position.z - z; r.pD2 = dx * dx + dz * dz; r.pTop = !full; _rk[k++] = r; } _rkN.n = k;
+  if (!full) return; for (let t = 0; t < Math.min(full, k); t++) { let b = -1; for (let i = 0; i < k; i++) { const r = _rk[i]; if (!r.pTop && (b < 0 || r.pD2 < _rk[b].pD2)) b = i; } if (b >= 0) _rk[b].pTop = true; }
+  for (let i = 0; i < k; i++) _rk[i] = null;   // (no body is kept alive by this list)
+}
+// the level this person wants now (and moves the body's cull sphere to its hips). pxPerM: render height / (2 tan(fov / 2)) of the camera that draws him
+export function personPick(r, dist, pxPerM, pp) {
+  if (r.cull && r.bones && r.bones.Hips) r.cull.center.copy(r.bones.Hips.position);
+  if (!r.person || !pp) return r.personLod; const px = 1.8 * (r.g.scale.x || 1) * pxPerM / Math.max(dist, 0.01), at = 1.8 * REF_PX / pp.at;   // (pixels tall now; pixels tall at the profile's line)
+  if (r.pFar === undefined) r.pFar = px < at; else if (r.pFar ? px > at * 1.12 : px < at * 0.88) r.pFar = !r.pFar;   // 12% either side of the line: one standing on it does not flicker between two meshes
+  return r.pFar || r.pTop === false ? (pp.far === 2 && !r.pNo3 && personReady(r.person.n, 3) ? 3 : pp.far) : pp.near;
+}
+// both, for a list of { r } (the picture rig and the tests use it; game.js runs the same two inside its own loop)
+export function peopleFrame(list, cam, pp, P) {
+  const rs = list.map((o) => o.r); peopleRank(rs, cam.position.x, cam.position.z, pp && pp.full || 0); const ppm = (P && P.pxH || 1080) / (2 * Math.tan(cam.fov * Math.PI / 360));
+  for (const r of rs) { const want = personPick(r, Math.hypot(r.g.position.x - cam.position.x, r.g.position.z - cam.position.z), ppm, pp); if (r.person && want !== r.personLod && personLevel(r, want)) r.pChanged = true; }   // (pChanged: the caller marks it a shadow caster again, as game.js does)
 }
 // distance detail: beyond the tier's charLod (graphics.js; 9 m by default) the soldier swaps to the light mesh (same skeleton and atlas layout, about a sixth of the
 // triangles). A frame's work: one comparison
