@@ -559,7 +559,7 @@ export function makeSoldier(look, team, hq = true) {
   let humanHelm = null;
   // a realistic person (people.js: a sculpted body with photo skin, hair and clothes) where the look names one and it is loaded.
   // look.lod picks its level of detail (0 full, 1 mid, 2 low; the weak tiers' built-quality soldiers take the low one), from the levels that were loaded
-  const pn = human && L.person ? (L.person.n || L.person) : null, pOpts = pn ? { hq, look: typeof L.person === 'object' ? L.person : null, skip: (pt) => (pt.name === 'hair' && L.person.hair === false) } : null, person = pn && personReady(pn) ? personMeshes(pn, bones, { ...pOpts, lod: L.lod ?? (hq ? 0 : 2) }) : null;
+  const pn = human && L.person ? (L.person.n || L.person) : null, hc = pn && typeof L.person === 'object' && !L.person.noHat && !HUMAN_HATS.has(L.hat) ? hatClipOf(L, pn) : null, pOpts = pn ? { hq, look: typeof L.person === 'object' ? (hc ? { ...L.person, hatClip: hc } : L.person) : null, skip: (pt) => (pt.name === 'hair' && L.person.hair === false) } : null, person = pn && personReady(pn) ? personMeshes(pn, bones, { ...pOpts, lod: L.lod ?? (hq ? 0 : 2) }) : null;
   if (person) for (const m of person) root.add(m);
   else if (human) {   // one skinned mesh for the whole body (+ the helmet on its own, hidden until worn or bought)
     const sm = new THREE.SkinnedMesh(humanGeo(L.hat === 'shemagh', !!L.visor, bareHead, !!L.belly && (civ || suit), bareSkin(L) || (civ && !!L.gown) || suit, suit), humanBodyMat(L, team, hq)); sm.frustumCulled = false; root.add(sm);
@@ -1906,6 +1906,10 @@ const hash3 = (x, y, z) => { const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7
 // each body's head and hair where a cap sits, measured in the hat group's frame (picture rig, leads_scene HEADM, Dec 31): the forehead's front 2 cm above the
 // brows (zf), the back of the head 3.2 cm lower (zb), the half width above the ears (hw), the top of the hair (top). A cap is drawn to them, a few millimetres of
 // cloth out: the old one-size crown stood 2 cm off every side and 3.5 cm over the hair, a bowl riding on the head
+// hair kept inside a hat (people.js hatClip): [the band's height at the front, how far it dips at the back, the skull's middle front to back, margin] in the hat frame (m).
+// A cap's band is the one capParts draws (a finger above the brows, over the ears, 3.2 cm lower at the back); its crown is drawn to the head's measure, so hair past it came through
+const hatClipOf = (L, pn) => { const t = L.ushanka ? 'ushanka' : L.hat, f = CAP_FIT[pn] || CAP_FIT0; return t === 'cap' ? [0.2435, 0.032, (f[0] + f[1]) / 2, 0.006] : HAT_CLIP[t] || null; };
+const HAT_CLIP = {};
 const CAP_FIT = { ricky: [-0.1296, 0.0755, 0.0795, 0.3297], boss: [-0.1377, 0.0757, 0.08, 0.3273], pudding: [-0.1354, 0.0751, 0.083, 0.327], man_work: [-0.1336, 0.093, 0.0991, 0.3495], man_tee: [-0.135, 0.0695, 0.0839, 0.3465],
   man_trunks: [-0.1365, 0.0695, 0.0798, 0.3438], man_polo: [-0.1358, 0.0703, 0.0796, 0.3368], man_gloves: [-0.136, 0.0673, 0.0934, 0.3436], man_suit: [-0.1367, 0.0692, 0.0964, 0.3417], man_shorts: [-0.1358, 0.069, 0.0938, 0.3364], wiener_off: [-0.1358, 0.0768, 0.0802, 0.3258], dale: [-0.1282, 0.0707, 0.0754, 0.3247] }, CAP_FIT0 = [-0.135, 0.071, 0.084, 0.34];
 // a six-panel cotton cap, to a head's measure: the crown sits down on the head (its band a finger above the brows in front, over the tops of the ears, low at the

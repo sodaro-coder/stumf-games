@@ -28,5 +28,7 @@ export default async function () {
   const T0 = S.AGENT_BY_ID.a_t_default.look, C0 = S.AGENT_BY_ID.a_ct_default.look;
   check('the two standard agents keep their ids, team colours and hats, and wear the masked operator body in those colours (camouflage on shirt and trousers; the CT carrier and helmet dark)', T0.plain && C0.plain && T0.person.n === 'man_op' && C0.person.n === 'man_op' && T0.person.tint.top === T0.body && C0.person.tint.top === C0.body && T0.person.tint.legs === T0.legs && C0.person.tint.legs === C0.legs && T0.hat === 'balaclava' && C0.hat === 'helmet' && T0.person.pattern.top === 'camo' && C0.gear === 'black');
   check('the scanned operator model is drawn only until the person body has loaded (and on tiers without people)', /MD = isHuman\(L\) && L\.plain && hq && !\(L\.person && personReady\(/.test(cs));
+  // hair under a cap
+  check('hair inside a cap\'s crown is not drawn (people.js discards it above the band capParts draws, in the hat frame from the head bone at rest; every body with a cap, any cap look)', /if \(hr < 0\.2 && hq\.y > pHat2\.x - pHat2\.y \* pow\(/.test(ps) && /return t === 'cap' \? \[0\.2435, 0\.032, \(f\[0\] \+ f\[1\]\) \/ 2/.test(cs) && /YF = 0\.2435, DB = 0\.032/.test(cs) && /hatClip: hc/.test(cs));
   check('plush cloth: matte, a wide soft sheen, a short pile; patterns combine (the hot dog\'s mustard over the zip)', /plush: \{ rough: 1, weave: 'nap'/.test(ps) && /patCode = \(p\)/.test(ps) && /zip: 'if \(vRest\.y > 2\.0\)/.test(ps));
 }
