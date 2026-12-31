@@ -29,6 +29,35 @@ export const PEOPLE = [
   { name: 'woman_old_dress', shape: shape('female', 'caucasian', 'old'), skin: 'old_caucasian_female', wear: [...face('grey', 'eyebrow011', 'eyelashes02'), hair('bob02'), { item: 'toigo_dress_with_tiered_skirt', as: 'dress' }, shoes('toigo_ankle_boots_female')] },
 ];
 
+// ---- the story's squad and its boss: each his own body, face, skin, hair and clothes (the game keeps their hats, chains and colours: kysgo/story.js) ----
+// several body shapes mixed (the shares of each kind add up to one): nobody is exactly 'young, average'
+const blend = (uni, race, sex = 'male') => [...Object.entries(uni).map(([k, w]) => [`macrodetails/universal-${sex}-${k}`, w]), ...Object.entries(race).map(([k, w]) => [`macrodetails/${k.replace('-', `-${sex}-`)}`, w])];
+const Y = 'young-averagemuscle-averageweight', O = 'old-averagemuscle-averageweight';
+// made from the body's own surface by build.mjs: a beard (zone: full | goatee | mustache; len: how far it stands off the skin, cm), a mascot suit's hood, boxer shorts
+const beard = (zone, len, o = {}) => ({ make: 'beard', zone, len, ...o }), HOOD = { make: 'hood' }, BOXERS = { make: 'briefs', as: 'legs', leg: 15, rise: 13 };
+// the field jacket and the shirt are whole outfits too (a top and jeans in one file): each piece worn and dyed by itself
+const JACKET = { item: 'male_casualsuit05', split: true, only: 'top', neutral: true }, SHIRT = { item: 'male_casualsuit01', as: 'top', neutral: true, tucked: true };   // (the shirt is one piece with its jeans, tucked in: worn cut off at the belt, over other trousers)
+const TRAINERS = { item: 'shoes02', as: 'shoes', neutral: true };   // (in grey, for the game to dye: Ricky's are white, the boss's gold)
+const noSleeves = ({ gp, J }) => (vi) => Math.abs(gp[vi * 3]) < Math.abs(J.LeftArm.head[0]) + 1.5, toKnee = ({ gp, J }) => { const zc = J.LeftLeg.head[2] - 4; for (let i = 2; i < gp.length; i += 3) if (gp[i] < zc && gp[i] > zc - 3.5) gp[i] = zc; return (vi) => gp[vi * 3 + 2] >= zc; }, /* (points just under the cut are brought onto it: a straight hem) */ shirtToElbow = ({ gp, J }) => (vi) => Math.abs(gp[vi * 3]) < Math.abs(J.LeftForeArm.head[0]) - 4 && gp[vi * 3 + 2] > J.Hips.head[2] + 2, shortArms = ({ gp, J }) => (vi) => Math.abs(gp[vi * 3]) < Math.abs(J.LeftHand.head[0]) - 5;
+PEOPLE.push(
+  // Sergeant Wiener: a thick-set man in his forties in the hot dog suit (fleece top and hood in one colour, bun-coloured legs), a drill instructor's mustache
+  { name: 'wiener', shape: blend({ 'young-maxmuscle-averageweight': 0.35, 'young-averagemuscle-maxweight': 0.3, [O]: 0.35 }, { 'caucasian-young': 0.65, 'caucasian-old': 0.35 }), skin: 'middleage_caucasian_male', wear: [...face('blue', 'eyebrow002'), beard('mustache', 0.9, { shells: 3, ends: 0.2, bands: [0, 0, 1] }), HOOD, LONG, legs('toigo_wool_pants'), shoes(), gloves()] },
+  // ... and a year on, out of the suit: the same man in a short-sleeved shirt
+  { name: 'wiener_off', shape: blend({ 'young-maxmuscle-averageweight': 0.35, 'young-averagemuscle-maxweight': 0.3, [O]: 0.35 }, { 'caucasian-young': 0.65, 'caucasian-old': 0.35 }), skin: 'middleage_caucasian_male', wear: [...face('blue', 'eyebrow002'), hair('short04'), beard('mustache', 0.9, { shells: 3, ends: 0.2, bands: [0, 0, 1] }), { ...SHIRT, crop: shirtToElbow }, legs('toigo_wool_pants'), TRAINERS] },
+  // Dale (Captain Cancer): fifty-eight, thin and ill, bald, a few days' grey growth; a hospital gown to the knee, boxer shorts under it, hospital socks
+  { name: 'dale', bald: true, shape: blend({ 'old-minmuscle-minweight': 0.4, 'young-minmuscle-minweight': 0.3, [Y]: 0.3 }, { 'african-old': 0.45, 'african-young': 0.55 }), skin: 'middleage_african_male', wear: [...face('brown', 'eyebrow006'), beard('full', 0.16, { shells: 2, bands: [2, 3] }), { ...TEE, hemTo: { knee: 3, flare: 0.1, boxy: 0.98 } }, BOXERS, { item: 'joepal_crude_low_socks', as: 'shoes' }] },
+  // ... and a year on: his hair is back, he has put on a little weight, and he wears Ricky's purple jacket (short in the arms on him)
+  { name: 'dale_later', shape: blend({ 'old-minmuscle-minweight': 0.25, 'young-minmuscle-minweight': 0.2, [Y]: 0.55 }, { 'african-old': 0.45, 'african-young': 0.55 }), skin: 'middleage_african_male', wear: [...face('brown', 'eyebrow006'), hair('short04'), beard('full', 0.16, { shells: 2, bands: [2, 3] }), { ...JACKET, crop: shortArms }, JEANS, TRAINERS] },
+  // Ricky: twenty-eight and skinny, a goatee; the purple jacket, black jeans, white trainers (his cap and chains are the game's)
+  { name: 'ricky', shape: blend({ 'young-averagemuscle-minweight': 0.6, 'young-minmuscle-minweight': 0.25, [Y]: 0.15 }, { 'african-young': 1 }), skin: 'young_african_male', wear: [...face('brown', 'eyebrow003'), hair('short04'), beard('goatee', 0.9, { shells: 3 }), JACKET, JEANS, TRAINERS] },
+  // Igor: a big man with a full beard, a thick sweater, wool trousers, boots and gloves (the fur hat is the game's)
+  { name: 'igor', shape: blend({ 'young-maxmuscle-maxweight': 0.4, 'young-averagemuscle-maxweight': 0.2, [O]: 0.2, [Y]: 0.2 }, { 'caucasian-young': 0.75, 'caucasian-old': 0.25 }), skin: 'middleage_caucasian_male', wear: [...face('grey', 'eyebrow004'), hair('short02'), beard('full', 2.0, { shells: 4, chin: 0.5 }), top('toigo_fisherman_sweater'), legs('toigo_wool_pants'), shoes(), gloves()] },
+  // Private Pudding: nineteen, slight, fair; fatigues on base, and the same cut in his own colours at home
+  { name: 'pudding', shape: blend({ [Y]: 0.6, 'young-minmuscle-averageweight': 0.25, 'young-averagemuscle-minweight': 0.15 }, { 'caucasian-young': 1 }), skin: 'young_caucasian_male2', wear: [...face('blue', 'eyebrow001'), hair('short04'), LONG, JEANS, TRAINERS] },
+  // the boss: a big man in a basketball jersey and long shorts, gold trainers, a heavy beard. A generic face: MakeHuman's own average of its three head shapes, nobody's likeness
+  { name: 'boss', shape: blend({ 'young-maxmuscle-averageweight': 0.5, 'young-maxmuscle-maxweight': 0.3, [O]: 0.2 }, { 'caucasian-young': 0.34, 'asian-young': 0.33, 'african-young': 0.33 }), skin: 'middleage_caucasian_male', wear: [...face('brown', 'eyebrow002'), hair('short04'), beard('full', 2.2, { shells: 4, side: 0.4, chin: 0.9, droop: 0.9 }), { ...TEE, crop: noSleeves }, { ...JEANS, crop: toKnee }, TRAINERS] },
+);
+
 // ---- a face of their own for each body: MakeHuman's face shapes (targets/<part>/<name>), mild values so nobody is a
 // caricature; '*' stands for both sides (l- and r-). No one here is modelled on a real person.
 const F = (o) => Object.entries(o).flatMap(([t, w]) => (t.includes('*') ? [[t.replace('*', 'l'), w], [t.replace('*', 'r'), w]] : [[t, w]]));
@@ -54,6 +83,21 @@ export const FACES = {
   // grandma: age in the nose, ears, eyes and cheeks; a mouth that still smiles
   woman_old_dress: F({ 'head/head-age-incr': 0.5, 'nose/nose-scale-vert-incr': 0.3, 'nose/nose-point-down': 0.3, 'ears/*-ear-lobe-incr': 0.4, 'ears/*-ear-scale-incr': 0.3, 'eyes/*-eye-bag-incr': 0.6, 'cheek/*-cheek-volume-decr': 0.3, 'cheek/*-cheek-trans-down': 0.4, 'mouth/mouth-upperlip-volume-decr': 0.5, 'mouth/mouth-lowerlip-volume-decr': 0.3, 'mouth/mouth-angles-up': 0.3, 'chin/chin-jaw-drop-incr': 0.2, 'neck/neck-double-incr': 0.4 }),
 };
+
+// the squad. Wiener: square and heavy, a broad nose, low brows, a thick neck
+Object.assign(FACES, { wiener: F({ 'head/head-square': 0.55, 'head/head-fat-incr': 0.2, 'nose/nose-volume-incr': 0.35, 'nose/nose-scale-horiz-incr': 0.3, 'chin/chin-width-incr': 0.5, 'chin/chin-bones-incr': 0.4, 'chin/chin-prominent-incr': 0.2, 'eyebrows/eyebrows-trans-down': 0.4, 'eyebrows/eyebrows-angle-down': 0.3, 'mouth/mouth-angles-down': 0.3, 'mouth/mouth-upperlip-volume-decr': 0.3, 'neck/neck-scale-horiz-incr': 0.5, 'eyes/*-eye-height2-decr': 0.2 }) });
+FACES.wiener_off = FACES.wiener;
+// Dale: gaunt. Hollow cheeks, bags under the eyes, a longer nose, large ears, a mouth that still turns up
+FACES.dale = F({ 'head/head-age-incr': 0.4, 'head/head-oval': 0.3, 'cheek/*-cheek-volume-decr': 0.6, 'cheek/*-cheek-bones-incr': 0.4, 'eyes/*-eye-bag-incr': 0.6, 'nose/nose-scale-vert-incr': 0.3, 'nose/nose-flaring-incr': 0.2, 'ears/*-ear-scale-incr': 0.3, 'ears/*-ear-lobe-incr': 0.3, 'mouth/mouth-angles-up': 0.25, 'chin/chin-jaw-drop-incr': 0.2, 'neck/neck-scale-horiz-decr': 0.4 });
+FACES.dale_later = F({ 'head/head-age-incr': 0.4, 'head/head-oval': 0.3, 'cheek/*-cheek-volume-decr': 0.35, 'cheek/*-cheek-bones-incr': 0.4, 'eyes/*-eye-bag-incr': 0.4, 'nose/nose-scale-vert-incr': 0.3, 'nose/nose-flaring-incr': 0.2, 'ears/*-ear-scale-incr': 0.3, 'ears/*-ear-lobe-incr': 0.3, 'mouth/mouth-angles-up': 0.35, 'chin/chin-jaw-drop-incr': 0.2, 'neck/neck-scale-horiz-decr': 0.2 });
+// Ricky: his father's long face and ears, young: high cheekbones, a wide mouth, a narrow chin
+FACES.ricky = F({ 'head/head-oval': 0.5, 'cheek/*-cheek-bones-incr': 0.5, 'cheek/*-cheek-volume-decr': 0.3, 'mouth/mouth-scale-horiz-incr': 0.4, 'mouth/mouth-angles-up': 0.3, 'chin/chin-width-decr': 0.3, 'nose/nose-scale-vert-incr': 0.2, 'ears/*-ear-scale-incr': 0.2, 'ears/*-ear-wing-incr': 0.3, 'eyes/*-eye-height2-incr': 0.2, 'neck/neck-scale-horiz-decr': 0.3 });
+// Igor: a long, heavy head, a big nose with a bump, a low brow
+FACES.igor = F({ 'head/head-rectangular': 0.6, 'head/head-fat-incr': 0.2, 'nose/nose-hump-incr': 0.5, 'nose/nose-volume-incr': 0.4, 'nose/nose-scale-vert-incr': 0.3, 'eyebrows/eyebrows-trans-down': 0.5, 'chin/chin-width-incr': 0.4, 'cheek/*-cheek-bones-incr': 0.3, 'eyes/*-eye-height2-decr': 0.3, 'neck/neck-scale-horiz-incr': 0.4 });
+// Pudding: a boy's round face, a small turned-up nose, wide eyes, ears that stand out
+FACES.pudding = F({ 'head/head-round': 0.5, 'cheek/*-cheek-volume-incr': 0.3, 'nose/nose-scale-vert-decr': 0.3, 'nose/nose-point-up': 0.4, 'nose/nose-scale-horiz-decr': 0.2, 'chin/chin-prominent-decr': 0.3, 'chin/chin-width-decr': 0.2, 'eyes/*-eye-height2-incr': 0.35, 'eyes/*-eye-scale-incr': 0.2, 'ears/*-ear-wing-incr': 0.5, 'mouth/mouth-scale-horiz-decr': 0.2, 'neck/neck-scale-horiz-decr': 0.3 });
+// the boss: no shapes at all. The average head as MakeHuman ships it, on purpose: a generic face, nobody's likeness
+FACES.boss = [];
 
 // ---- hair: which style each body wears (in place of the one in its spec above). Styles with strands that show.
 const H = (item, o = {}) => ({ item, alpha: true, kind: 'hair', as: 'hair', neutral: true, ...o });

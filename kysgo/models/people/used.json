@@ -1,8 +1,10 @@
 [
  "dress01/clothes/toigo_dress_with_tiered_skirt",
  "gloves01/clothes/toigo_gloves_short",
+ "makehuman_system_assets/clothes/male_casualsuit01",
  "makehuman_system_assets/clothes/male_casualsuit02",
  "makehuman_system_assets/clothes/male_casualsuit04",
+ "makehuman_system_assets/clothes/male_casualsuit05",
  "makehuman_system_assets/clothes/male_elegantsuit01",
  "makehuman_system_assets/clothes/male_worksuit01",
  "makehuman_system_assets/clothes/shoes02",
@@ -47,5 +49,6 @@
  "shirts01/clothes/toigo_basic_tucked_t-shirt",
  "shirts01/clothes/toigo_fisherman_sweater",
  "shoes01/clothes/toigo_ankle_boots_female",
- "shoes01/clothes/toigo_ankle_boots_male"
+ "shoes01/clothes/toigo_ankle_boots_male",
+ "underwear04/clothes/joepal_crude_low_socks"
 ]
