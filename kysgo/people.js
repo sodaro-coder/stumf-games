@@ -36,7 +36,7 @@ const WEAVE = { plain: (x, y, n) => { const k = 16, u = x / n * k, v = y / n * k
   knit: (x, y, n) => { const k = 10, u = x / n * k, v = y / n * k, fu = u - Math.floor(u), fv = v - Math.floor(v), d = Math.abs(fv - (0.25 + 0.5 * Math.abs(fu - 0.5) * 2)); return Math.max(0, 1 - d * 3.2) * (0.6 + 0.4 * Math.sin(Math.PI * fu)); } };
 const weave = (kind, rep) => { const base = kind === 'grain' ? pores() : dataTex('#w' + kind, 128, (d, n) => bumps(d, n, WEAVE[kind], 1.6)), key = '#w' + kind + rep; let t = TEX.get(key); if (!t) { t = base.clone(); t.repeat.set(rep, rep); t.needsUpdate = true; TEX.set(key, t); } return t; };   // (clones share the one image)
 // what cloth is made of. rough: how matte; weave + rep: the detail normal and how many times it repeats across the garment's uv; nrm: its strength; sheen: the soft glow fibres give at grazing angles (wool most, leather none)
-const FAB = { cotton: { rough: 0.94, weave: 'plain', rep: 56, nrm: 0.5, sheen: 0.3 }, knit: { rough: 0.95, weave: 'knit', rep: 44, nrm: 0.5, sheen: 0.35 }, canvas: { rough: 0.9, weave: 'plain', rep: 40, nrm: 0.7, sheen: 0.15 }, denim: { rough: 0.88, weave: 'twill', rep: 48, nrm: 0.7, sheen: 0.12 },
+const FAB = { cotton: { rough: 0.94, weave: 'plain', rep: 120, nrm: 0.35, sheen: 0.3 }, knit: { rough: 0.95, weave: 'knit', rep: 44, nrm: 0.5, sheen: 0.35 }, canvas: { rough: 0.9, weave: 'plain', rep: 40, nrm: 0.7, sheen: 0.15 }, denim: { rough: 0.88, weave: 'twill', rep: 48, nrm: 0.7, sheen: 0.12 },
   wool: { rough: 0.98, weave: 'knit', rep: 26, nrm: 0.6, sheen: 0.6 }, leather: { rough: 0.52, weave: 'grain', rep: 14, nrm: 0.35, sheen: 0, env: 0.7 }, rubber: { rough: 0.7, weave: null, sheen: 0 }, lycra: { rough: 0.6, weave: 'plain', rep: 90, nrm: 0.25, sheen: 0.2 } };
 // a pattern laid over a dyed garment (look.pattern = { top: 'stripes' }), drawn from where the cloth is on the body at
 // rest (cm: x across, z up), so it needs no texture and no uv layout: 'stripes' = a mime's black hoops round the chest and
@@ -52,10 +52,10 @@ const SKIN_LIGHT = (lv) => `
 void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
 	float nl = dot(N, L.direction);
 	// light scattered under the skin comes back out past the terminator: red travels furthest, blue hardly at all
-	vec3 w = vec3(0.4, 0.17, 0.1)${lv > 1 ? ' * (1.0 + 0.8 * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
-	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(1.0, 0.82, 0.74);
+	vec3 w = vec3(0.3, 0.16, 0.1)${lv > 1 ? ' * (1.0 + 0.8 * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(0.9, 0.78, 0.72);
 	${lv > 1 ? `// thin parts (ears, nostril wings) glow when the light is behind them
-	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.35 + 0.65 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.35 - nl, 0.0, 1.0) * 1.2);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.35 + 0.65 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.12 - nl, 0.0, 1.0) * 1.1);
 	// the oil on the surface: a second, tighter highlight over the broad one
 	PhysicalMaterial m2 = mat; m2.roughness = max(0.2, mat.roughness * 0.55);
 	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.1 + 0.32 * pz.r);` : ''}
@@ -99,7 +99,8 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
     f = f.replace('void main() {', pars + '\nvoid main() {'); if (map) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\t' + map); if (rough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t' + rough);
     if (light) f = f.replace(HOOK, HOOK + '\n\t\t' + light); if (out) f = f.replace('#include <opaque_fragment>', out + '\n\t#include <opaque_fragment>');
     sh.fragmentShader = f; if (vert) sh.vertexShader = vert(sh.vertexShader); };
-  m.customProgramCacheKey = () => key + '|p' + kind + lv + (o.key || '');
+  const pk = key + '|p' + kind + lv + (o.key || ''); m.customProgramCacheKey = () => pk;
+  m.onBeforeCompile.toString = () => pk;   // three's default key is this function's text: a copy of the material that keeps the hook but not the key function (a tool that clones materials) still gets its own program
   return m;
 }
 function geometry(P, part) {
