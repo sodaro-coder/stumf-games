@@ -31,6 +31,7 @@ import { line, sfxFor, hasLine } from './voices.js';
 import { createCombatFx } from './fx2.js';
 import { Destruct, createDestructFx } from './destruct.js';
 import { Movables, createMovablesFx } from './movables.js';
+import { createPrints } from './prints.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
@@ -767,7 +768,7 @@ export default function start({ cfg, E, N, smoke }) {
     let dfx = null, brkOwn = null, pendBrk = null;
     const brkOf = () => (match && match.destruct && match.destruct.W === W ? match.destruct : brkOwn && brkOwn.W === W ? brkOwn : (brkOwn = new Destruct(W)));
     // loose things with weight (movables.js): the same pattern. The host's match moves them; this machine runs the same steps between the host's two words on a thing
-    let mfx = null, movOwn = null, pendMov = null;
+    let mfx = null, movOwn = null, pendMov = null, prints = null;   // prints: boot marks on snow, sand and earth (prints.js), this machine's own
     const movOf = () => (match && match.movables && match.movables.W === W ? match.movables : movOwn && movOwn.W === W ? movOwn : (movOwn = new Movables(W, mapId)));
     const movSync = () => { if (!W || !mfx) return; const mv = movOf(); if (pendMov && pendMov.m === mapId) { mv.restore(pendMov.s); pendMov = null; } mfx.setWorld(mv); };
     const brkSync = () => { if (!W || !dfx) return; if (pendBrk && pendBrk.m === mapId) { brkOf().restore(pendBrk.s); pendBrk = null; } dfx.setWorld(W, brkOf, W.breakables); };
@@ -1021,7 +1022,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (!parts) parts = new Particles(scene, (x, z, y) => (W ? W.groundAt(x, z, (y ?? 60) - 0.3, 0.05) : 0));   // the floor under the particle itself (it used to be the highest thing within 40 cm: dust from a wall hit jumped onto the wall's top)
       if (!cfx) cfx = createCombatFx({ scene, W, parts, audio, cam, hq: !P.lite, ultra: gfx.tier === 'ultra' }); else cfx.setWorld(W);
       cfx.setGore(S.gore ?? 2);   // holes, blood, sparks, smoke that fills rooms, fire, ripples
-      if (!dfx) dfx = createDestructFx({ scene, cfx, parts, audio, cam }); brkSync(); if (!mfx) mfx = createMovablesFx({ scene, audio, cam, parts, model: P.dress === false ? null : propModel }); movSync();   // glass, props and cover as they stand now
+      if (!dfx) dfx = createDestructFx({ scene, cfx, parts, audio, cam }); brkSync(); if (!mfx) mfx = createMovablesFx({ scene, audio, cam, parts, model: P.dress === false ? null : propModel }); movSync(); if (!prints) prints = createPrints({ scene, W }); else prints.setWorld(W);   // glass, props and cover as they stand now
       cfx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); parts.light = cfx.lightAt; parts.view = cam;   // how much is thrown and how long marks stay (settings); debris takes the light of where it is
       setRagdolls(W, P.ragdolls ?? 3);   // bodies go limp on this map's floors and walls; how many fall at once is the tier's
       hud.radarBase(W);
@@ -2476,6 +2477,7 @@ export default function start({ cfg, E, N, smoke }) {
         r.vx = (r.vx || 0) + ((p.x - r.x) / Math.max(dt, 1e-3) - (r.vx || 0)) * kv; r.vz = (r.vz || 0) + ((p.z - r.z) / Math.max(dt, 1e-3) - (r.vz || 0)) * kv; r.vy = (r.vy || 0) + ((p.y - (r.y || p.y)) / Math.max(dt, 1e-3) - (r.vy || 0)) * kv;
         r.x = p.x; r.z = p.z; r.y = p.y;
         { const pr = p.prone || 0; r.g.position.set(p.x + Math.sin(p.yaw) * 0.85 * pr, p.y + pr * 0.14, p.z + Math.cos(p.yaw) * 0.85 * pr); }   // feet behind the hitbox centre when lying
+        if (prints && p.alive && !r.dieT && p.id !== myId) prints.step(p.id, p.x, p.y, p.z, r.vx || 0, r.vz || 0, !(Math.abs(r.vy || 0) > 2.2));
         r.g.rotation.order = 'YXZ'; r.g.rotation.y = p.yaw; r.g.rotation.x = r.dieT ? 0 : -(p.prone || 0) * Math.PI / 2 * 0.94;   // facing where they look (this sat inside the comment above: every soldier faced north); prone: lie forward
         setTpGun(r, SC && SC.melee && (p.wid || 'knife') === 'knife' ? (p.team === 'T' ? 'fists' : 'knife:dildo') : p.wid || 'knife', rosterAtt(p.id, p.wid), ...rosterSkin(p.id, p.wid));   // the club: sabers versus slaps
         if (r.tag) { const dT = Math.hypot(p.x - cam.position.x, p.z - cam.position.z); r.tag.visible = p.alive && p.team === me.team && !(spectating && p.id === spectating.id) && !(SC && SC.cutscene) && dT > 3.5; if (r.tag.visible) { const k = Math.min(1.6, Math.max(0.55, dT / 12)); r.tag.scale.set(1.3 * k, 0.25 * k, 1); } }   // tags stay readable far off and out of your face up close   // no name tags in a cutscene's shots
@@ -2677,7 +2679,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (svmArms) { svmArms.root.visible = !!(spectating && svm && svm.visible); if (svmArms.root.visible) { svm.updateMatrixWorld(true); poseArms(svmArms, svm, svmKind); } }
       if (parts) parts.tick(dt);
       stepCasings(dt); if (dfx) dfx.tick(dt); if (mfx && W) { const mv = movOf(); if (!(match && match.movables === mv)) mv.step(dt, false); mfx.tick(); }   // (the host's match has stepped its own)
-      if (cfx) { cfx.tick(dt); if (me.alive) cfx.wade(me.x, me.y, me.z, speedOf(me)); }
+      if (cfx) { cfx.tick(dt); if (me.alive) cfx.wade(me.x, me.y, me.z, speedOf(me)); } if (prints && me.alive) prints.step(myId, me.x, me.y, me.z, me.vx || 0, me.vz || 0, me.onGround !== false);
       if (W) {   // first-person arms catch the sun only when you stand in it (from the same baked shadows as the map)
         const sv = W.sunAt(cam.position.x, cam.position.y - 0.25, cam.position.z); vmSunK += (sv - vmSunK) * Math.min(1, dt * 8);
         W.probeAt(cam.position.x, cam.position.z, vmProbe); vmProbeK += ((vmProbe[0] + vmProbe[1] + vmProbe[2]) / 3 - vmProbeK) * Math.min(1, dt * 6);   // the light probes: arms darken deep indoors
