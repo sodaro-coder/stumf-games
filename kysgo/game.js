@@ -345,7 +345,8 @@ function webglHelp() {
 export default function start({ cfg, E, N, smoke }) {
   injectCss();
   // installable app (Android / PC: Chrome or Edge install it; iPhone: Add to Home Screen): manifest, icon, offline cache
-  if (!smoke) {
+  // (a preview copy on the same site is never installed and never gets a service worker: tools/preview builds it without sw.js)
+  if (!smoke && !cfg.preview) {
     try { if (!document.querySelector('link[rel=manifest]')) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; document.head.appendChild(l);
       const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = 'icon_192.png'; document.head.appendChild(a);
       const m = document.createElement('meta'); m.name = 'apple-mobile-web-app-capable'; m.content = 'yes'; document.head.appendChild(m); } } catch (e) { /* no head */ }
