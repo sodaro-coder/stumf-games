@@ -490,6 +490,30 @@ const MENU_CSS = `
  .cs-topnav #mTop .tl{display:none}
  .cs-topnav .cs-rank{display:none}
 }
+
+/* HUD readability: every number sits on a plate dark enough to read over snow, sky or a lit wall (white on 55% black over
+   white is about 4.5:1; on the old 35% it was about 2.4:1), with a crisp dark edge on the glyphs for the dark scenes. */
+.cs-hud{text-shadow:0 1px 2px #000,0 0 1px #000,0 0 8px rgba(0,0,0,.55)}
+.cs-hud .stat,.cs-hud .ammo{background:linear-gradient(90deg,rgba(6,8,11,.66),rgba(6,8,11,.55));border:1px solid rgba(255,255,255,.08)}
+.cs-hud .timer,.cs-hud .scoreb{background:rgba(6,8,11,.64)}
+.cs-hud .slot{background:rgba(6,8,11,.42);opacity:.72}.cs-hud .slot.on{opacity:1;background:rgba(242,163,58,.42)}
+.cs-hud .loc,.cs-hud .money,.cs-hud .buyic{display:table;padding:1px 7px;margin-top:3px;border-radius:3px;background:rgba(6,8,11,.56)}.cs-hud .loc:empty,.cs-hud .money:empty,.cs-hud .buyic:empty{display:none}
+.cs-hud .kf{background:rgba(6,8,11,.66)}.cs-hud .chat div{background:rgba(6,8,11,.5)}.cs-hud .hint{background:rgba(6,8,11,.6)}
+.cs-hud .team i{box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+/* low health: the plate itself turns red and beats (still readable: white on red), as well as the vignette */
+.cs-hud .stat.low{color:#fff;background:linear-gradient(90deg,rgba(190,24,16,.78),rgba(150,16,10,.5));animation:csLow 1s ease-in-out infinite}
+@keyframes csLow{50%{box-shadow:0 0 0 3px rgba(255,60,40,.55),0 0 22px rgba(255,40,20,.55)}}
+/* ammo: orange from a quarter of the magazine, red and beating when it is empty */
+.cs-hud .ammo.low{color:#ffb347}.cs-hud .ammo.empty{color:#ff5a4a;animation:csLow 1s ease-in-out infinite}
+/* damage direction: up to four arcs round the crosshair, each turning with you so it keeps pointing at the shooter */
+.cs-hud .dmgdir{border:0;width:0;height:0;margin:0;opacity:1;transition:none}
+.cs-hud .dmgdir i{position:absolute;left:0;top:0;width:max(200px,26vh);height:max(200px,26vh);margin:calc(max(200px,26vh)/-2);border-radius:50%;border-top:max(7px,.8vh) solid rgba(255,52,36,.92);filter:drop-shadow(0 0 6px rgba(255,20,10,.75));opacity:0;will-change:transform,opacity}
+/* minimal HUD (Settings > HUD): health, armour, ammo, the crosshair, the score and timer, the kill feed (three rows),
+   money only while you can buy, weapon slots only for a moment after a change */
+.cs-hud.min .loc,.cs-hud.min .buyic,.cs-hud.min .team{display:none}.cs-hud.min .money:not(.buy){display:none}
+.cs-hud.min .slots{opacity:0;transition:opacity .4s}.cs-hud.min .slots.peek{opacity:1;transition:none}
+.cs-hud.min .feed .kf:nth-last-child(n+4){display:none}.cs-hud.min canvas.radar{width:clamp(80px,9vw,140px);height:clamp(80px,9vw,140px);opacity:.85}
+@media (prefers-reduced-motion:reduce){.cs-hud .stat.low,.cs-hud .ammo.empty{animation:none}}
 `;
 export function injectCss() { if (document.getElementById('cs-css')) return; const s = document.createElement('style'); s.id = 'cs-css'; s.textContent = CSS + MENU_CSS; document.head.appendChild(s); }
 
@@ -1288,6 +1312,10 @@ export class Menu {
         ${sl('tSize', 'Touch button size', 0.75, 1.3, 0.05)}${sl('tAlpha', 'Touch button opacity', 0.25, 1, 0.05)}
         <label class="cs-card"><div class="cs-small cs-mut">Touch layout</div><select data-k="tLefty"><option value="0">Right-handed (fire on the right)</option><option value="1">Left-handed (mirrored)</option></select></label>
         <label class="cs-card"><div class="cs-small cs-mut">Vibration (phones)</div><select data-k="haptics"><option value="1">On</option><option value="0">Off</option></select></label>
+</div>
+      <div class="cs-h">HUD</div><div class="cs-grid">
+        <label class="cs-card"><div class="cs-small cs-mut">HUD layout. Minimal keeps health, armour, ammo, the crosshair, score and timer and three kill-feed rows; money shows only while you can buy, weapon slots for a moment after a change.</div><select data-k="hudMin"><option value="0">Full</option><option value="1">Minimal</option></select></label></div>
+      <div class="cs-h">Comfort & content</div><div class="cs-grid">
         <label class="cs-card"><div class="cs-small cs-mut">Gore</div><select data-k="gore"><option value="2">Max: heads and limbs come off, bodies blow apart, blood everywhere</option><option value="1">Heavy: lots of blood, explosions gib</option><option value="0">Low: a little blood</option><option value="-1">Reduced violence: no blood or gore at all</option></select></label>
         <label class="cs-card"><div class="cs-small cs-mut">Hit effects: view shake, dulled hearing and ringing, the view closing in, heartbeat, breathing and voices when someone is hit. Your aim is unsteady after a hit at every setting. Reduced violence gets Reduced at most and no voices.</div><select data-k="hitFx"><option value="2">Full</option><option value="1">Reduced: about half of each</option><option value="0">Off</option></select></label></div>
       <div class="cs-h">Keys</div><div class="cs-card cs-small cs-mut">WASD move · F9 save clip · Shift sprint · Ctrl (or C) crouch · Z prone · Space jump · Mouse1 fire · Mouse2 scope / aim down sights (hold) · Q / E lean while aiming · R reload · E use / plant / defuse / pick up · G drop · B buy menu · 1-5 weapons · Q last weapon · Tab scoreboard · Y chat · U team chat · V X C radio · T emotes · F inspect · Esc menu</div><div class="cs-h">Credits</div><div class="cs-card cs-small" id="credBox" style="white-space:pre-wrap;max-height:240px;overflow:auto;user-select:text">Loading the list of artists...</div>`;
@@ -1359,17 +1387,25 @@ export class Hud {
     this.flash = document.createElement('div'); this.flash.className = 'cs-flash'; document.body.appendChild(this.flash);
     this.hurtEl = document.createElement('div'); this.hurtEl.className = 'cs-hurt'; document.body.appendChild(this.hurtEl);
     this.radar = $('canvas.radar', this.el); this.rg = this.radar.getContext('2d');
+    this.setMin(settings && settings.hudMin);
     this.q = (s) => $(s, this.el);
     this.last = {};
   }
   destroy() { for (const e of [this.el, this.scope, this.ads, this.flash, this.hurtEl, this.panel, this.radioEl, this.chatIn, this.hm]) if (e) e.remove(); }
   set(k, sel, v, prop = 'textContent') { if (this.last[k] === v) return; this.last[k] = v; const e = this.q(sel); if (e) e[prop] = v; }
   vitals(hp, armor, helmet) {
-    this.set('hp', '#hHp span:last-child', String(Math.max(0, Math.round(hp)))); this.q('#hHp').classList.toggle('low', hp <= 20);
+    this.set('hp', '#hHp span:last-child', String(Math.max(0, Math.round(hp)))); this.set('hpLow', '#hHp', hp <= 20 && hp > 0 ? 'stat low' : 'stat', 'className');
     this.set('ar', '#hAr span:last-child', String(Math.round(armor))); this.set('arIc', '#hAr .ic', helmet ? '⛑' : '⛨');
   }
-  money(m, canBuy) { this.set('money', '.money', '$' + m); this.set('buy', '.buyic', canBuy ? '🛒 Buy menu: B' : ''); }
-  ammo(txt, slots) { this.set('ammo', '.ammo', txt, 'innerHTML'); this.set('slots', '.slots', slots, 'innerHTML'); }
+  money(m, canBuy, buyKey = 'B') { this.set('money', '.money', '$' + m); this.set('moneyC', '.money', canBuy ? 'money buy' : 'money', 'className'); this.set('buy', '.buyic', canBuy ? '🛒 Buy menu: ' + buyKey : ''); }
+  // frac: rounds left in the magazine as a share of a full one (null: no magazine). The slots show for a moment after a
+  // change on the minimal HUD.
+  ammo(txt, slots, frac = null) {
+    this.set('ammo', '.ammo', txt, 'innerHTML'); this.set('ammoC', '.ammo', frac == null || frac > 0.25 ? 'ammo' : frac <= 0 ? 'ammo empty' : 'ammo low', 'className');
+    if (this.last.slots !== slots) { const sl = this.q('.slots'); if (sl) { sl.classList.add('peek'); clearTimeout(this.pt); this.pt = setTimeout(() => sl.classList.remove('peek'), 2200); } }
+    this.set('slots', '.slots', slots, 'innerHTML');
+  }
+  setMin(on) { this.el.classList.toggle('min', !!on); }
   loc(n) { this.set('loc', '.loc', n || ''); }
   timer(t, bomb, score, teams, myTeam) {
     this.set('time', '#hTime', bomb ? '💣' : fmtT(t)); this.q('#hTime').classList.toggle('bomb', !!bomb);
@@ -1417,7 +1453,27 @@ export class Hud {
       setTimeout(() => d.remove(), 2800);
     }
   }
-  hurt(angle) { this.hurtEl.style.opacity = 1; setTimeout(() => (this.hurtEl.style.opacity = 0), 200); if (angle != null) { const d = this.q('.dmgdir'); d.style.transform = `rotate(${angle}rad)`; d.style.opacity = 1; clearTimeout(this.dt); this.dt = setTimeout(() => (d.style.opacity = 0), 700); } }
+  // a hit from a direction: angle is where it came from relative to the view (radians, clockwise from straight ahead);
+  // with the shooter's world bearing and the view's yaw the arc keeps pointing at them as you turn (dmgTick each frame).
+  // Four arcs, reused: a fifth hit takes the oldest. Stronger hits start brighter; each fades over 1.4 s.
+  hurt(angle, bearing = null, yaw = 0, dmg = 25) {
+    this.hurtEl.style.opacity = 1; setTimeout(() => (this.hurtEl.style.opacity = 0), 200);
+    if (angle == null) return;
+    const box = this.q('.dmgdir'); if (!this.arcs) { this.arcs = []; for (let k = 0; k < 4; k++) { const i = document.createElement('i'); box.appendChild(i); this.arcs.push({ el: i, t: 0, b: 0, rel: 0, k: 0, track: false, sh: '' }); } }
+    let a = this.arcs[0]; for (const x of this.arcs) if (x.t < a.t) a = x;
+    a.t = 1.4; a.k = Math.min(1, 0.55 + (dmg | 0) / 60); a.track = bearing != null && Number.isFinite(bearing); a.b = a.track ? bearing : 0; a.rel = a.track ? angle - (yaw - bearing) : angle;
+    this.dmgTick(yaw, 0);
+  }
+  dmgTick(yaw, dt) {
+    if (!this.arcs) return;
+    for (const a of this.arcs) {
+      if (a.t <= 0 && a.sh === '0') continue;
+      a.t = Math.max(0, a.t - dt); const op = a.t <= 0 ? '0' : Math.min(1, a.t / 0.9 * a.k).toFixed(2);
+      const r = (a.track ? yaw - a.b + a.rel : a.rel).toFixed(3);
+      if (op !== a.sh) { a.el.style.opacity = op; a.sh = op; }
+      if (op !== '0') a.el.style.transform = `rotate(${r}rad)`;
+    }
+  }
   flashAmt(a) { this.flash.style.opacity = Math.max(0, Math.min(1, a)); }
   // ---- radar ----
   radarBase(W) {

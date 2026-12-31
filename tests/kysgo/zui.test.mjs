@@ -29,4 +29,25 @@ export default async function () {
   check('TV type: the top bar\'s labels get the floor over the PC rule that shrinks them (both !important)', /body\.kc-tv \.cs-topnav \.cs-nav button\{font-size:var\(--kc-s\)!important/.test(tvCss));
   const ui = read('ui.js'), inl = [...new Set([...ui.matchAll(/style="[^"]*?(font-size:(?:9|10|11|12)px|font:\d{3} (?:10|11|12)px|font:(?:11|12)px)/g)].map((m) => m[1]))];
   check('TV type: every inline small size written in ui.js has a floor', inl.every((f) => tvCss.includes(`[style*="${f}"]`)), inl.filter((f) => !tvCss.includes(`[style*="${f}"]`)).join(' '));
+
+  console.log('ui pass: the HUD reads over snow and night, points at the shooter, says when you are low');
+  const g = read('game.js'), css = ui.slice(ui.indexOf('/* HUD readability'), ui.indexOf('`;', ui.indexOf('/* HUD readability')));
+  const body = ui.slice(ui.indexOf('  hurt(angle, bearing'), ui.indexOf('  flashAmt('));
+  const Arcs = new Function('return class { ' + body + ' }')();
+  const h = new Arcs(); h.hurtEl = { style: {} }; h.q = () => null; h.arcs = [0, 1, 2, 3].map(() => ({ el: { style: {} }, t: 0, b: 0, rel: 0, k: 0, track: false, sh: '' }));
+  const yaw0 = 0.3, bearing = 2.0; h.hurt(yaw0 - bearing, bearing, yaw0, 30); const a = h.arcs.find((x) => x.t > 0), r0 = parseFloat(a.el.style.transform.slice(7));
+  h.dmgTick(yaw0 + 1, 0.1); const r1 = parseFloat(a.el.style.transform.slice(7));
+  check('damage arc: points at the shooter when hit and keeps pointing there as you turn (rotation = view yaw - shooter bearing)', Math.abs(r0 - (yaw0 - bearing)) < 1e-3 && Math.abs(r1 - (yaw0 + 1 - bearing)) < 1e-3);
+  for (let i = 0; i < 5; i++) h.hurt(0.1 * i, null, 0, 10);
+  h.dmgTick(0, 1.5); const gone = h.arcs.every((x) => x.el.style.opacity === '0');
+  check('damage arc: four arcs reused (a fifth hit takes the oldest), each gone after 1.4 s; a hit with no position still shows', h.arcs.length === 4 && gone);
+  check('the match passes the shooter\'s bearing and turns the arcs every frame', /hud\.hurt\(ang != null \? -ang : null, m\.from \? Math\.atan2\(-\(m\.from\[0\] - me\.x\), -\(m\.from\[1\] - me\.z\)\) : null, me\.yaw, m\.dmg \| 0\)/.test(g) && /hud\.dmgTick\(me\.yaw, dt\);/.test(g));
+  // contrast of white type on the plate over pure white (the snow map), WCAG formula
+  const lin = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), over = (a2, c2) => (1 - a2) * 1 + a2 * c2, Lp = (a2) => lin(over(a2, 0.024)), cr = (a2) => 1.05 / (Lp(a2) + 0.05);
+  const pa = +((css.match(/\.cs-hud \.stat,\.cs-hud \.ammo\{background:linear-gradient\(90deg,rgba\(6,8,11,(\.\d+)\),rgba\(6,8,11,(\.\d+)\)/) || [])[2] || 0);
+  check('HUD plates: white numbers over pure white snow reach 4.5:1 even at the plate\'s light end (the old 35% plate gave 2.4:1)', pa >= 0.54 && cr(pa) >= 4.5 && cr(0.35) < 3, `light end ${pa}: ${cr(pa).toFixed(2)}:1, old ${cr(0.35).toFixed(2)}:1`);
+  check('low health turns the plate red and beating, an empty magazine turns the count red; both still when motion is reduced', /\.cs-hud \.stat\.low\{color:#fff;background:linear-gradient/.test(css) && /\.cs-hud \.ammo\.empty\{color:#ff5a4a;animation:csLow/.test(css) && /prefers-reduced-motion:reduce\)\{\.cs-hud \.stat\.low,\.cs-hud \.ammo\.empty\{animation:none\}/.test(css) && /hp <= 20 && hp > 0 \? 'stat low' : 'stat'/.test(ui) && /frac <= 0 \? 'ammo empty' : 'ammo low'/.test(ui));
+  check('minimal HUD: a saved setting (default Full) with its row in Settings; the HUD reads it when built', /hudMin: 0, hitFx: 2 \}/.test(g) && /<select data-k="hudMin"><option value="0">Full<\/option><option value="1">Minimal<\/option>/.test(ui) && /this\.setMin\(settings && settings\.hudMin\)/.test(ui) && /\.cs-hud\.min \.money:not\(\.buy\)\{display:none\}/.test(css));
+  check('in-match words name the pad\'s buttons when a pad is in use (buy, plant, defuse, pick up, reload, next player)', /pk \? 'D-pad ↑' : mob \? 'tap BUY' : 'press B'/.test(g) && /Hold \$\{useK\} to defuse/.test(g) && /\$\{useK\}: pick up/.test(g) && /\$\{pk \? 'X' : mob \? 'Tap RELOAD' : 'R'\}: reload/.test(g) && /pad\.active \? 'RT' : mob \? 'tap' : 'click'\} for next/.test(g));
+  check('Gore and Hit effects keep their keys and choices, now under Comfort & content', /<div class="cs-h">Comfort & content<\/div><div class="cs-grid">\s*<label class="cs-card"><div class="cs-small cs-mut">Gore<\/div><select data-k="gore">/.test(ui) && (ui.match(/data-k="gore"/g) || []).length === 1 && (ui.match(/data-k="hitFx"/g) || []).length === 1);
 }

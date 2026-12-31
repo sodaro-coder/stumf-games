@@ -66,7 +66,7 @@ function dressScene(sc, B, shadows, clouds = true, skySize = 2048) {
   return { sun, sky, dir: d };
 }
 const TOUCH_DEG = 0.15;   // phone look speed at sensitivity 1 (degrees per pixel of finger travel)
-const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, padDeadOut: 0.02, padSensX: 1, padSensY: 1, padCurve: 1.7, padTrigFire: 0.15, padTrigAim: 0.15, padVibe: 1, tvSafe: -1, tvText: -1, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1, hitFx: 2 };
+const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, padDeadOut: 0.02, padSensX: 1, padSensY: 1, padCurve: 1.7, padTrigFire: 0.15, padTrigAim: 0.15, padVibe: 1, tvSafe: -1, tvText: -1, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1, hudMin: 0, hitFx: 2 };
 // what the page has downloaded so far (the performance box shows it): added up as files arrive, where the browser
 // reports resource sizes. A file from another site without timing permission counts as a file of 0 bytes.
 const assetStat = { bytes: 0, files: 0 };
@@ -1655,7 +1655,7 @@ export default function start({ cfg, E, N, smoke }) {
     function onHurt(m) {
       me.hp = m.hp; me.armor = m.armor; audio.play('hurt'); if ((S.gore ?? 2) >= 0) hud.bloodScreen(m.dmg, S.gore ?? 2); if (mob) mob.buzz(Math.min(60, 12 + (m.dmg | 0))); if (m.by) dmgFrom.set(m.by, (dmgFrom.get(m.by) || 0) + (m.dmg | 0));
       const ang = m.from ? angDiff(me.yaw, Math.atan2(-(m.from[0] - me.x), -(m.from[1] - me.z))) : null;
-      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012) * hShake(); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130)); padBuzz('hit', (m.dmg | 0) / 60 * (m.group === 'head' ? 1.3 : 1));
+      hud.hurt(ang != null ? -ang : null, m.from ? Math.atan2(-(m.from[0] - me.x), -(m.from[1] - me.z)) : null, me.yaw, m.dmg | 0); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012) * hShake(); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130)); padBuzz('hit', (m.dmg | 0) / 60 * (m.group === 'head' ? 1.3 : 1));
       if (hurtOn()) hurtHit(hurtFx, HT(), m.dmg | 0, m.group, ang);   // the jolt away from the shot, unsteady hands, dulled hearing: by how hard and where (hurt.js)
       // a round checks your stride: the harder the hit the more, a leg hit most (the view used to nod the same 2 degrees for a pistol or a sniper round, and you ran on untouched)
       if (!/^(molotov|incendiary|lava|fall)$/.test(String(m.w || '')) && m.dmg > 0) { const slow = Math.min(0.55, (m.dmg | 0) / 90 * (m.group === 'legs' ? 1.5 : 1)); me.vx *= 1 - slow; me.vz *= 1 - slow; }
@@ -2729,7 +2729,7 @@ export default function start({ cfg, E, N, smoke }) {
       { const tv = postOn() || spectating || (SC && SC.cutscene) ? 0 : hurtO.tunnel;   // no composite pass on this tier: the narrowed view is a dark edge laid over the picture
         if (Math.abs(tv - tunV) > 0.01 || (tv === 0 && tunV !== 0)) { tunV = tv; if (!tunEl) { tunEl = document.createElement('div'); tunEl.style.cssText = 'position:fixed;inset:0;z-index:17;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 38%,#000 125%)'; document.body.appendChild(tunEl); } tunEl.style.opacity = tv.toFixed(2); } }
       // ---- HUD (throttled) ----
-      hudT += dt; radarT += dt;
+      hudT += dt; radarT += dt; hud.dmgTick(me.yaw, dt);   // the damage arcs turn with the view every frame (cheap: only lit arcs are touched)
       hud.flashAmt(me.flash > 1.5 ? 1 : me.flash / 1.5);
       hud.setScope(me.alive && me.scoped > 0 && w && w.zoom, (w && myAtt(w.id) && myAtt(w.id).reticle) || 'duplex');
       hud.setAds(me.alive && me.ads > 0.85 && vm && vm.userData && ['acog', 'reddot', 'holo'].includes(vm.userData.optic) ? vm.userData.optic : null);   // every optic: the sight picture fills the view
@@ -2739,12 +2739,13 @@ export default function start({ cfg, E, N, smoke }) {
         hudT = 0;
         const hpShown = spectating ? spectating.hp : me.hp;
         hud.vitals(hpShown, spectating ? (spectating.armor || 0) : me.armor, me.helmet);
-        hud.money(me.money, canBuy());
+        hud.money(me.money, canBuy(), pad.active ? 'D-pad ↑' : mob ? 'BUY' : 'B');
         const it = me.inv[me.cur];
         const ammoTxt = spectating ? `${esc(itemName(spectating.wid || 'knife'))}` : me.cur === 4 ? `${esc(itemName(me.nades[me.nadeSel] || ''))}` : w && w.cat !== 'knife' && it ? `${it.ammo}<small> / ${it.reserve}</small>` : '';
         if (SC && SC.melee !== lastMelee) { lastMelee = SC.melee; setViewModel(); }   // the club's sabers swap in as soon as the level says so
         const slotHtml = [1, 2, 3, 6, 4, 5].map((s) => s === 4 ? (me.nades.length ? `<div class="slot ${me.cur === 4 ? 'on' : ''}"><b>4</b>${me.nades.map((n) => `<img src="${weaponIcon(n)}">`).join('')}</div>` : '') : me.inv[s] ? `<div class="slot ${me.cur === s ? 'on' : ''}"><b>${s === 6 ? 3 : s}</b><img src="${weaponIcon(s === 5 ? 'c4' : me.inv[s].wid)}">${esc(s === 5 ? 'C4 Bomb' : s === 6 ? 'Zap-27' : s === 3 && SC && SC.melee ? 'Dildo Saber' : s === 3 && mode !== 'story' && (loadout[me.team] || {}).knife ? (itemInfo((loadout[me.team] || {}).knife) || {}).wpn || 'Knife' : itemName(me.inv[s].wid))}</div>` : '').join('');
-        hud.ammo(ammoTxt, me.alive ? slotHtml : '');
+        const magW = !spectating && me.cur !== 4 && w && w.cat !== 'knife' && it && w.mag ? w.mag : 0;
+        hud.ammo(ammoTxt, me.alive ? slotHtml : '', magW ? it.ammo / magW : null);
         hud.loc(W.zoneAt(me.x, me.z));
         const teams = { T: [], CT: [] };
         teams[me.team].push(me.alive);
@@ -2758,16 +2759,18 @@ export default function start({ cfg, E, N, smoke }) {
         const useM = mode === 'story' && SC && me.alive && SC.useAt(me.x, me.z), useWord = pad.active ? 'RB' : mob ? 'USE' : 'E';
         if (useM && useM.prog > 0) hud.progress(useM.kind === 'revive' ? 'Freeing…' : useM.kind === 'bomb' ? 'Defusing…' : 'Working…', useM.prog);
         let hint = '';
-        if (st.phase === 'freeze' && mode !== 'story') hint = `Buy time · ${Math.ceil(st.timer)}s · ${mob ? 'tap BUY' : 'press B'}`;
-        else if (me.alive && me.inv[5] && W.siteAt(me.x, me.z) && (!MODES[mode].bombSite || MODES[mode].bombSite === W.siteAt(me.x, me.z))) hint = me.cur === 5 ? 'Hold fire or E to plant' : 'Press 5 to take out the bomb';
-        else if (me.alive && me.team === 'CT' && st.bomb && st.bomb.s === 'planted' && Math.hypot(st.bomb.x - me.x, st.bomb.z - me.z) < 1.8) hint = `Hold E to defuse${me.defuser ? ' (kit: 5s)' : ' (10s)'}`;
+        // the words name the button of whatever is in the player's hands: a pad's, the phone's on-screen ones, or the keys
+        const pk = pad.active, useK = pk ? 'RB' : mob ? 'USE' : 'E';
+        if (st.phase === 'freeze' && mode !== 'story') hint = `Buy time · ${Math.ceil(st.timer)}s · ${pk ? 'D-pad ↑' : mob ? 'tap BUY' : 'press B'}`;
+        else if (me.alive && me.inv[5] && W.siteAt(me.x, me.z) && (!MODES[mode].bombSite || MODES[mode].bombSite === W.siteAt(me.x, me.z))) hint = me.cur === 5 ? (pk ? 'Hold RT or RB to plant' : 'Hold fire or E to plant') : pk ? 'Hold RB to take out the bomb and plant' : mob ? 'Hold USE to take out the bomb and plant' : 'Press 5 to take out the bomb';
+        else if (me.alive && me.team === 'CT' && st.bomb && st.bomb.s === 'planted' && Math.hypot(st.bomb.x - me.x, st.bomb.z - me.z) < 1.8) hint = `Hold ${useK} to defuse${me.defuser ? ' (kit: 5s)' : ' (10s)'}`;
         else if (useM) hint = `Hold ${useWord}: ${useM.kind === 'revive' ? useM.label === 'Hold USE' ? 'revive' : 'free ' + useM.label : useM.kind === 'bomb' ? 'defuse' : /^\d+$/.test(useM.label) ? 'terminal #' + useM.label : useM.label === 'USE' ? 'use the terminal' : useM.label}`;
-        else { const d = me.alive && nearestDrop(); if (d) hint = `E: pick up ${itemName(d.wid)}`; }
+        else { const d = me.alive && nearestDrop(); if (d) hint = `${useK}: pick up ${itemName(d.wid)}`; else if (magW && it.ammo <= 0 && it.reserve > 0 && me.reload <= 0) hint = `${pk ? 'X' : mob ? 'Tap RELOAD' : 'R'}: reload`; }
         if (match && !started && session) hint = 'Lobby: start the match from the panel';
         hud.hint(hint);
-        hud.spec(spectating ? `Spectating ${(st.roster.get(spectating.id) || {}).name || ''} · ${itemName(spectating.wid) || ''} · ${mob ? 'tap' : 'click'} for next` : !me.alive && st.phase !== 'warmup' ? 'You are dead' : '');
+        hud.spec(spectating ? `Spectating ${(st.roster.get(spectating.id) || {}).name || ''} · ${itemName(spectating.wid) || ''} · ${pad.active ? 'RT' : mob ? 'tap' : 'click'} for next` : !me.alive && st.phase !== 'warmup' ? 'You are dead' : '');
         if (rp) hud.spec('');
-        else if (kcP) hud.spec(`▶ KILLCAM · ${kc.name} · ${itemName(kcP.wid) || ''} · ${mob ? 'tap' : 'click'} to skip`);
+        else if (kcP) hud.spec(`▶ KILLCAM · ${kc.name} · ${itemName(kcP.wid) || ''} · ${pad.active ? 'RT' : mob ? 'tap' : 'click'} to skip`);
       }
       if (radarT > 0.1) {
         radarT = 0;
