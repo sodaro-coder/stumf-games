@@ -1,7 +1,9 @@
 // Builds a PREVIEW copy of KYS:GO: one folder with a hard-to-guess name that can sit on the same site as the live game
 // without the two ever touching each other. It only reads kysgo/ and sdk/ and writes into --out; it runs no git.
-//   node tools/preview/make.mjs --out DIR [--name next-xxxxxxxx] [--live DIR] [--code-only]
-//   (the day it goes up: add --place CHECKOUT_OF_MAIN [--site-dir docs] [--update] [--push]; see README.md here)
+//   node tools/preview/make.mjs --out DIR [--name next-xxxxxxxx] [--live DIR] [--code-only] [--update]
+//   (the day it goes up: add --place CHECKOUT_OF_MAIN [--site-dir docs] [--push]; see README.md here)
+// --live: a folder holding the live game's kysgo/ and sdk/ to compare keys and details against; --update: rebuild a
+// folder that is already in --out (and, with --place, replace the one already on the site under the same name)
 // What the copy differs in, and why (the game's own files are not edited: the copies are):
 //   storage   every `localStorage` in the copied code becomes `kysgoPreviewStore`, a small object the preview's page
 //             defines, which keeps every key under "kysgo-preview:" (same site = same browser storage as the live game)
@@ -73,9 +75,12 @@ function pageFor(html) {
 const DOOR = `<!doctype html><html lang="en"><head><meta charset="utf-8">${ROBOTS}<title>KYS:GO preview</title><meta http-equiv="refresh" content="1;url=play/"></head>
 <body style="background:#000;color:#ccc;font:14px system-ui,sans-serif"><script>location.replace('play/' + location.search + location.hash);</script><a href="play/" style="color:#f2a33a">Open the preview</a></body></html>
 `;
-async function standIn(file, what) {   // same exported names as the real module, every one of them refusing: nothing in it can reach a wallet or a payment
+// same exported names as the real module and none of its code: nothing in it can reach a wallet or a payment. The wallet's
+// refuse out loud (only a signed-in player ever got to them); the top-up screen's do nothing (its one button is hidden, and
+// an error from a click would put the page's red crash text on screen)
+async function standIn(file, what, quiet) {
   const names = Object.keys(await import(pathToFileURL(file).href)).filter((n) => n !== 'default').sort();
-  return `// PREVIEW: ${what} is switched off in the preview. This file stands in for the game's own; every entry point refuses.\nconst off = () => { throw new Error(${JSON.stringify(what + ' is switched off in the preview')}); };\n${names.map((n) => `export const ${n} = off;`).join('\n')}\n`;
+  return `// PREVIEW: ${what} is switched off in the preview. This file stands in for the game's own; every entry point ${quiet ? 'does nothing' : 'refuses'}.\nconst off = () => ${quiet ? 'null' : `{ throw new Error(${JSON.stringify(what + ' is switched off in the preview')}); }`};\n${names.map((n) => `export const ${n} = off;`).join('\n')}\n`;
 }
 
 // what must be true of the game before a preview can be cut from it (each is a premise one of the six points rests on)
@@ -95,12 +100,12 @@ function premises(src) {
 }
 
 // ---- build ---------------------------------------------------------------------------------------------------------
-export async function build({ src = ROOT, out, name, codeOnly = false, quiet = true } = {}) {
+export async function build({ src = ROOT, out, name, codeOnly = false, replace = false, quiet = true } = {}) {
   if (!out) fail('no --out folder');
   name = name || 'next-' + randomBytes(4).toString('hex');
   if (!NAME_RE.test(name)) fail(`the folder name must look like next-1a2b3c4d (got "${name}")`);
   premises(src);
-  const dir = join(out, name); if (existsSync(dir)) fail(dir + ' already exists');
+  const dir = join(out, name); if (existsSync(dir)) { if (replace) rmSync(dir, { recursive: true, force: true }); else fail(dir + ' already exists (--update rebuilds it)'); }
   const files = new Map();   // path in the folder -> Buffer
   for (const [from, to] of [['kysgo', 'play'], ['sdk', 'sdk']]) for (const rel of walk(join(src, from))) {
     const key = from + '/' + rel, e = ext(rel);
@@ -113,7 +118,7 @@ export async function build({ src = ROOT, out, name, codeOnly = false, quiet = t
     files.set(to + '/' + rel, b);
   }
   files.set('play/wallet.js', Buffer.from(await standIn(join(src, 'kysgo/wallet.js'), 'The wallet')));
-  files.set('sdk/topup.js', Buffer.from(await standIn(join(src, 'sdk/topup.js'), 'Top-up')));
+  files.set('sdk/topup.js', Buffer.from(await standIn(join(src, 'sdk/topup.js'), 'Top-up', true)));
   files.set('play/index.html', Buffer.from(pageFor(readFileSync(join(src, 'kysgo/index.html'), 'utf8'))));
   files.set('index.html', Buffer.from(DOOR));
   // the build id: the same files give the same id. It names the online rooms, so two different builds never share a match
@@ -160,7 +165,7 @@ export function verify(dir, { src = ROOT } = {}) {
   need(cfg.id === 'kysgo-preview-' + (cfg.preview || {}).build, 'config.json id is not the preview room name');
   need(!('backend' in cfg) && !('topup' in cfg) && Object.keys(cfg).every((k) => CFG_KEEP.includes(k) || k === 'id' || k === 'preview'), 'config.json carries more than the preview may');
   const net = rd('sdk/net.js'); need(net.includes(`const APP = '${APP_PREVIEW}';`) && !net.includes(APP_LIVE), 'sdk/net.js still uses the live app id');
-  for (const p of ['play/wallet.js', 'sdk/topup.js']) { const s = rd(p); need(s.includes('is switched off in the preview') && !/fetch\s*\(|crypto\.|solana|createElement/.test(s), p + ' is not the refusing stand-in'); }
+  for (const p of ['play/wallet.js', 'sdk/topup.js']) { const s = rd(p); need(s.startsWith('// PREVIEW: ') && s.includes('is switched off in the preview') && s.length < 2000 && !/fetch\s*\(|crypto\.|solana|createElement|import\b/.test(s), p + ' is not the refusing stand-in'); }
   need(!has('sdk/qrcode.js'), 'sdk/qrcode.js is shipped');
   need(page.includes(CSP_PREVIEW) && !page.includes('https:;') && /<meta http-equiv="Content-Security-Policy"/.test(page), 'the page still allows https calls to other sites');
   if (src && existsSync(join(src, 'kysgo/config.json'))) { const c0 = JSON.parse(readFileSync(join(src, 'kysgo/config.json'), 'utf8')), words = [];
@@ -193,6 +198,7 @@ export function verify(dir, { src = ROOT } = {}) {
 const TLD = '(?:com|org|net|edu|gov|io|co|us|uk|de|dev|app|me|info|biz|xyz|gg|ai)';
 const RULES = [
   ['email', new RegExp(`[A-Za-z0-9][A-Za-z0-9._%+-]{1,63}@[A-Za-z0-9][A-Za-z0-9-]{1,62}(?:\\.[A-Za-z0-9-]{2,})*\\.${TLD}\\b`, 'g'), 1],
+  ['email', /[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, 0],
   ['key', /\b(?:sb_(?:publishable|secret)_[A-Za-z0-9_-]{16,}|[srp]k_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[abprs]-[A-Za-z0-9-]{10,}|hf_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{24,})\b/g, 1],
   ['token', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, 1],
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/g, 1],
@@ -231,13 +237,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const A = process.argv.slice(2), opt = (k) => { const i = A.indexOf('--' + k); return i < 0 ? null : A[i + 1] && !A[i + 1].startsWith('--') ? A[i + 1] : true; };
   (async () => {   // (not a top-level await: place.mjs imports this file back)
     const out = opt('out'), place = opt('place'), siteDir = opt('site-dir') === true || !opt('site-dir') ? '.' : opt('site-dir');
-    if (!out || out === true) { console.error('usage: node tools/preview/make.mjs --out DIR [--name next-xxxxxxxx] [--live DIR] [--code-only] [--place CHECKOUT [--site-dir docs] [--update] [--as "name <email>"] [--push]]'); process.exit(2); }
+    if (!out || out === true) { console.error('usage: node tools/preview/make.mjs --out DIR [--name next-xxxxxxxx] [--live DIR] [--code-only] [--update] [--place CHECKOUT [--site-dir docs] [--as "name <email>"] [--push]]'); process.exit(2); }
     if (place && opt('code-only')) fail('a --code-only build has no pictures or sound: it is for the checks, never for the site');
     // what goes up is a commit of this tree, not half-done work in it (read-only git, in the tree this tool sits in)
     let note = ''; if (place) { const git = (...a) => execFileSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); let dirty = null; try { dirty = git('status', '--porcelain', '--', 'kysgo', 'sdk'); note = 'Built from ' + git('rev-parse', '--short', 'HEAD') + '.'; } catch (e) { fail('the tree this tool sits in is not a git checkout, so there is no commit to say the preview was built from'); }
       if (dirty) fail('kysgo/ or sdk/ here has uncommitted changes: commit or drop them first, so the preview is a known commit'); }
     const live = []; for (const d of [place, opt('live')]) if (d && d !== true) for (const s of ['kysgo', 'sdk', 'docs/kysgo', 'docs/sdk']) if (existsSync(join(d, s))) live.push(join(d, s));
-    const r = await build({ out, name: opt('name') === true ? null : opt('name'), codeOnly: !!opt('code-only'), quiet: false });
+    const r = await build({ out, name: opt('name') === true ? null : opt('name'), codeOnly: !!opt('code-only'), replace: !!opt('update'), quiet: false });
     const stop = (what, list) => { if (list.length) { rmSync(r.dir, { recursive: true, force: true }); fail(`${what}:\n  - ${list.join('\n  - ')}\n(the folder was removed again)`); } };
     stop('the built folder breaks a rule', verify(r.dir));
     const allow = existsSync(join(HERE, 'allow.json')) ? JSON.parse(readFileSync(join(HERE, 'allow.json'), 'utf8')).allow || [] : [];
