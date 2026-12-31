@@ -514,6 +514,21 @@ const MENU_CSS = `
 .cs-hud.min .slots{opacity:0;transition:opacity .4s}.cs-hud.min .slots.peek{opacity:1;transition:none}
 .cs-hud.min .feed .kf:nth-last-child(n+4){display:none}.cs-hud.min canvas.radar{width:clamp(80px,9vw,140px);height:clamp(80px,9vw,140px);opacity:.85}
 @media (prefers-reduced-motion:reduce){.cs-hud .stat.low,.cs-hud .ammo.empty{animation:none}}
+
+/* Menu states: every clickable thing answers a press as well as a hover, a new tab fades in (opacity only: a transform
+   would carry the fixed GO button on phones with it), tags never go under 11 px at a desk, and Settings has a row of
+   section buttons that stays at the top (a long page with a pad was a long walk down to the controller settings). */
+.cs-tile:active,.cs-map:active,.cs-case:active,.cs-card.click:active{transform:scale(.985);transition-duration:.05s}
+.cs-nav button:active,.cs-tabs button:active,.cs-seg button:active{background:rgba(242,163,58,.2)}
+.cs-go:active:not(:disabled){transform:translateY(1px);filter:brightness(.96)}
+.cs-tile:focus-visible,.cs-map:focus-visible,.cs-case:focus-visible{border-color:#f2a33a}
+.cs-page.cs-in>*{animation:csIn .16s ease-out}@keyframes csIn{from{opacity:0}}
+.cs-tag,.cs-tile .st,.cs-tile .eq{font-size:11px}
+.cs-jump{position:sticky;top:-1px;z-index:4;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 12px;margin:-6px 0 4px;background:linear-gradient(180deg,rgba(16,19,23,.98) 75%,rgba(16,19,23,0))}
+.cs-jump button{border:1px solid rgba(255,255,255,.12);background:#1b1f25;color:#c8d0da;border-radius:999px;padding:7px 14px;font:700 12px system-ui;letter-spacing:.06em;text-transform:uppercase}
+.cs-jump button:hover{border-color:#f2a33a;color:#fff}.cs-jump button:active{background:rgba(242,163,58,.2)}
+.cs-page .cs-h{scroll-margin-top:72px}body.kc-tv .cs-jump button{font-size:var(--kc-s);padding:9px 18px}body.kc-tv .cs-page .cs-h{scroll-margin-top:max(90px,10vh)}
+@media (prefers-reduced-motion:reduce){.cs-page.cs-in>*{animation:none}}
 `;
 export function injectCss() { if (document.getElementById('cs-css')) return; const s = document.createElement('style'); s.id = 'cs-css'; s.textContent = CSS + MENU_CSS; document.head.appendChild(s); }
 
@@ -696,6 +711,7 @@ export class Menu {
     if (this.P.admin !== this.adminShown) { this.adminShown = this.P.admin; this.hide(); this.show(); return; }
     if (this.tab !== 'play' && this.tab !== 'home' && this.lb) { this.lb.close(); this.lb = null; }
     this['tab_' + this.tab](B);
+    if (this.shownTab !== this.tab) { this.shownTab = this.tab; B.classList.remove('cs-in'); void B.offsetWidth; B.classList.add('cs-in'); B.scrollTop = 0; }   // a new tab fades in from its top; a re-render of the same tab stays put
   }
   // ---- HOME: the stage, a big GO, and the side panels ----
   // Download: install the game as an app on whatever this is. Android / PC (Chrome, Edge): one tap installs it (its own
@@ -1333,6 +1349,9 @@ export class Menu {
     const xl = $('#xLoad', B); if (xl) xl.onclick = () => { try { Object.assign(S, xhParse($('#xCode', B).value)); this.h.saveSettings(S); this.render(); this.h.toast('Crosshair loaded'); } catch (e) { this.h.toast('That code isn\'t a crosshair code'); } };
     drawXh($('#xPrev', B), S, 0);
     $('#vTry', B).onclick = (e) => { e.preventDefault(); this.h.announce('planted'); };
+    { const j = document.createElement('div'); j.className = 'cs-jump';   // one button per section, kept at the top
+      for (const h of B.querySelectorAll('.cs-h')) { const b = document.createElement('button'); b.textContent = String((h.firstChild && h.firstChild.textContent) || h.textContent).split('(')[0].trim(); b.onclick = () => h.scrollIntoView({ block: 'start', behavior: 'smooth' }); j.appendChild(b); }
+      B.prepend(j); }
   }
 }
 

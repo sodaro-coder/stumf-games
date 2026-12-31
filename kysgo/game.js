@@ -457,7 +457,7 @@ export default function start({ cfg, E, N, smoke }) {
     // changes or the people are released, the rigs are built again from what the new tier loads. A person that has not
     // arrived (or cannot be fetched) is drawn as the built body meanwhile.
     let pGen = 0, peoOf = null, peoV = null; const pAsked = new Set(), peo = () => { if (peoOf !== P.people) { peoOf = P.people; peoV = P.people ? (gfx.mobile ? { near: Math.max(1, P.people.near), far: 2, at: P.people.at } : P.people) : null; } return peoV; };   // (worked out once for a profile: this is asked for every soldier every frame)
-    const needPerson = (n, lv) => { const k = n + '|' + lv; if (pAsked.has(k)) return; pAsked.add(k); (lc && lc.open ? lc.track('People', loadPerson(n, lv)) : loadPerson(n, lv)).then((ok) => { if (ok) pAsked.delete(k); }); };   // (asked once; a failed download is not asked for every frame)
+    const needPerson = (n, lv) => { const k = n + '|' + lv; if (pAsked.has(k)) return; pAsked.add(k); loadPerson(n, lv).then((ok) => { if (ok) pAsked.delete(k); }); if (lc && lc.open) lc.track('People', loadPerson(n, lv)); };   // (the second call is the same download: people.js keeps one promise per person and level)   // (asked once; a failed download is not asked for every frame)
     const dropPeople = () => { pGen++; pAsked.clear(); releasePeople(); const pp = peo(); setThumbPeople(pp ? pp.near : null); };
     setThumbPeople(peo() ? peo().near : null);
     if (P.chars) { const c = loadChars(P.hqModels ? true : undefined); if (lc) lc.track('Soldiers', c); }   // the real soldiers: Medium and up only
@@ -465,7 +465,7 @@ export default function start({ cfg, E, N, smoke }) {
     try { if (shotR) { shotR.dispose(); shotR.forceContextLoss(); shotR = null; } } catch (e) { shotR = null; }
     try { releaseThumbs(); } catch (e) { /* none */ }
     const renderer = makeRenderer(P);
-    if (!renderer) { if (lc) lc.close(); ended = true; try { if (session) session.leave(); if (lobby) lobby.close(); } catch (e) { /* never joined */ } webglHelp(); return; }   // no 3D here: don't leave an online seat and lobby entry behind
+    if (!renderer) { ended = true; try { if (session) session.leave(); if (lobby) lobby.close(); } catch (e) { /* never joined */ } if (lc) lc.close(); webglHelp(); return; }   // no 3D here: don't leave an online seat and lobby entry behind
     // everything this match hangs on the page or a timer is listed here, so quit() can take all of it down again
     const offs = [], on = (t, type, fn, o) => { t.addEventListener(type, fn, o); offs.push(() => t.removeEventListener(type, fn, o)); };
     gfx.probe(renderer);
