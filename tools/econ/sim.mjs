@@ -12,6 +12,8 @@ const { Match } = await import(ROOT + 'sim.js'); const { Bots, botNames } = awai
 const { W_BY_ID, itemPrice } = await import(ROOT + 'data.js');
 const THREE = await import(ROOT + '../sdk/three.module.min.js');
 const DT = 1 / 60;
+// ECON='{"lossBonus":[...]}' and GUNS='{"m249":{"price":4000}}' try other numbers without editing data.js (for sweeps)
+{ const D = await import(ROOT + 'data.js'); if (process.env.ECON) Object.assign(D.ECON, JSON.parse(process.env.ECON)); if (process.env.GUNS) for (const [id, v] of Object.entries(JSON.parse(process.env.GUNS))) Object.assign(D.W_BY_ID[id], v); }
 // RANDOM_BUY=1: a calibration run. On gun rounds every bot buys a random primary its side may use and can pay for (then armour),
 // so each gun is carried often enough to measure what it is worth (kills and deaths per round carried), whatever the bots' taste.
 // Money is ignored there (every bot is topped up to buy), so it measures the guns, not the economy.
