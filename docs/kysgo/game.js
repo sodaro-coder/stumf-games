@@ -2500,6 +2500,7 @@ export default function start({ cfg, E, N, smoke }) {
           r.plantK = p.planting || 0; r.defuseK = dfz;
           const po = { dt, vx: Math.abs(r.vx) < 12 ? r.vx : 0, vz: Math.abs(r.vz) < 12 ? r.vz : 0, vy: r.vy, yaw: p.yaw, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT && r.dieT >= (r.collapse || 0) ? 1 : 0, emote: r.emote, lean: p.lean || 0, prone: p.prone || 0, plant: p.planting || 0, defuse: dfz, near: dCam < 14, air: p.alive ? p.y > W.groundAt(p.x, p.z, p.y) + 0.15 : false };
           if (window.__rigPin && window.__rigPin[p.id]) Object.assign(po, window.__rigPin[p.id]);   // (test films: a move held on one soldier)
+          if (SC) { const pn = SC.pin(p.id); if (pn) Object.assign(po, pn); }   // a pose a story scene asks for (story_client.js pin)
           if (r.wound) woundUndo(r, po.dead);   // a hit body's extra turns come off before it is posed again (hurt.js), unless it is being let go this frame
           poseSoldier(r, po); }
         if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh
@@ -2507,8 +2508,9 @@ export default function start({ cfg, E, N, smoke }) {
             if (r.pFar === undefined) r.pFar = d > pp.at; else if (r.pFar ? d < pp.at * 0.88 : d > pp.at * 1.12) r.pFar = !r.pFar;
             const want = r.pFar ? pp.far : pp.near; if (r.person && r.personLod !== want) { if (!personReady(r.pn, want)) needPerson(r.pn, want); else if (personLevel(r, want)) markCaster(r.g); } } }   // (the other level's materials are the same ones: nothing to compile)
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off
-        if (!r.soldier) posePlayer(r, { speed: Math.min(sp, 7), t: r.t, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT ? Math.min(1, r.dieT * 3) : 0, emote: r.emote });
+        if (!r.soldier) posePlayer(r, { speed: Math.min(sp, 7), t: r.t, crouch: ((SC && SC.pin(p.id)) || {}).crouch ?? (p.crouch || 0), pitch: p.pitch || 0, dead: r.dieT ? Math.min(1, r.dieT * 3) : 0, emote: r.emote });
         if (!r.soldier && r.torso && p.lean) r.torso.rotation.z -= p.lean * 0.35;
+        if (SC) SC.after(p.id, r);   // the story's carried props go to this body's hand, and a scared recruit's hands shake (story_client.js after)
         if (r.blob) { r.blob.visible = r.g.visible; const gy = W.groundAt(p.x, p.z, p.y + 0.1); r.blob.position.set(p.x, gy + 0.02, p.z); const k = Math.max(0.2, 1 - (p.y - gy) * 0.8); r.blob.scale.setScalar(0.95 * k * (dsh ? 1 - 0.42 * W.sunAt(p.x, gy + 0.3, p.z) : 1)); }   // where the sun throws the player's real shadow, the round patch shrinks to the dark under the feet (it sat beside the real shadow as a second one)
         { const gf = r.tpGun.children[0]; if (gf && gf.userData.flash) { r.flashT = (r.flashT || 0) - dt; gf.userData.flash.visible = r.flashT > 0; if (r.flashT > 0) gf.userData.flash.rotation.z = Math.random() * 6.3; } }
         if (r.dieT && r.fall && r.soldier && W && !r.rd && r.dieT >= (r.collapse || 0)) {   // knocked away from the shot: turn to face the shooter (the fall is backwards) and slide a little

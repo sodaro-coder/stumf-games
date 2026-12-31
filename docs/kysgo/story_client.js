@@ -8,6 +8,7 @@ import * as THREE from '../sdk/three.module.min.js';
 import { CHARACTERS, MISSIONS, CHAPTERS, SQUAD, CARDS, BOSS } from './story.js';
 import { beamView, hideoutView } from './hideout.js';
 import { lineTime, spoken } from './story_time.js';
+import { setView } from './setpieces.js';
 
 const COLORS = { headliner: '#d070ff', radio: '#a8b4bc', dad: '#c8a050', danny: '#f2b080', doctor: '#cfe0ea', nurse: '#cfe0ea', enemy: '#c8c8c8', wiener: '#e8613a', cancer: '#9ad0ff', ricky: '#c07aff', igor: '#8fd06a', recruit: '#d8d8a0', boss: '#ff3b3b', command: '#ffb04a', tape: '#9ad0ff', squad: '#ffffff',
   dale: '#9ad0ff', hold: '#b8c0c8', door: '#7ed9a0', support: '#b8c0c8', maya: '#ffd070', death: '#d6d2c6', clerk: '#cfe0ea', director: '#ffd23a', voiceover: '#a8b4bc', kid_tv: '#f2b080', ricky_six: '#c07aff', gary: '#8fd06a', igor_real: '#a8b4bc', accountant: '#c8c8c8', chef: '#e8c080', captain: '#a8c8e0', bouncer: '#c8a0a0' };
@@ -15,6 +16,7 @@ const VOICE = { headliner: [1.35, 0.9], radio: [0.85, 1.25], dad: [0.55, 0.92], 
   dale: [0.9, 0.95], hold: [1.1, 0.85], door: [1.3, 1.05], support: [1.25, 1.1], maya: [1.75, 1.05], death: [0.4, 0.85], clerk: [1.1, 1.0], director: [1.05, 1.25], voiceover: [0.9, 1.5], kid_tv: [1.3, 1.1], ricky_six: [1.8, 1.05], gary: [0.8, 1.0], igor_real: [0.65, 0.9], accountant: [0.95, 1.0] };
 const BODY = { dale: 'cancer', tape: 'ricky', gary: 'igor' };   // a voice whose face is someone in the squad (Dale is Cancer under his own name; Gary is who Igor was), or with no body here: the shot goes to them
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KNEEL = { crouch: 1 }, SHAKE = [['RightHand', 0], ['LeftHand', 1.7], ['RightForeArm', 3.1], ['LeftForeArm', 4.4]];   // (a pinned pose; the bones that tremble, each out of step)
 const stage = (t) => /^\(.*\)$|^\*.*\*$/.test(String(t).trim());   // "(laughing)", "*coughs*": a stage direction, not spoken
 
 export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDirect, music, onPress, onPause, inputKind, onFound }) {
@@ -243,6 +245,12 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   let S = null, cutQ = [], cutT = 0, cutAll = [], cutT0 = 0, talkQ = [], talkT = 0, talkWait = 0, barkT = 0, focusT = 0, groundAt = () => 0, lineIdx = 0, shotT = 0;
   // a scene's waits: the lines that need "press one" (pressAt), the ones already pressed, the one being waited at (-1: none); a scene that may not be skipped yet; when every player paused it
   let pressAt = [], pressed = new Set(), waiting = -1, waitT0 = 0, noSkip = false, heldAt = 0;
+  // the mission's set pieces (setpieces.js): built when a level's world and its mission are both known; which scene is playing (a kneel, a door's light);
+  // Pudding's hands shake in Haggling until Ricky's grenade-is-a-pineapple bit lands (the talk of its third goal ends)
+  let setv = null, setKey = '', cutWhich = '', shakeOff = false, talk2 = false;
+  const mid = () => (S && MISSIONS[S.mission] ? MISSIONS[S.mission].id : '');
+  const roleOf = (id) => { if (!S) return ''; if (S.boss && S.boss.id === id) return 'boss'; const c = (S.chars || []).find((q) => q.id === id); return c ? c.char : ''; };
+  function setSync() { const id = mid(), key = W && id ? id : ''; if (key === setKey && (!setv || setv.W === W)) return; if (setv) { grp.remove(setv.group); setv.dispose(); setv = null; } setKey = key; shakeOff = false; talk2 = false; if (key) { setv = setView(id, W); setv.W = W; grp.add(setv.group); } }
   const PHONE = { ricky: 'ricky', hold: 'hold', support: 'hold', door: 'hold' };   // whose phone lights up while they talk
   const kind = () => { try { return (inputKind && inputKind()) || 'keys'; } catch (e) { return 'keys'; } };
   const PRESS = { keys: ['1', 'press 1 to stay on the line'], pad: ['A', 'press A to stay on the line'], touch: ['1', 'tap to stay on the line'] };
@@ -294,12 +302,13 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   addEventListener('keydown', onKey);
   function nextTalk() {
     const l = talkQ.shift(), el = $('.sc-talk');
-    if (!l) { el.style.opacity = 0; talkT = 0; return; }
+    if (!l) { el.style.opacity = 0; talkT = 0; if (talk2) shakeOff = true; return; }
     el.style.setProperty('--c', COLORS[l.who] || '#fff'); el.innerHTML = stage(l.text) ? `<i>${esc(l.text)}</i>` : `<b>${esc(l.name)}:</b> ${esc(l.text)}`; el.style.opacity = 1;
     talkT = lineTime(l) + 0.3; say(l, false);
   }
   function render() {
     if (!S) return;
+    setSync(); if (setv) setv.obj(S.obj);
     $('.sc-obj b').textContent = `Objective ${Math.min(S.obj + 1, S.n)} / ${S.n}`; $('.sc-obj span').textContent = S.hint || '';
     const pct = (k) => `${Math.round(((S.markers[k] || {}).prog || 0) * 100)}%`;
     const tl = S.kind === 'defend' || S.kind === 'survive' ? `${Math.max(0, S.need - S.have)}s left` : S.kind === 'defuse' ? `${pct(0)} · hold USE` : S.kind === 'revive' ? `${pct(0)} · hold USE on them` : ['stealth', 'carry', 'reach'].includes(S.kind) ? '' : `${S.have} / ${S.need}`;
@@ -331,7 +340,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     const chars = (S && S.chars) || [], squad = chars.map((c) => posOf(c.id)).filter(Boolean);
     const avg = (k) => (squad.length ? squad.reduce((s, p) => s + p[k], 0) / squad.length : 0), cx = avg('x'), cy = avg('y'), cz = avg('z');
     const lis = BODY[l.who] ? chars.find((q) => q.char === BODY[l.who] && q.alive) : null;
-    const who = l.who === 'boss' ? (S && S.boss ? posOf(S.boss.id) : null) : (() => { const c = chars.find((q) => q.char === l.who && q.alive) || lis; return c ? posOf(c.id) : null; })();
+    const who = l.who === 'boss' || l.who === 'death' ? (S && S.boss ? posOf(S.boss.id) : null) : (() => { const c = chars.find((q) => q.char === l.who && q.alive) || lis; return c ? posOf(c.id) : null; })();
     const title = !!$('.sc-title').textContent && lineIdx <= 1;   // cleared after the first line
     const cam1 = l.o && l.o.cam, me = posOf(myId);
     if (cam1 === 'pov' || cam1 === 'pov_down') {   // through the eyes (a child in a hallway; a man on the ground)
@@ -380,6 +389,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     onEvent(type, data) {
       if (type === 'cut') { { const c = $('.sc-card'); if (c.style.display !== 'none' && c.style.opacity !== '0') { c.style.opacity = 0; setTimeout(() => { if (c.style.opacity === '0') c.style.display = 'none'; }, 650); } }   // the scene starts now: the title card makes way (it hid the first lines)
         barkT = 0; $('.sc-bark').style.opacity = 0; $('.sc-unlock').style.display = 'none'; cutAll = (data.lines || []).slice(); warm(cutAll); cutQ = cutAll.slice(); cutT0 = performance.now(); lineIdx = 0; $('.sc-title').textContent = data.title || ''; noSkip = !!data.noSkip; pressAt = (data.press || []).slice(); pressed = new Set(); waiting = -1; heldAt = 0; prompt(false); $('.sc-cut').classList.toggle('noskip', noSkip); $('.sc-skip').textContent = noSkip ? '' : SKIP_TEXT; skipArm = 0; talkQ = []; talkT = 0; $('.sc-talk').style.opacity = 0; showLine(); }
+      if (type === 'cut') { cutWhich = data.which || ''; if (setv) setv.cut(cutWhich); }
       if (type === 'cutSkip') { flushCut(); endCut(); }
       if (type === 'skipNo' && cutQ.length) $('.sc-skip').textContent = 'this one plays through the first time';
       // the host says the wait is over: the line after the prompt starts now, on every screen (a screen that had not reached the prompt yet simply will not stop at it)
@@ -387,7 +397,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       if (type === 'sceneHold') { const now = performance.now(); if (data.on) heldAt = heldAt || now; else if (heldAt) { cutT0 += now - heldAt; heldAt = 0; } }   // every player has the pause menu open: the scene's clock stops with the host's
       if (type === 'hold') { const t = Math.max(0, +data.t || 0); holdEnd = performance.now() + t * 1000; if (t > 6) { const el = $('.sc-bark'); el.style.setProperty('--c', '#9aa6b4'); el.textContent = 'Enter twice: skip ahead'; el.style.opacity = 1; barkT = 4; } }
       if (type === 'skipVotes') $('.sc-skip').textContent = `skip: ${data.n} of ${data.need} want to skip`;
-      if (type === 'talk') { warm(data.lines); talkQ.push(...(data.lines || [])); if (talkT <= 0) nextTalk(); }
+      if (type === 'talk') { if (S && S.obj === 2 && mid() === 's3') talk2 = true; warm(data.lines); talkQ.push(...(data.lines || [])); if (talkT <= 0) nextTalk(); }
       if (type === 'story') { S = data; render(); }
       if (type === 'obj' && audio) audio.play('radio');
       if (type === 'bark' && !talkT && !cutQ.length) { const el = $('.sc-bark'); el.style.setProperty('--c', COLORS[data.who] || '#fff'); el.innerHTML = `<b>${esc(data.name)}:</b> ${esc(data.text)}`; el.style.opacity = 1; barkT = 3.2; if (data.say) say({ who: data.who, text: data.text }, false, true); }   // a squadmate's shout at a badly hurt player is heard as well as read (never queued behind another voice)
@@ -447,8 +457,14 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
     },
     get hubOpen() { return $('.sc-hub').style.display === 'grid'; },
     // a fresh level: forget the last one's markers, boss and lines
-    setWorld(w) { W = w; if (hide) { grp.remove(hide.group); hide.dispose(); hide = null; } if (W && W.B && W.B.hideout) { hide = hideoutView(THREE, W.B.hideout, W); grp.add(hide.group); } },   // the arena's hidden hole: the man in the room is this screen's to draw (the hole itself is the map)
+    setWorld(w) { W = w; if (setv) { grp.remove(setv.group); setv.dispose(); setv = null; } setKey = ''; if (hide) { grp.remove(hide.group); hide.dispose(); hide = null; } if (W && W.B && W.B.hideout) { hide = hideoutView(THREE, W.B.hideout, W); grp.add(hide.group); } },   // the arena's hidden hole: the man in the room is this screen's to draw (the hole itself is the map)
     setCamera(c) { camRef = c; },
+    // game.js, for each body it poses: pin(id) bends the pose a scene asks for (Frank kneels on the front step at the end of The House);
+    // after(id, r) once it is posed: carried pieces go to its hand, and Pudding's hands shake until his beat
+    pin(id) { if (cutWhich === 'out' && cutQ.length && mid() === 'w4' && roleOf(id) === 'wiener') return KNEEL; return null; },
+    after(id, r) { if (!setv && mid() !== 's3') return; const who = roleOf(id); if (!who) return;
+      if (setv) setv.wearOn(who, r);
+      if (who === 'recruit' && mid() === 's3' && !shakeOff && r.bones) { const t = performance.now() / 1000; for (const [b, k] of SHAKE) { const o = r.bones[b]; if (o) { o.rotateX(Math.sin(t * 47 + k) * 0.035); o.rotateZ(Math.sin(t * 39 + k * 2) * 0.03); } } } },
     reset() { showShadow(''); for (const e of teles) grp.remove(e.m); teles.length = 0; S = null; cutQ = []; talkQ = []; talkT = 0; showLine(); $('.sc-talk').style.opacity = 0; for (const o of markerObjs.values()) grp.remove(o); markerObjs.clear(); beam.visible = false; beamShape.tick(null); balls.forEach((m) => { m.visible = false; }); $('.sc-boss').style.display = 'none'; for (const k of ['.sc-obj span', '.sc-obj b', '.sc-obj i']) $(k).textContent = ''; $('.sc-squad').innerHTML = ''; },
     tick(dt, ga, now) {
       groundAt = ga || groundAt;
@@ -474,6 +490,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
         beamMat.opacity = 0.35 + Math.sin(now * 30) * 0.25;
       } else beam.visible = false;
       if (hide) hide.tick(dt, now);
+      if (setv) setv.tick(dt, now);
       const tl = (S && S.tele) || [];   // boss telegraphs: red where it's about to hit, brighter as it gets close
       while (teles.length > tl.length) grp.remove(teles.pop().m);
       tl.forEach((t, i) => {
@@ -491,6 +508,6 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       while (balls.length < bl.length) { const m = new THREE.Mesh(ballGeo, ballMat); grp.add(m); balls.push(m); }
       balls.forEach((m, i) => { m.visible = i < bl.length; if (m.visible) m.position.set(bl[i][0], bl[i][1], bl[i][2]); });
     },
-    dispose() { beamShape.dispose(); if (hide) hide.dispose(); vision(''); if (music) music.stop(); document.body.classList.remove('sc-cutting'); removeEventListener('keydown', onKey); scene.remove(grp); ui.remove(); css.remove(); },
+    dispose() { if (setv) setv.dispose(); beamShape.dispose(); if (hide) hide.dispose(); vision(''); if (music) music.stop(); document.body.classList.remove('sc-cutting'); removeEventListener('keydown', onKey); scene.remove(grp); ui.remove(); css.remove(); },
   };
 }
