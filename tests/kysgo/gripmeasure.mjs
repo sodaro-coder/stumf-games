@@ -19,7 +19,7 @@ export function topAt(G, f, z) {
   return top;
 }
 // p: a soldier (makeSoldier) holding gm, posed; returns { fingers: { Index: { rise, tipRise, side, ang, dir }, ..., Thumb }, spread: [index-middle, middle-ring, ring-little] (degrees between
-// their last two bones' lines, + where they fan apart, - where they close in), side: the same seen from the gun's side (unsigned), gap: flesh between neighbours (metres), maxRise / maxTipRise (metres above the top line, + above), maxSpread }
+// their last two bones' lines, + where they fan apart, - where they close in), side: the same seen from the gun's side (signed the same way), gap: flesh between neighbours (metres), maxRise / maxTipRise (metres above the top line, + above), maxSpread }
 export function supportLook(THREE, G, p, gm, side = 'Left') {
   const f = G.gunField(gm); if (!f) return null; let body = null; p.g.traverse((o) => { if (o.isSkinnedMesh && /person_body/.test(o.name) && o.visible !== false) body = body || o; }); if (!body) return null;
   const B = p.bones, V = fingerVerts(body, B, side), sW = new THREE.Vector3().setFromMatrixColumn(gm.matrixWorld, 0).length(), inv = new THREE.Matrix4().copy(gm.matrixWorld).invert(), v = new THREE.Vector3();
@@ -36,6 +36,6 @@ export function supportLook(THREE, G, p, gm, side = 'Left') {
   res.gap = []; { const pts = {}; for (const fn of FN) { const last = V[fn + '3'] ? 3 : 2; pts[fn] = [].concat(V[fn + 2] || [], last === 3 ? V[fn + 3] || [] : []).map((i) => at(i).clone()); }
     for (let i = 0; i < 3; i++) { const A = pts[FN[i]], Bp = pts[FN[i + 1]]; if (!A.length || !Bp.length) continue; let m = Infinity; for (const a of A) for (const b of Bp) { const d = a.distanceToSquared(b); if (d < m) m = d; } res.gap.push(Math.sqrt(m)); } }
   res.maxGap = Math.max(0, ...res.gap);
-  for (let i = 0; i < 3; i++) { const a = res.fingers[FN[i]], b = res.fingers[FN[i + 1]]; if (!a || !b) continue; let d = Math.abs(a.ang - b.ang); if (d > 180) d = 360 - d; res.side.push(d); const d3 = Math.acos(Math.max(-1, Math.min(1, a.dir.dot(b.dir)))) * 57.2958 * (a.tip.distanceTo(b.tip) >= a.jm.distanceTo(b.jm) ? 1 : -1); res.spread.push(d3); res.maxSpread = Math.max(res.maxSpread, d3); }   // (+: the tips further apart than the middle joints, a fan; -: closing in, as fingers that lie against each other do)
+  for (let i = 0; i < 3; i++) { const a = res.fingers[FN[i]], b = res.fingers[FN[i + 1]]; if (!a || !b) continue; let d = Math.abs(a.ang - b.ang); if (d > 180) d = 360 - d; const sd = Math.hypot(a.tip.y - b.tip.y, a.tip.z - b.tip.z) >= Math.hypot(a.jm.y - b.jm.y, a.jm.z - b.jm.z) ? 1 : -1; res.side.push(d * sd); const d3 = Math.acos(Math.max(-1, Math.min(1, a.dir.dot(b.dir)))) * 57.2958 * (a.tip.distanceTo(b.tip) >= a.jm.distanceTo(b.jm) ? 1 : -1); res.spread.push(d3); res.maxSpread = Math.max(res.maxSpread, d3); }   // (+: the tips further apart than the middle joints, a fan; -: closing in, as fingers that lie against each other do)
   return res;
 }
