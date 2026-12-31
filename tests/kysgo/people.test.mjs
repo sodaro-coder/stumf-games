@@ -11,7 +11,7 @@ async function bodies() {
   console.log('people: skin weights, levels of detail, helper bones');
   const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
   const names = readdirSync(DIR).filter((n) => /^[a-z_]+\.json$/.test(n) && n !== 'used.json').map((n) => n.slice(0, -5)).sort();
-  check('twenty people are built (twelve costume bodies, the story squad\'s eight)', names.length === 20, names.join(' '));
+  check('twenty-three people are built (fifteen costume bodies, the story squad\'s eight)', names.length === 23, names.join(' '));
   let badSum = 0, badIdx = 0, badTri = 0, verts = 0, noLevels = [], noRig = [], sizes = [], over = [];
   const BUDGET = [48000, 14800, 5400];   // triangles a person may cost at the full, mid and low level
   for (const n of names) { const m = JSON.parse(readFileSync(new URL(n + '.json', DIR), 'utf8')), nb = m.bones.length + (m.helpers || []).length;
@@ -29,7 +29,7 @@ async function bodies() {
   check('the four weight bytes of every vertex of every level add up to exactly 255', badSum === 0 && verts > 300000, badSum + ' of ' + verts);
   check('no vertex is tied to a bone the skeleton lacks, no triangle to a vertex its part lacks', badIdx === 0 && badTri === 0, badIdx + ' ' + badTri);
   check('triangle budgets: full <= 48,000, mid <= 14,800, low <= 5,400 (the far levels were 13,500 and 4,200: the face, the eyes, the brows and the hair now keep theirs, the body gives its own up)', over.length === 0, over.join(' '));
-  check('the mid level is under half of the full one and the low level under a sixth', sizes.length === 20 && sizes.every(([, a, b, c]) => b < a * 0.5 && c < a / 6), sizes.map((s) => s.join('/')).join(' '));
+  check('the mid level is under half of the full one and the low level under a sixth', sizes.length === 23 && sizes.every(([, a, b, c]) => b < a * 0.5 && c < a / 6), sizes.map((s) => s.join('/')).join(' '));
 
   { let bad = ''; for (const n of names) { const m = JSON.parse(readFileSync(new URL(n + '.json', DIR), 'utf8')), t0 = m.lod[0].parts.find((p) => p.name === 'teeth'); if (!t0 || t0.tris > 2400 || m.lod[1].parts.some((p) => p.kind === 'teeth') || m.lod[2].parts.some((p) => p.kind === 'teeth' || p.name === 'lashes') || !m.lod[2].parts.some((p) => p.name === 'brows') || m.lod[2].parts.find((p) => p.kind === 'eye').tris !== m.lod[0].parts.find((p) => p.kind === 'eye').tris) bad += n + ' '; }
     check('teeth and tongue are only in the full level (teeth at most 2,400 triangles there); the low level has no lashes, but keeps its brows and whole eyes (a face without them is a blank at 8 m)', !bad, bad); }
@@ -102,7 +102,7 @@ async function materials() {
   const THREE = await import(new URL('../sdk/three.module.min.js', ROOT)); const PP = await import(new URL('people.js', ROOT)); const S = await import(new URL('skins.js', ROOT));
   const f0 = globalThis.fetch; globalThis.fetch = async (u) => { const p = new URL(String(u).replace(/^models\/people\//, ''), DIR); if (!existsSync(p)) return { ok: false }; const b = readFileSync(p); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; };
   const names = readdirSync(DIR).filter((n) => /^[a-z_]+\.bin$/.test(n)).map((n) => n.replace('.bin', '')); await PP.loadPeople(names);   // (a person's full level: name.bin; the lighter ones are name.1.bin and name.2.bin)
-  check('all twenty people load', names.length === 20 && names.every((n) => PP.personReady(n, 0)), names.length);
+  check('all twenty-three people load', names.length === 23 && names.every((n) => PP.personReady(n, 0)), names.length);
   const bones = (meta) => meta.bones.map((n) => { const b = new THREE.Bone(); b.name = n; return b; });
   const metas = Object.fromEntries(names.map((n) => [n, JSON.parse(readFileSync(new URL(n + '.json', DIR), 'utf8'))]));
   // a compile without a GPU: three's own standard shader text through the material's hook
@@ -129,7 +129,7 @@ async function materials() {
     PP.setPeopleTier('high'); const ms = PP.personMeshes('man_tee', bones(metas.man_tee), { hq: true }), eye = ms.find((m) => m.userData.part.name === 'eyes').material, brow = ms.find((m) => m.userData.part.name === 'brows').material, sh = compile(eye);
     check('eyes: limbus, lid shade and catch-light are in the shader; brows are blended without writing depth', /pIris/.test(sh.fragmentShader) && /outgoingLight \+= vec3\(1\.0, 0\.98/.test(sh.fragmentShader) && sh.uniforms.pIris && brow.transparent && !brow.depthWrite); }
   { const T = await import(new URL('../../tools/people/people.mjs', import.meta.url)), keys = T.PEOPLE.map((p) => JSON.stringify(T.FACES[p.name] || null)), w = Object.values(T.FACES).flat().map((x) => x[1]);
-    check('each of the twenty bodies has a face recipe of its own (Wiener out of the suit keeps his; the boss\'s is empty on purpose: the average head), every shape between 0 and 0.6 (no caricatures)', T.PEOPLE.length === 20 && new Set(keys).size === 19 && !keys.includes('null') && T.FACES.wiener_off === T.FACES.wiener && T.FACES.boss.length === 0 && w.every((x) => x > 0 && x <= 0.6), new Set(keys).size + ' recipes, max ' + Math.max(...w)); }
+    check('each of the twenty-three bodies has a face recipe of its own (Wiener out of the suit keeps his; the boss\'s is empty on purpose: the average head), every shape between 0 and 0.6 (no caricatures)', T.PEOPLE.length === 23 && new Set(keys).size === 22 && !keys.includes('null') && T.FACES.wiener_off === T.FACES.wiener && T.FACES.boss.length === 0 && w.every((x) => x > 0 && x <= 0.6), new Set(keys).size + ' recipes, max ' + Math.max(...w)); }
   { const fl = metas.man_shorts.parts.filter((p) => p.kind === 'hair' && !p.soft); PP.setPeopleTier('ultra'); const L = S.AGENT_BY_ID.a_t_florida.look.person, ms = PP.personMeshes('man_shorts', bones(metas.man_shorts), { hq: true, look: L }), back = ms.find((m) => m.userData.part.name === 'hair_back'), top = ms.find((m) => m.userData.part.name === 'hair');
     check('Florida Man has a mullet: short hair and a long piece at the back, both dyed by the look\'s hair colour', fl.length === 2 && back && back.userData.part.dye === 'hair' && back.material.color.getHexString() === top.material.color.getHexString() && top.material.color.r > 0.1);
     const bald = PP.personMeshes('man_shorts', bones(metas.man_shorts), { hq: true, look: L, skip: (pt) => pt.name === 'hair' }); check('taking the hair off takes every piece of it', !bald.some((m) => m.userData.part.kind === 'hair' && !m.userData.part.soft)); }

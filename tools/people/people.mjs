@@ -60,6 +60,18 @@ PEOPLE.push(
   { name: 'boss', shape: blend({ 'young-maxmuscle-averageweight': 0.5, 'young-maxmuscle-maxweight': 0.3, [O]: 0.2 }, { 'caucasian-young': 0.34, 'asian-young': 0.33, 'african-young': 0.33 }), skin: 'middleage_caucasian_male', wear: [...face('brown', 'eyebrow002'), hair('short04'), beard('full', 2.2, { shells: 4, side: 0.4, chin: 0.9, droop: 0.9 }), { ...TEE, crop: noSleeves }, { ...JEANS, crop: toKnee }, TRAINERS] },
 );
 
+// ---- the remaining costumes (skins.js AGENTS): each on a realistic body. Nothing new from the packs: the same CC0 items, worn and dyed differently
+// the operator under every masked costume (the shemagh, the SWAT team, the four glowing Mythics): a fit man in a long-sleeved combat shirt, canvas trousers, gloves and
+// boots, a knit balaclava over the whole head, open only across the eyes (the game adds the helmet, the visor, the plate carrier and the glow)
+const BALA = { make: 'hood', bala: true, dye: 'hood', fab: 'knit', puff: 0.45, brow: 0.6, neck: 0.75 };
+// the mascot costumes (the hot dog, the banana, the pigeon, the poop): a fleece onesie, its hood up with the face showing, the game's mascot pieces on the hood
+const ONESIE = [HOOD, { ...LONG, fab: 'knit' }, { ...legs('toigo_wool_pants'), fab: 'knit' }, gloves()];
+PEOPLE.push(
+  { name: 'man_op', shape: blend({ 'young-maxmuscle-averageweight': 0.45, [Y]: 0.4, 'young-averagemuscle-maxweight': 0.15 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }), skin: 'young_caucasian_male', bald: true, wear: [...face('brown', 'eyebrow003'), BALA, { ...LONG, fab: 'canvas' }, { ...JEANS, fab: 'canvas' }, shoes(), gloves()] },
+  { name: 'man_mascot', shape: blend({ [Y]: 0.6, 'young-averagemuscle-maxweight': 0.25, 'young-minmuscle-averageweight': 0.15 }, { 'caucasian-young': 0.6, 'asian-young': 0.2, 'african-young': 0.2 }), skin: 'young_caucasian_male2', wear: [...face('green', 'eyebrow001'), ...ONESIE, TRAINERS] },
+  { name: 'woman_mascot', shape: blend({ [Y]: 0.75, 'young-averagemuscle-maxweight': 0.25 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }, 'female'), skin: 'young_caucasian_female', wear: [...face('brown', 'eyebrow009', 'eyelashes02'), { ...HOOD, wide: 0.56 }, ...ONESIE.slice(1), TRAINERS] }   // (the hood's opening narrower: her ears came through its edge),
+);
+
 // ---- a face of their own for each body: MakeHuman's face shapes (targets/<part>/<name>), mild values so nobody is a
 // caricature; '*' stands for both sides (l- and r-). No one here is modelled on a real person.
 const F = (o) => Object.entries(o).flatMap(([t, w]) => (t.includes('*') ? [[t.replace('*', 'l'), w], [t.replace('*', 'r'), w]] : [[t, w]]));
@@ -100,6 +112,11 @@ FACES.igor = F({ 'head/head-rectangular': 0.6, 'head/head-fat-incr': 0.2, 'nose/
 FACES.pudding = F({ 'head/head-round': 0.5, 'cheek/*-cheek-volume-incr': 0.3, 'nose/nose-scale-vert-decr': 0.3, 'nose/nose-point-up': 0.4, 'nose/nose-scale-horiz-decr': 0.2, 'chin/chin-prominent-decr': 0.3, 'chin/chin-width-decr': 0.2, 'eyes/*-eye-height2-incr': 0.35, 'eyes/*-eye-scale-incr': 0.2, 'ears/*-ear-wing-incr': 0.5, 'mouth/mouth-scale-horiz-decr': 0.2, 'neck/neck-scale-horiz-decr': 0.3 });
 // the boss: no shapes at all. The average head as MakeHuman ships it, on purpose: a generic face, nobody's likeness
 FACES.boss = [];
+
+// the costumes' own faces: the operator's eyes show in the balaclava's slot (a level brow, deep-set eyes); the mascots are two ordinary young people
+FACES.man_op = F({ 'head/head-rectangular': 0.4, 'eyebrows/eyebrows-trans-down': 0.4, 'eyes/*-eye-height2-decr': 0.25, 'nose/nose-hump-incr': 0.3, 'chin/chin-width-incr': 0.4, 'neck/neck-scale-horiz-incr': 0.4 });
+FACES.man_mascot = F({ 'head/head-round': 0.35, 'cheek/*-cheek-volume-incr': 0.2, 'nose/nose-point-up': 0.25, 'nose/nose-scale-horiz-incr': 0.2, 'mouth/mouth-angles-up': 0.35, 'mouth/mouth-scale-horiz-incr': 0.2, 'eyes/*-eye-height2-incr': 0.2, 'ears/*-ear-wing-incr': 0.2 });
+FACES.woman_mascot = F({ 'head/head-oval': 0.35, 'nose/nose-scale-horiz-decr': 0.2, 'nose/nose-point-up': 0.2, 'mouth/mouth-angles-up': 0.35, 'mouth/mouth-lowerlip-volume-incr': 0.2, 'cheek/*-cheek-bones-incr': 0.3, 'eyes/*-eye-height2-incr': 0.25, 'chin/chin-width-decr': 0.2 });
 
 // ---- hair: which style each body wears (in place of the one in its spec above). Styles with strands that show.
 const H = (item, o = {}) => ({ item, alpha: true, kind: 'hair', as: 'hair', neutral: true, ...o });

@@ -1307,7 +1307,10 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
           sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D skinMap; uniform vec4 skinB; varying vec3 vGunP;')
             .replace('#include <map_fragment>', '#include <map_fragment>\n\t{ vec4 sk = texture2D(skinMap, vec2((skinB.x - vGunP.z) / skinB.y, (vGunP.y - skinB.z) / skinB.w)); float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = sk.rgb * mix(0.55, 1.35, smoothstep(0.0, 0.5, l)); }');
         };
-        m.customProgramCacheKey = () => 'realgun-skin' + (base.customProgramCacheKey ? base.customProgramCacheKey() : '');
+        const gk = tex.userData.glow; if (gk) {   // a Mythic finish: its veins glow in the same side-on paint as the colour (the real models dropped the glow: only the built guns' material carried it)
+          glowify(m, gk, 0.7); const pc = m.onBeforeCompile; m.onBeforeCompile = (sh, rr) => { pc(sh, rr); sh.uniforms.skinGO = { value: gk.offset };
+            sh.fragmentShader = sh.fragmentShader.replace('uniform sampler2D skinMap;', 'uniform sampler2D skinMap; uniform vec2 skinGO;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= texture2D(emissiveMap, vec2((skinB.x - vGunP.z) / skinB.y, (vGunP.y - skinB.z) / skinB.w) * 2.0 + skinGO).rgb;'); }; }
+        m.customProgramCacheKey = () => 'realgun-skin' + (gk ? 'g' : '') + (base.customProgramCacheKey ? base.customProgramCacheKey() : '');
         o.material = m;
       };
       src.traverse(paint); if (hands) for (const part of [ud.slide, ud.pump]) if (part) part.traverse(paint);   // the slide and the forend are painted with the gun (they were left bare steel in first person); magazine, bolt and cylinder stay bare

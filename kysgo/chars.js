@@ -161,10 +161,15 @@ const HAT_UP = 0.11, HAT_BACK = 0.03, HAT_FIT = 0.94;
 // 0.33 (hair 0.345), ears at 0.225 and 9.5 cm out, the skull's middle 3.5 cm forward of the head bone. A hat's rim goes
 // where the head is as wide as the rim (higher up, where the skull narrows, it reads as floating): a cap's rim and a
 // toque's band a finger above the brows, a cone's brim there too with the head inside it, a beret as a soft cap over the
-// crown (it was a flat disc), a headset's cups on the ears, curlers in the hair.
-const PHAT = { cap: [0.036, -0.022, 0.95], toque: [-0.002, -0.025, 1.1], cone: [0.002, -0.035, 1.18], beret: [-0.081, -0.035, 0.73, 1.33, 0.81], headset: [0.127, -0.02, 0.76], curlers: [0.01, -0.022, 0.95], ...(globalThis.__PHAT || {}) }, PHAT0 = [0, 0, 1];
+// crown (it was a flat disc), a headset's cups on the ears, curlers in the hair. The mascot pieces (swirl, beak, stem) and the dunce cap are drawn
+// to the person's head in hat() itself (PM), so they take no lift; the helmet's is the gear helmet's [up, forward, size]; the shemagh and the balaclava are knitted into the body (tools/people BALA).
+const PHAT = { cap: [0.036, -0.022, 0.95], toque: [-0.002, -0.025, 1.1], cone: [0.002, -0.035, 1.18], beret: [-0.081, -0.035, 0.73, 1.33, 0.81], headset: [0.127, -0.02, 0.76], curlers: [0.01, -0.022, 0.95], bun: [0.045, -0.03, 0.9], swirl: [0, 0, 1], beak: [0, 0, 1], stem: [0, 0, 1], dunce: [0, 0, 1], helmet: [0.116, -0.032, 0.76], shemagh: [0, 0, 1], balaclava: [0, 0, 1], ...(globalThis.__PHAT || {}) }, PHAT0 = [0, 0, 1];
 // the squad's own pieces on a person's head: the hot dog's bun against the hood; a cap and the fur hat are drawn to the head's own measure (hat()), so they take no fit
 const PHAT_OWN = { ushanka: [0, 0, 1], bun: [0.045, -0.03, 0.9], cap: [0, 0, 1], ...(globalThis.__PHAT_OWN || {}) }, phatOf = (L) => PHAT_OWN[L.ushanka ? 'ushanka' : L.hat] || PHAT[L.hat];
+// where a mascot's pieces go on the onesie's hood, in the head group's own frame (PHAT0): its crown, the brow edge of its opening, how far forward that edge is, the top of a full head of hair
+const PM = { crown: 0.322, brow: 0.25, front: -0.108, hair: 0.385, ...(globalThis.__PM || {}) };
+// a helmet on a person (over the operator's balaclava): [up, forward, size] for the gear helmet built for the small head, and the smoked visor that hangs from it
+const HELM_P = PHAT.helmet, VEST_P = [-0.065, -0.045, 1.06, 1.12, 0.92, ...(globalThis.__VEST_P || [])].slice(-5);
 const HUMAN_HATS = new Set(['balaclava', 'helmet', 'shemagh', 'none', undefined]);
 // A costume that is a person in ordinary clothes with their own hat or hair (a cardigan and curlers, chef's whites), or
 // in nothing but a pair of trunks. They used to be the armoured soldier painted in the costume's colours, which read as
@@ -584,8 +589,13 @@ export function makeSoldier(look, team, hq = true) {
   const bomb = L.bombvest ? gearMesh(bombVestParts()) : null; if (bomb) { chest.add(bomb); chest.visible = true; }
   const chain = L.chains && human ? gearMesh(chainParts(!!person)) : null; if (chain) { chest.add(chain); chest.visible = true; vest.visible = false; }   // (the human never shows the strap-on vest: it has its own)
   const helm = gearMesh(helmetParts(team)); helm.visible = false; head.add(helm);
+  // a masked operator on a person body (the SWAT, the shemagh, the Mythics): the plate carrier and the helmet are worn, fitted to this body (they were built for the small soldier)
+  const carrier = person && (L.hat === 'helmet' || L.hat === 'shemagh' || L.hat === 'balaclava') && !L.glow ? gearMesh(vestParts(team, L.gear ? GEAR[L.gear] : null)) : null;
+  if (carrier) { carrier.position.set(0, VEST_P[0], VEST_P[1]); carrier.scale.set(VEST_P[2], VEST_P[3], VEST_P[4]); chest.add(carrier); chest.visible = true; vest.visible = false; }
+  if (person && L.hat === 'helmet') { const hp = new THREE.Group(); hp.position.set(0, HELM_P[0], HELM_P[1]); hp.scale.setScalar(HELM_P[2]); hp.add(gearMesh(helmetParts(team, L.gear ? GEAR[L.gear] : null))); head.add(hp);
+    if (L.visor) { const vm = new THREE.Mesh(new THREE.SphereGeometry(0.172, 24, 8, Math.PI * 1.25, Math.PI * 0.5, Math.PI * 0.41, Math.PI * 0.15), new THREE.MeshStandardMaterial({ color: 0x0c0e12, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.7, side: THREE.DoubleSide })); vm.position.set(0, 0.165, 0.012); hp.add(vm); } }   // (a smoked face shield, the shell's own curve, from the brim down to the nose)
   const headCol = L.hat === 'balaclava' || (human && !bareHead && !L.hat) ? (L.hatColor || '#22231f') : L.hat === 'helmet' ? (L.hatColor || '#2a3646') : L.head || '#c89a74', armCol = L.arms || L.body || (team === 'CT' ? '#3c4e66' : '#7a6a4a');   // what a severed piece looks like (gore)
-  const r = { soldier: true, headCol, armCol, human, humanHelm, ownHat: hatOn && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, chain, tpKey: '', over: null, t: 0, dieDone: false };
+  const r = { soldier: true, carrier, headCol, armCol, human, humanHelm, ownHat: hatOn && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, chain, tpKey: '', over: null, t: 0, dieDone: false };
   if (person) { r.person = { n: pn, bones, root, opts: pOpts, meshes: person }; r.personLod = person[0].userData.lod; }   // (personLevel changes the level in place)
   // where the head and hand sit relative to their bones at rest: lets props follow the animated bones
   g.updateMatrixWorld(true);
@@ -1263,9 +1273,8 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     const f = -(vx * sy) - vz * cy, side = vx * cy - vz * sy;   // speed along where they face, and to their right
     if (r.rootS) r.root.scale.copy(r.rootS); else r.rootS = r.root.scale.clone();   // emotes may squash the whole body: reset first
     if (emote) {
-      const a = emote.anim, BASE = { dance: 'dance', floss: 'dance', chicken: 'dance', griddy: 'run', twerk: 'crouch', sit: 'crouch', zombie: 'walk', tbag: Math.floor(r.t * 5) % 2 ? 'crouch' : 'idle', lmao: 'crouch' };
-      base(r, BASE[a] || 'idle', a === 'chicken' ? 1.3 : a === 'griddy' ? 1.7 : a === 'zombie' ? 0.45 : 1);
-      if (a === 'tbag') { const ac = r.act[r.base]; if (ac) ac.time = 0.5; }
+      const a = emote.anim;
+      base(r, EMOTE_CLIP[a] || 'idle', a === 'chicken' ? 1.3 : a === 'zombie' ? 0.45 : 1);
     }
     else if (air) base(r, 'jump');
     else if (r.kneel > 0.5) base(r, 'crouchWalk', 0);   // down on a knee over the bomb
@@ -1335,7 +1344,10 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
       legs(r, _v, rest, cr, Math.hypot(vx, vz) > 0.3 || Math.abs(vy) > 2.2);   // knees forward, hips over the feet (the pelvis set to the stance inside)
       _v.set(1, 0, 0).applyQuaternion(r.g.getWorldQuaternion(_q2.identity()));
       trunk(r, pitch, prone);   // the back, the collar bones and the head
-    } else if (B.Head) turnWorld(B.Head, _v, p * 0.15);
+    } else if (emote.anim !== 'tpose') {   // an emote: the body stands (or squats) the way it does without one, legs solved and the back and head set, then the emote poses on top (on the raw clip the knees bent backwards, the legs crossed and the body leaned 41 degrees back)
+      const a = emote.anim, sq = a === 'tbag' && Math.floor(emote.t * 5) % 2 === 1;
+      stanceStep(r, dt, 'none', gunCat, 0, sq, false, 0, 0, false); legs(r, _v, 0, sq, !!EMOTE_CLIP[a]); _v.set(1, 0, 0).applyQuaternion(r.g.getWorldQuaternion(_q2.identity())); trunk(r, 0, 0);
+    }
     if (lean && !emote) {   // leaning (Q / E while aimed in): the spine rolls about the facing direction
       _fw.set(0, 0, -1).applyQuaternion(r.g.getWorldQuaternion(_q2.identity()));
       for (const n of ['Spine', 'Spine1', 'Spine2']) if (B[n]) turnWorld(B[n], _fw, lean * 0.165);   // (29 degrees of side bend in the back, the rest from the pelvis: a back bends ~30 to the side)
@@ -1357,7 +1369,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
       f.t -= dt;
     }
     if (!emote) limitJoints(r);
-    if (emote) emotePose(r, emote, _v);
+    if (emote) { emotePose(r, emote, dt); limitJoints(r); }   // (whatever an emote asks of the back and the neck, they stay inside a person's range)
   }
   // the gun: shouldered for rifles, held out in both hands for pistols, pointing where the player aims. The animation
   // drives legs, hips and spine; the arms are then solved onto the gun (right hand on the grip, left on the foregrip),
@@ -1757,35 +1769,70 @@ function reloadMag(r, cat) {
   r.tpMag.position.copy(h.lerp(m, 0.5)); r.g.worldToLocal(r.tpMag.position);
   B.LeftHand.getWorldQuaternion(_q); r.g.getWorldQuaternion(_q2).invert(); r.tpMag.quaternion.copy(_q2.multiply(_q));
 }
-// emotes the clips don't cover: a few big readable poses built from world-axis bone turns
-function emotePose(r, e, rightIn) {
-  // the poses were authored when the model stood turned round: keep their axes (forward = the body's front, "right" = its left side)
-  const right = rightIn.clone().negate(), B = r.bones, t = e.t, s = Math.sin, up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3().crossVectors(up, right).negate();
-  switch (e.anim) {
-    case 'wave': turnWorld(B.RightArm, fwd, -2.3); turnWorld(B.RightForeArm, fwd, -0.6 + s(t * 10) * 0.5); break;
-    case 'salute': turnWorld(B.RightArm, fwd, -1.7); turnWorld(B.RightForeArm, up, 2.2); break;
-    case 'flex': turnWorld(B.LeftArm, fwd, 1.5); turnWorld(B.RightArm, fwd, -1.5); turnWorld(B.LeftForeArm, fwd, 1.6 + s(t * 6) * 0.15); turnWorld(B.RightForeArm, fwd, -1.6 - s(t * 6) * 0.15); break;
-    case 'tpose': for (const a of Object.values(r.act)) a.stop(); r.base = ''; break;
-    case 'dab': turnWorld(B.LeftArm, fwd, 2.2); turnWorld(B.RightArm, fwd, -0.6); turnWorld(B.RightForeArm, up, 2); turnWorld(B.Head, right, 0.6); break;
-    case 'cry': turnWorld(B.LeftArm, right, -1.9); turnWorld(B.RightArm, right, -1.9); turnWorld(B.LeftForeArm, right, -1.6); turnWorld(B.RightForeArm, right, -1.6); turnWorld(B.Head, right, 0.5 + s(t * 14) * 0.08); break;
-    case 'fart': turnWorld(B.Spine, right, 0.6); turnWorld(B.Head, right, -0.4); break;
-    case 'worm': turnWorld(B.Hips, right, -1.35 - s(t * 7) * 0.2); break;
-    case 'twerk': {   // on purpose like a cheap phone-filter twerk: choppy 7 fps, the whole body squashing, random glitch twitches
-      const q = Math.floor(t * 7) / 7, b = s(q * 31);
-      turnWorld(B.Spine, right, 0.95); turnWorld(B.Spine1, right, 0.25); turnWorld(B.Hips, right, -0.3 + b * 0.38); turnWorld(B.Hips, up, s(q * 13) * 0.25);
-      turnWorld(B.LeftArm, right, -1.1); turnWorld(B.RightArm, right, -1.1); turnWorld(B.LeftForeArm, right, -0.4); turnWorld(B.RightForeArm, right, -0.4);
-      r.root.scale.set(r.rootS.x * (1 - b * 0.07), r.rootS.y * (1 + b * 0.13), r.rootS.z * (1 - b * 0.07));
-      if ((t % 1.7) < 0.14) turnWorld(B.Head, up, Math.PI);   // the filter glitches: head spins round for a frame or two
-      if ((t % 2.3) < 0.1) r.root.scale.multiplyScalar(1.25);
-      break;
+// emotes. A few ride a clip of their own (the dance, the chicken, the zombie's shuffle); the rest stand on the solved
+// legs and are posed here: the hands are placed in the body's own frame (right, up, forward, from the shoulder, the head,
+// the chest or the hips) and the arms solved onto them with the same hinged elbows and shared forearm twist as a gun hold,
+// so no elbow bends backwards and no forearm wrings. The old poses were turns about the world axes, authored when the
+// model faced the other way: a wave crossed the arm over the face, a spin twisted the spine 180 degrees on the hips, the
+// zombie's head lay on its shoulder. Seated and lying emotes lower the hips to the floor and solve the legs onto feet
+// placed on it; a roll or a spin turns the whole body at the hips, never the back against the pelvis.
+const EMOTE_CLIP = { dance: 'dance', chicken: 'dance', zombie: 'walk' };
+function emotePose(r, e, dt) {
+  const B = r.bones, t = e.t, s = Math.sin, a = e.anim; if (!B.Hips || !B.RightArm || !B.LeftArm || a === 'tpose') { if (a === 'tpose') { for (const x of Object.values(r.act)) x.stop(); r.base = ''; } return; }
+  const { rt, fw, up } = bodyAxes(r); fw.y = 0; fw.normalize();
+  const W = (n) => B[n].getWorldPosition(V()), P = (o, x, y, z) => V().copy(o).addScaledVector(rt, x).addScaledVector(up, y).addScaledVector(fw, z);
+  const ground = r.g.getWorldPosition(V()).y;
+  // seated on the floor: the hips come down to it and the legs are solved onto feet set out in front, knees up
+  const seat = a === 'sit' || a === 'worm' || a === 'lmao';
+  if (seat) {
+    const hp = W('Hips'), scoot = a === 'worm' ? s(t * 5) * 0.07 : 0, want = P(V().set(hp.x, ground + 0.13, hp.z), 0, 0, -0.16 + scoot);
+    B.Hips.parent.worldToLocal(want); B.Hips.position.copy(want); B.Hips.updateMatrixWorld(true);
+    turnWorld(B.Hips, rt, 0.3 - (a === 'worm' ? s(t * 5) * 0.08 : 0));   // sitting back on the seat bones (upright on them the thighs had to fold 20 degrees past a hip's range to keep the knees up)
+    for (const [sd, sx] of [['Right', 1], ['Left', -1]]) { const hip = W(sd + 'UpLeg'), ft = P(V().set(hip.x, ground + 0.08, hip.z), sx * (a === 'sit' ? 0.2 : 0.12), 0, a === 'lmao' ? 0.62 : 0.66 + (a === 'worm' ? -scoot * 0.5 : 0));
+      ik2(B[sd + 'UpLeg'], B[sd + 'Leg'], B[sd + 'Foot'], ft, P(hip, sx * 0.25, 0.45, 0.6), r, HINGE.Leg); }
+    if (a === 'lmao') {   // rolled onto the back laughing: the whole body tips back about the hips and rocks from side to side, the knees up and kicking
+      turnWorld(B.Hips, rt, 1.05 + s(t * 9) * 0.06); turnWorld(B.Hips, fw, s(t * 4.2) * 0.38);
+      for (const [sd, ph] of [['Right', 0], ['Left', 1.9]]) turnWorld(B[sd + 'Leg'], rt, -0.25 * (0.5 + 0.5 * s(t * 11 + ph)));
     }
-    case 'griddy': turnWorld(B.LeftArm, right, -1.2 + s(t * 11) * 0.7); turnWorld(B.RightArm, right, -1.2 - s(t * 11) * 0.7); turnWorld(B.Spine, right, 0.35); turnWorld(B.Head, right, s(t * 22) * 0.12); break;
-    case 'headbang': turnWorld(B.Spine2, right, 0.25 + s(t * 15) * 0.3); turnWorld(B.Head, right, 0.3 + s(t * 15) * 0.5); turnWorld(B.RightArm, fwd, -2.2); turnWorld(B.RightForeArm, up, 1.4); break;   // devil horns up
-    case 'heli': turnWorld(B.LeftArm, fwd, 1.4); turnWorld(B.RightArm, fwd, -1.4); turnWorld(B.Spine, up, (t * 14) % (Math.PI * 2)); break;
-    case 'clap': { const c2 = Math.max(0, s(t * 2.6)); turnWorld(B.LeftArm, right, -1.3); turnWorld(B.RightArm, right, -1.3); turnWorld(B.LeftArm, up, -0.6 + c2 * 0.55); turnWorld(B.RightArm, up, 0.6 - c2 * 0.55); break; }
-    case 'zombie': turnWorld(B.LeftArm, right, -1.5); turnWorld(B.RightArm, right, -1.5); turnWorld(B.Head, fwd, 0.5 + s(t * 2) * 0.15); turnWorld(B.Spine, fwd, s(t * 3) * 0.12); break;
-    case 'sit': turnWorld(B.Hips, right, 0.5); turnWorld(B.Spine, right, -0.3); turnWorld(B.LeftArm, right, -0.7); turnWorld(B.RightArm, right, -0.7); turnWorld(B.Head, up, s(t * 0.8) * 0.4); break;
-    case 'lmao': turnWorld(B.Hips, fwd, (t * 5) % (Math.PI * 2)); turnWorld(B.Spine, right, 0.8); turnWorld(B.LeftArm, right, -1.6); turnWorld(B.RightArm, right, -1.6); turnWorld(B.Head, right, s(t * 18) * 0.2); break;
+  }
+  if (a === 'twerk') {   // a low squat, feet wide where they stand, knees out over the toes (the game's crouch is a kneel: one knee went to the floor)
+    const ft = { Right: W('RightFoot'), Left: W('LeftFoot') }, q = Math.floor(t * 7) / 7, hp = W('Hips').addScaledVector(up, -0.3 + s(q * 31) * 0.04).addScaledVector(fw, -0.06);
+    B.Hips.parent.worldToLocal(hp); B.Hips.position.copy(hp); B.Hips.updateMatrixWorld(true);
+    for (const [sd, sx] of [['Right', 1], ['Left', -1]]) { const hip = W(sd + 'UpLeg'); ik2(B[sd + 'UpLeg'], B[sd + 'Leg'], B[sd + 'Foot'], ft[sd].addScaledVector(rt, sx * 0.06), P(hip, sx * 0.35, 0, 0.6), r, HINGE.Leg); }
+  }
+  if (a === 'heli') turnWorld(B.Hips, up, (t * 9) % (Math.PI * 2));   // spinning on the spot: the whole body turns, feet and all
+  if (a === 'fart' || a === 'twerk') { const k = a === 'fart' ? 0.22 : 0.62; for (const n of ['Spine', 'Spine1']) if (B[n]) turnWorld(B[n], rt, -k * 0.5); }   // bent forward over the knees
+  if (a === 'twerk') { const q = Math.floor(t * 7) / 7, b = s(q * 31); turnWorld(B.Hips, up, s(q * 13) * 0.2); r.root.scale.set(r.rootS.x * (1 - b * 0.05), r.rootS.y * (1 + b * 0.08), r.rootS.z * (1 - b * 0.05)); }   // the cheap phone filter: choppy 7 fps, the whole body squashing (the frame where the head spun round on the neck is gone)
+  if (a === 'headbang') { if (B.Spine2) turnWorld(B.Spine2, rt, -(0.12 + s(t * 13) * 0.16)); }
+  if (a === 'fart') turnWorld(B.Hips, fw, s(t * 3) * 0.06);
+  r.g.updateMatrixWorld(true);
+  // the arms: hanging free first (both), then the emote's hands where it wants them
+  armsFree(r, dt, 0);
+  const H = W('Head'), C = B.Spine2 ? W('Spine2') : W('Spine1'), Hp = W('Hips'), Sh = { Right: W('RightArm'), Left: W('LeftArm') };
+  if (a === 'heli') { rt.copy(Sh.Right).sub(Sh.Left).setY(0).normalize(); fw.crossVectors(up, rt); }   // spinning: the body's own right and front, not the facing it started from (the arms were held still while the body turned under them)
+  const arm = (sd, tgt, pole, fist = 0.5, fdir = null, palm = null) => { const sx = sd === 'Right' ? 1 : -1, A = B[sd + 'Arm'], F = B[sd + 'ForeArm'], Hd = B[sd + 'Hand']; ik2(A, F, Hd, tgt, pole, r, HINGE[sd]);
+    const fd = V().copy(Hd.getWorldPosition(_t1)).sub(F.getWorldPosition(_t2)).normalize(); orientHand(r, sd, fdir || fd, palm || V().copy(rt).multiplyScalar(-sx)); shareTwist(r, sd); curlHand(r, sd, fist, fist < 0.9); };
+  const both = (f) => { for (const [sd, sx] of [['Right', 1], ['Left', -1]]) f(sd, sx, Sh[sd]); };
+  switch (a) {
+    case 'wave': { const sw = s(t * 9); arm('Right', P(Sh.Right, 0.3 + sw * 0.09, 0.3, 0.08), P(Sh.Right, 0.6, -0.3, -0.1), 0.15, V().copy(up).addScaledVector(rt, sw * 0.45), V().copy(fw)); break; }   // the hand up beside the head, open, palm out, waving side to side from the elbow
+    case 'salute': arm('Right', P(H, 0.07, 0.11, 0.1), P(Sh.Right, 0.7, 0.05, -0.05), 0.05, P(V().set(0, 0, 0), -0.75, 0.25, 0.2).normalize(), V().copy(fw).multiplyScalar(-0.3).addScaledVector(up, -1)); break;   // fingertips to the right brow, the elbow out at shoulder height
+    case 'dab': arm('Right', P(Sh.Right, 0.48, 0.32, 0.12), P(Sh.Right, 0.3, -0.4, -0.3), 0.3); arm('Left', P(H, 0.16, 0.04, 0.24), P(Sh.Left, -0.3, 0.6, 0.6), 0.6); if (B.Head) { turnWorld(B.Head, rt, -0.42); turnWorld(B.Head, up, -0.35); } break;   // one arm thrown up and out, the face ducked into the other elbow
+    case 'cry': both((sd, sx) => arm(sd, P(H, sx * 0.035, 0.02, 0.13), P(Sh[sd], sx * 0.25, -0.6, 0.35), 0.35, up, V().copy(fw).negate())); if (B.Head) turnWorld(B.Head, rt, -(0.35 + s(t * 14) * 0.06)); for (const n of ['RightShoulder', 'LeftShoulder']) if (B[n]) turnWorld(B[n], fw, (n[0] === 'R' ? -1 : 1) * Math.max(0, s(t * 7)) * 0.08); break;   // hands over the eyes, head down, shoulders hitching
+    case 'flex': { const q = 0.03 * s(t * 6); both((sd, sx) => arm(sd, P(Sh[sd], sx * (0.2 - q), 0.25, 0.02), P(Sh[sd], sx * 0.7, -0.05, -0.1), 1)); break; }   // a double biceps: elbows out at shoulder height, fists up by the ears, squeezing
+    case 'floss': { const ph = s(t * 7), fb = Math.max(-1, Math.min(1, Math.cos(t * 7) * 4)); both((sd, sx) => arm(sd, P(Hp, ph * 0.36 + sx * 0.06, -0.08, sx * fb * 0.4), P(Sh[sd], sx * 0.4, -0.2, -sx * fb), 0.8)); turnWorld(B.Hips, fw, -ph * 0.1); break; }   // both straight arms swung side to side, one in front of the body and one behind, the hips swinging against them
+    case 'chicken': { const fl = s(t * 12) * 0.3; both((sd, sx) => arm(sd, P(Sh[sd], sx * 0.06, -0.14, 0.06), P(Sh[sd], sx * 0.6, -0.15 + fl, -0.25), 1)); if (B.Head) turnWorld(B.Head, rt, -0.2 * Math.max(0, s(t * 6))); break; }   // wings: fists in the armpits, elbows flapping; the head pecks
+    case 'worm': both((sd, sx) => arm(sd, P(V().set(Hp.x, ground + 0.06, Hp.z), sx * 0.22, 0, -0.3), P(Sh[sd], sx * 0.4, 0, -0.5), 0.1, V().copy(fw).negate().addScaledVector(rt, sx * 0.9).addScaledVector(up, -0.5), V().copy(up).negate().addScaledVector(fw, 0.5))); break;   // sat on the floor, hands planted behind, scooting along on the backside
+    case 'sit': both((sd, sx) => { const kn = W(sd + 'Leg'); arm(sd, P(kn, sx * 0.02, 0.06, 0.04), P(Sh[sd], sx * 0.5, -0.4, 0), 0.4, fw, V().copy(up).negate()); }); if (B.Head) turnWorld(B.Head, up, s(t * 0.8) * 0.4); break;   // sat on the floor, forearms on the knees, looking round
+    case 'lmao': both((sd, sx) => { const sp = W('Spine1'); arm(sd, V().copy(sp).addScaledVector(up, 0.14).addScaledVector(rt, sx * 0.06), V().copy(Sh[sd]).addScaledVector(rt, sx * 0.4).addScaledVector(up, 0.2), 0.6); }); if (B.Head) turnWorld(B.Head, rt, s(t * 18) * 0.12); break;   // holding the belly
+    case 'fart': both((sd, sx) => arm(sd, P(Hp, sx * 0.19, 0.1, 0.02), P(Sh[sd], sx * 0.6, -0.2, -0.2), 0.7, V().copy(up).negate().addScaledVector(rt, -sx * 0.4), V().copy(rt).multiplyScalar(-sx))); if (B.Head) turnWorld(B.Head, up, 0.6 + s(t * 2) * 0.1); break;   // hands on the hips, a little bent, looking back over the shoulder
+    case 'twerk': both((sd, sx) => { const kn = W(sd + 'Leg'); arm(sd, P(kn, sx * 0.02, 0.08, 0.05), P(Sh[sd], sx * 0.5, -0.1, -0.2), 0.4, V().copy(up).negate(), V().copy(fw).negate()); }); break;   // hands on the knees in the squat
+    case 'griddy': { const ph = s(t * 9); both((sd, sx) => arm(sd, P(Sh[sd], sx * 0.18, -0.38 + sx * ph * 0.12, sx * ph * 0.25), P(Sh[sd], sx * 0.5, -0.2, -0.3), 0.9)); for (const [sd, sx] of [['Right', 1], ['Left', -1]]) { const tap = Math.max(0, sx * ph); if (B[sd + 'Leg']) turnWorld(B[sd + 'Leg'], rt, -tap * 0.5); } break; }   // arms pumping, a heel kicked up on each beat
+    case 'headbang': arm('Right', P(Sh.Right, 0.12, 0.5, 0.12), P(Sh.Right, 0.6, 0.1, -0.1), 0.8, up, V().copy(fw)); if (B.Head) turnWorld(B.Head, rt, -(0.25 + s(t * 13) * 0.3)); break;   // a fist up (horns), the head nodding hard
+    case 'heli': both((sd, sx) => arm(sd, P(Sh[sd], sx * 0.56, 0.03, 0), P(Sh[sd], sx * 0.3, 0, -0.5), 0.1, V().copy(rt).multiplyScalar(sx), V().copy(up).negate())); break;   // arms straight out as it spins
+    case 'clap': { const o = Math.max(0, s(t * 2.6)); both((sd, sx) => arm(sd, P(C, sx * (0.012 + o * 0.13), 0.04, 0.3), P(Sh[sd], sx * 0.5, -0.5, 0), 0.1, fw, V().copy(rt).multiplyScalar(-sx))); break; }   // slow claps in front of the chest
+    case 'zombie': both((sd, sx) => arm(sd, P(Sh[sd], sx * 0.05, -0.08 + sx * s(t * 2) * 0.03, 0.55), P(Sh[sd], sx * 0.3, -0.5, 0.2), 0.3, fw, V().copy(up).negate())); if (B.Head) { turnWorld(B.Head, fw, 0.42 + s(t * 2) * 0.1); turnWorld(B.Head, rt, -0.15); } break;   // arms out in front, the head lolling to one side
+    case 'tbag': break;   // up and down: the squat is the legs' (above)
+    case 'dance': break;   // the clip's own arms
     default: break;
   }
 }
@@ -1929,15 +1976,20 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
   switch (L.hat) {
     case 'bun': if (personHead) { for (const sd of [-1, 1]) add(bunHalf(c, sd), c, sd * 0.118, 0.17, 0.012, 0, 0, -sd * 0.07); break; }   // a soft bread roll each side of the hood, cut face in, stopping above the shoulders (they were two capsules as tall as the head)
       add(new THREE.CapsuleGeometry(0.075, 0.24, 3, 8), c, -0.14, 0.14, 0, 0, 0, 0.1, 1, 1, 0.8); add(new THREE.CapsuleGeometry(0.075, 0.24, 3, 8), c, 0.14, 0.14, 0, 0, 0, -0.1, 1, 1, 0.8); break;
-    case 'swirl': for (let k = 0; k < 3; k++) add(new THREE.TorusGeometry(0.11 - k * 0.028, 0.048 - k * 0.009, 6, 14), c, 0, 0.3 + k * 0.07, 0, Math.PI / 2); add(new THREE.ConeGeometry(0.035, 0.09, 8), c, 0.01, 0.52, 0); break;
+    case 'swirl': if (personHead) {   // on a person in the onesie: a soft brown swirl sewn on top of the hood, in three plump turns and a curled tip, sitting down on the crown
+        for (let k = 0; k < 3; k++) add(new THREE.TorusGeometry(0.074 - k * 0.02, 0.03 - k * 0.006, 10, 24), c, 0, PM.crown + 0.012 + k * 0.042, 0.012 - k * 0.004, Math.PI / 2, 0, k * 0.6);
+        add(new THREE.ConeGeometry(0.022, 0.06, 12), c, 0.005, PM.crown + 0.15, 0.004, 0, 0, -0.35); break; }
+      for (let k = 0; k < 3; k++) add(new THREE.TorusGeometry(0.11 - k * 0.028, 0.048 - k * 0.009, 6, 14), c, 0, 0.3 + k * 0.07, 0, Math.PI / 2); add(new THREE.ConeGeometry(0.035, 0.09, 8), c, 0.01, 0.52, 0); break;
     case 'curlers': if (personHead) {   // rollers set in rows over the skull, each with its hair wound round it (they were five loose bars floating over the head)
         const hc = (L.person && L.person.tint && L.person.tint.hair) || (L.face && L.face.hairColor) || '#cfcfd4', R = 0.129;
         for (const [ph, ths] of [[-0.86, [-0.4, 0.4]], [-0.26, [-0.8, 0, 0.8]], [0.36, [-0.8, 0, 0.8]], [0.98, [-0.4, 0.4]]]) for (const th of ths) for (const [rr, len, col] of [[0.018, 0.07, c], [0.0225, 0.05, hc]]) {
           const g = new THREE.CylinderGeometry(rr, rr, len, 14); g.rotateZ(Math.PI / 2); g.translate(0, R, 0); g.rotateZ(-th); g.rotateX(ph); add(g, col, 0, 0.212, 0); }
         break; }
     case 'curlers': for (let k = 0; k < 5; k++) add(new THREE.CylinderGeometry(0.026, 0.026, 0.1, 8), c, -0.09 + k * 0.045, 0.3, 0.01 - (k % 2) * 0.04, Math.PI / 2); break;
-    case 'beak': add(new THREE.ConeGeometry(0.045, 0.16, 8), c, 0, 0.13, -0.17, -Math.PI / 2); break;
-    case 'stem': add(new THREE.CylinderGeometry(0.016, 0.022, 0.12, 6), c, 0.01, 0.33, 0, 0, 0, -0.2); break;
+    case 'beak': if (personHead) { add(new THREE.ConeGeometry(0.026, 0.085, 12), c, 0, PM.brow - 0.004, PM.front - 0.03, -Math.PI / 2 - 0.25, 0, 0, 1, 1, 0.7); add(new THREE.SphereGeometry(0.026, 12, 8), '#e8e2d8', 0, PM.brow + 0.01, PM.front - 0.004, 0, 0, 0, 1.1, 0.6, 0.6); break; }   // a felt beak sewn on the hood's brow, over the face (the pale cere above it)
+      add(new THREE.ConeGeometry(0.045, 0.16, 8), c, 0, 0.13, -0.17, -Math.PI / 2); break;
+    case 'stem': if (personHead) { add(new THREE.CylinderGeometry(0.014, 0.02, 0.09, 10), c, 0.008, PM.crown + 0.04, 0.008, 0, 0, -0.25); add(new THREE.SphereGeometry(0.016, 8, 6), '#2a1a0a', 0.02, PM.crown + 0.085, 0.008); break; }   // the banana's stem, stuffed felt, on the hood's crown
+      add(new THREE.CylinderGeometry(0.016, 0.022, 0.12, 6), c, 0.01, 0.33, 0, 0, 0, -0.2); break;
     case 'mullet': add(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, onHead ? 0.25 : 0.2, 0.01, 0, 0, 0, onHead ? 0.9 : 1, onHead ? 0.8 : 1, 1); add(new THREE.BoxGeometry(0.2, 0.2, 0.06), c, 0, 0.05, 0.12); break;   // business up front, party in the back
     case 'headset': if (personHead) {   // on a person's head, at its own measure (ears 9.9 cm out, 20.5 cm above this group's origin and 2 cm forward; hair to 35 cm): a padded band over the crown, two cups on the ears, a short boom to the mouth
         const ex = 0.097, ey = 0.205, ez = -0.02, a = ex + 0.022, top = 0.35, b = top - (ey + 0.02), acc = L.body || '#3a8a2a', pad = '#' + new THREE.Color(c).lerp(new THREE.Color('#555'), 0.35).getHexString();
@@ -1984,7 +2036,8 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
         add(shell(), c, 0, 0.16, 0.03, 0, 0, 0, 0.84, 1, 0.98); add(shell(), '#' + new THREE.Color(c).multiplyScalar(0.45).getHexString(), 0, 0.16, 0.03, 0, 0, 0, -0.82, 0.985, 0.96);
         add(new THREE.SphereGeometry(0.128, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.36), c, 0, 0.17, 0.02, 0, 0, 0, 0.98, 1, 1.12);   // the crown, closed over the forehead
       } else add(new THREE.SphereGeometry(0.15, 14, 10), c, 0, 0.16, 0.025, 0, 0, 0, 1.05, 1, 1.05); if (!onHead) add(new THREE.BoxGeometry(0.2, 0.05, 0.06), c, 0.03, 0.24, -0.11, 0, 0, -0.25); break;   // can I speak to your manager
-    case 'dunce': add(new THREE.ConeGeometry(0.125, 0.52, 16), c, 0, 0.47, 0.01); add(new THREE.TorusGeometry(0.122, 0.018, 6, 18), '#e8b820', 0, 0.22, 0.01, Math.PI / 2);   // hazmat hood visor + a dunce cap; purely cosmetic (hitboxes are fixed boxes in weapons.js)
+    case 'dunce': if (personHead) { const hy = duncePos(L); add(new THREE.ConeGeometry(0.086, 0.36, 32, 1, true), c, 0, hy + 0.18, 0.015, -0.08); add(new THREE.TorusGeometry(0.085, 0.01, 8, 32), '#e8b820', 0, hy + 0.002, 0.0, Math.PI / 2 - 0.08); break; }   // a paper dunce cap perched on the hair, tipped back a little
+      add(new THREE.ConeGeometry(0.125, 0.52, 16), c, 0, 0.47, 0.01); add(new THREE.TorusGeometry(0.122, 0.018, 6, 18), '#e8b820', 0, 0.22, 0.01, Math.PI / 2);   // hazmat hood visor + a dunce cap; purely cosmetic (hitboxes are fixed boxes in weapons.js)
       add(new THREE.BoxGeometry(onHead ? 0.17 : 0.2, onHead ? 0.07 : 0.09, 0.03), '#1c2a30', 0, onHead ? 0.195 : 0.14, onHead ? -0.128 : -0.155); break;
     case 'cone': add(new THREE.ConeGeometry(0.11, 0.32, 28), c, 0, 0.38, 0); add(new THREE.CylinderGeometry(0.08, 0.09, 0.03, 28), '#ffffff', 0, 0.36, 0); add(new THREE.BoxGeometry(0.26, 0.02, 0.26), c, 0, 0.22, 0); break;
     case 'beret': add(new THREE.SphereGeometry(0.14, 28, 14), c, 0.02, 0.29, 0, 0, 0, 0.18, 1.12, 0.32, 1.1); break;
@@ -1999,7 +2052,8 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
       add(new THREE.SphereGeometry(0.135, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), c, 0, 0.22, 0); add(new THREE.CylinderGeometry(0.1, 0.1, 0.014, 14), c, 0, 0.26, -0.11, 0, 0, 0, 1.05, 1, 1.1); break;
     default: break;
   }
-  if (L.eyes && onHead) for (const sd of [-1, 1]) { add(new THREE.SphereGeometry(0.036, 10, 7), '#ffffff', sd * 0.046, 0.278, -0.098); add(new THREE.SphereGeometry(0.017, 8, 5), '#111111', sd * 0.046, 0.274, -0.131); }
+  if (L.eyes && personHead) for (const sd of [-1, 1]) { add(new THREE.SphereGeometry(0.027, 14, 10), '#f4f4f0', sd * 0.046, PM.brow + 0.03, PM.front + 0.006, 0, 0, 0, 1, 1, 0.55); add(new THREE.SphereGeometry(0.012, 10, 7), '#111111', sd * 0.046 + sd * 0.004, PM.brow + 0.024, PM.front - 0.008, 0, 0, 0, 1, 1, 0.5); }   // two googly felt eyes on the hood above the face (a kigurumi's, not the wearer's)
+  else if (L.eyes && onHead) for (const sd of [-1, 1]) { add(new THREE.SphereGeometry(0.036, 10, 7), '#ffffff', sd * 0.046, 0.278, -0.098); add(new THREE.SphereGeometry(0.017, 8, 5), '#111111', sd * 0.046, 0.274, -0.131); }
   else if (L.eyes) for (const sd of [-1, 1]) { add(new THREE.SphereGeometry(0.04, 10, 7), '#ffffff', sd * 0.05, 0.15, -0.13); add(new THREE.SphereGeometry(0.019, 8, 5), '#111111', sd * 0.05, 0.15, -0.168); }
   for (const m of extra) if (m) head.add(m);
   if (!parts.length) return;
@@ -2008,11 +2062,16 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
   for (const p of parts) { if (!p.attributes.normal) p.computeVertexNormals(); const k = p.attributes.position.count; /* each shape keeps its own round normals: recomputed corner by corner, every hat was a faceted block */ pos.set(p.attributes.position.array, o * 3); nor.set(p.attributes.normal.array, o * 3); col.set(p.attributes.color.array, o * 3); o += k; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   head.add(new THREE.Mesh(g, hatMat));
-  if (L.hat === 'dunce') head.add(betaTag());
+  if (L.hat === 'dunce') head.add(betaTag(personHead ? duncePos(L) : null));
 }
 // "BETA" on the front of the dunce cap
 let betaMat = null;
-function betaTag() {
+const duncePos = (L) => PM.hair - (L.person && /^woman/.test(L.person.n || L.person) ? 0.1 : 0.03);   // where the paper cap's rim sits on a person's hair (a woman's head is smaller)
+let betaLit = null;
+function betaTag(hy = null) {
+  if (hy !== null) {   // on a person's cap: a small paper label on the cone's own slope, lit like the cap
+    if (!betaLit) { betaTag(); betaLit = litPatch(new THREE.MeshLambertMaterial({ map: betaMat.map, side: THREE.DoubleSide }), 'dyn'); }
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.05), betaLit); m.position.set(0, hy + 0.06, -0.07); m.rotation.order = 'YXZ'; m.rotation.set(-0.31, Math.PI, 0); return m; }
   if (!betaMat) {
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64; const x = cv.getContext('2d');
     x.fillStyle = '#f4f0e6'; x.fillRect(0, 0, 128, 64); x.fillStyle = '#c81e1e'; x.font = '900 46px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('BETA', 64, 34);
@@ -2026,7 +2085,7 @@ function betaTag() {
 // ---- bought gear: kevlar (a plate carrier) and a helmet, shown only while the player has them ----
 export function setGear(r, armor, helmet) { if (!r || !r.chest) return; if (r.model) return; r.vest.visible = armor > 0 && !r.human;   // a real operator already wears his plate carrier and helmet
     // the human has its own plate carrier
-   r.chest.visible = armor > 0 || !!r.bomb || !!r.chain; r.helm.visible = !!helmet && armor > 0 && !r.human;
+   r.chest.visible = armor > 0 || !!r.bomb || !!r.chain || !!r.carrier; r.helm.visible = !!helmet && armor > 0 && !r.human;
   if (r.humanHelm) r.humanHelm.visible = r.humanHelm.userData.worn || (!!helmet && armor > 0 && !r.ownHat); }   // a story character keeps their own hat
 let gearMat = null;
 function rbox(w, h, d, rad = 0.012) {   // a box with rounded edges (pads and plates aren't sharp)
@@ -2050,10 +2109,10 @@ function painted(geo, col, x, y, z, rx = 0, ry = 0, rz = 0) {
   for (let i = 0; i < n; i++) { const k = 0.92 + ((i * 7919) % 17) / 170; arr.set([c.r * k, c.g * k, c.b * k], i * 3); }   // a little unevenness: worn fabric, not plastic
   geo.setAttribute('color', new THREE.BufferAttribute(arr, 3)); return geo;
 }
-const GEAR = { T: { cloth: '#7d6d50', dark: '#4e4433', strap: '#3a3226', metal: '#2a2a28' }, CT: { cloth: '#3f4a3a', dark: '#2a3127', strap: '#22281f', metal: '#1e2124' } };
+const GEAR = { black: { cloth: '#202226', dark: '#16171a', strap: '#121315', metal: '#2e3034' }, snow: { cloth: '#c8ccc6', dark: '#9ea29c', strap: '#8a8e88', metal: '#3a3c3a' }, T: { cloth: '#7d6d50', dark: '#4e4433', strap: '#3a3226', metal: '#2a2a28' }, CT: { cloth: '#3f4a3a', dark: '#2a3127', strap: '#22281f', metal: '#1e2124' } };
 // local frame: the upper spine bone, rig facing -z; y up
-function vestParts(team) {
-  const C = GEAR[team] || GEAR.CT, P = [];
+function vestParts(team, C0 = null) {
+  const C = C0 || GEAR[team] || GEAR.CT, P = [];
   P.push(painted(rbox(0.3, 0.33, 0.05, 0.018), C.cloth, 0, 0.0, -0.14));            // front plate bag
   P.push(painted(rbox(0.3, 0.34, 0.05, 0.018), C.cloth, 0, 0.0, 0.135));            // back plate bag
   for (const sd of [-1, 1]) {
@@ -2073,8 +2132,8 @@ function vestParts(team) {
   return P;
 }
 // local frame: the head bone, the same as the joke hats
-function helmetParts(team) {
-  const C = GEAR[team] || GEAR.CT, P = [];
+function helmetParts(team, C0 = null) {
+  const C = C0 || GEAR[team] || GEAR.CT, P = [];
   P.push(painted(new THREE.SphereGeometry(0.162, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.47), C.cloth, 0, 0.165, 0.012));   // the shell (high cut over the ears)
   P.push(painted(new THREE.TorusGeometry(0.16, 0.009, 5, 28), C.dark, 0, 0.17, 0.012, Math.PI / 2));                      // edge trim
   for (const sd of [-1, 1]) P.push(painted(rbox(0.012, 0.035, 0.12, 0.004), C.metal, sd * 0.158, 0.2, 0.01, 0, 0, sd * 0.15));   // side rails
