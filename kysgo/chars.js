@@ -3,7 +3,7 @@
 // rebuilt here without any loader library. Each player gets its own bones and animation mixer; the mesh, textures and
 // clips are shared. The upper body bends with the player's aim, the gun sits in the right hand, and agents' joke
 // headgear rides on the head bone.
-import { startRagdoll, stepRagdoll, stopRagdoll, ragdollLose } from './ragdoll.js';
+import { startRagdoll, stepRagdoll, stopRagdoll, ragdollLose, ragdollTrack } from './ragdoll.js';
 import * as THREE from '../sdk/three.module.min.js';
 import { litPatch } from './world.js';
 import { glowMask, glowify, gunSurface } from './models.js';
@@ -1242,7 +1242,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     if (!r.dead) { r.dead = true; r.rag = r.rag || { t: 0, force: 1, head: false };
       // the body goes limp (ragdoll.js) from the pose it was in, pushed by the round's real momentum; past the tier's
       // number of bodies falling at once (or with no world yet), the death clip as before
-      if (RAG.W && r.model && ragActive() < RAG.cap) { const g = r.rag; if (startRagdoll(r, RAG.W, { dir: g.dir, imp: g.imp || 0, at: g.at || 'Chest', vel: g.vel, lost: r.lost })) RAG.live.add(r); }
+      if (RAG.W && (r.model || (r.bones && !r.noRag)) && ragActive() < RAG.cap) { const g = r.rag;   /* every body with the soldier's bones: the standard agents, the people and the built costumes (it used to be the standard agents alone: everyone else played the death clip) */ if (startRagdoll(r, RAG.W, { dir: g.dir, imp: g.imp || 0, at: g.at || 'Chest', vel: g.vel, lost: r.lost, blast: g.blast })) RAG.live.add(r); }
       if (!r.rd) { for (const a of Object.values(r.act)) a.stop(); const d = r.act.die; d.reset(); d.setLoop(THREE.LoopOnce); d.clampWhenFinished = true; d.timeScale = DIE_SPEED[r.rag.zone] || 1; d.play(); r.base = 'die'; }
     }
   } else {
@@ -1403,7 +1403,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   r.restGrip = false; r.wrapL = r.wrapR = null;
   if (r.reloadT > 0) r.reloadT -= dt;
   if (!r.dead && !emote && B.Head) limitJoints(r, NECK_ROM);   // the neck and head inside a person's range, whatever the holds asked of them
-  if (r.wound && !emote) woundPose(r, dt, ik2, turnWorld, rotateWorld);   // hit: a hand to the wound, a body that gives at the knees (hurt.js)
+  if (r.wound && !emote) { woundPose(r, dt, ik2, turnWorld, rotateWorld); if (r.wound.fd > 0 && !r.rd) ragdollTrack(r, dt); }   // hit: a hand to the wound, a body that gives at the knees (hurt.js); while it folds, where its joints are is noted, so the limp body starts with their speed
   // head props follow the head bone
   if (B.Spine2 && r.chest.visible) {   // the vest rides the upper spine
     B.Spine2.getWorldPosition(_v); r.g.worldToLocal(_v); r.chest.position.copy(_v);
