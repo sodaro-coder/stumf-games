@@ -68,16 +68,19 @@ export function tvPrefs(S, con = isConsole()) {
 }
 // Each floor is the larger of a desk size and a share of the screen's height (vh), times the player's text size: a TV
 // browser may report 1920x1080 or 960x540 CSS pixels for the same screen, and vh keeps the type the same size on the
-// glass either way (at 1080 lines: 1.6vh = 17 px, 1.75vh = 19 px, 1.9vh = 20.5 px, 2.15vh = 23 px, before the 1.15 Auto size).
+// glass either way. At 1080 lines with Auto (x1.15): small print 1.75vh = 21.7 px, body 1.9vh = 23.6 px, labels 2.05vh =
+// 25.5 px, titles 2.35vh = 29 px; the top bar's one-word tabs 1.6vh = 19.9 px so that thirteen of them fit across. On a 55"
+// screen at 3 m one CSS pixel at 1080 lines is about 0.73 arcminutes, so 23.6 px type has capitals about 12 arcminutes
+// tall (the old 13-16 px floors: 7-8). TV guidance asks for about 24 px at 1080 for body text; Largest (x1.3) gets 26.7 px.
 // Rules elsewhere that are !important (the PC top bar shrinks its labels with the window) are matched with !important here,
 // and inline small print (font-size:9-12px written on an element) gets the same floor through an attribute match.
 const TV_CSS = `html.kc-tvsafe{background:#000}html.kc-tvsafe body{width:100vw;height:100vh;transform:scale(var(--kc-k,1));transform-origin:50% 50%;overflow:hidden}
 html.kc-tvsafe body>.kc-full,html.kc-tvsafe body>.cs-scope,html.kc-tvsafe body>.cs-ads,html.kc-tvsafe body>.cs-flash,html.kc-tvsafe body>.cs-hurt{transform:scale(var(--kc-inv,1));transform-origin:50% 50%}
 html.kc-tvsafe .cs-menu{box-shadow:0 0 0 100vmax #0b0e13}html.kc-tvsafe .cs-modal{box-shadow:0 0 0 100vmax rgba(0,0,0,.7)}html.kc-tvsafe .sc-card{box-shadow:0 0 0 100vmax #05070b}
-body.kc-tv{--kc-s:max(calc(13px*var(--kc-f,1)),calc(1.6vh*var(--kc-f,1)));--kc-m:max(calc(14px*var(--kc-f,1)),calc(1.75vh*var(--kc-f,1)));--kc-l:max(calc(15px*var(--kc-f,1)),calc(1.9vh*var(--kc-f,1)));--kc-xl:max(calc(17px*var(--kc-f,1)),calc(2.15vh*var(--kc-f,1)))}
+body.kc-tv{--kc-nav:max(calc(13px*var(--kc-f,1)),calc(1.6vh*var(--kc-f,1)));--kc-s:max(calc(13px*var(--kc-f,1)),calc(1.75vh*var(--kc-f,1)));--kc-m:max(calc(14px*var(--kc-f,1)),calc(1.9vh*var(--kc-f,1)));--kc-l:max(calc(15px*var(--kc-f,1)),calc(2.05vh*var(--kc-f,1)));--kc-xl:max(calc(17px*var(--kc-f,1)),calc(2.35vh*var(--kc-f,1)))}
 body.kc-tv .cs-btn{min-height:max(44px,4.4vh);padding:10px 18px;font-size:var(--kc-l,calc(15px*var(--kc-f,1)))}body.kc-tv .cs-tile{transform-origin:center}
 body.kc-tv .cs-small{font-size:var(--kc-m,calc(14px*var(--kc-f,1)))}body.kc-tv .cs-h{font-size:var(--kc-l)}body.kc-tv .cs-sec,body.kc-tv .cs-tabs button,body.kc-tv .cs-seg button,body.kc-tv .cs-panel2 h3{font-size:var(--kc-m)}
-body.kc-tv .cs-nav button,body.kc-tv .cs-menu .cs-nav button span,body.kc-tv .cs-topnav .cs-nav button{font-size:var(--kc-s)!important;letter-spacing:.04em!important}body.kc-tv .cs-tag,body.kc-tv .cs-tile .st,body.kc-tv .cs-tile .eq{font-size:var(--kc-s)}
+body.kc-tv .cs-nav button,body.kc-tv .cs-menu .cs-nav button span,body.kc-tv .cs-topnav .cs-nav button{font-size:var(--kc-nav)!important;letter-spacing:.04em!important}body.kc-tv .cs-tag,body.kc-tv .cs-tile .st,body.kc-tv .cs-tile .eq{font-size:var(--kc-s)}
 @media (max-width:1500px){body.kc-tv .cs-topnav .cs-nav button{letter-spacing:0!important;padding:0 4px!important}}body.kc-tv .cs-topnav .cs-rank{display:none}body.kc-tv .cs-topnav{height:max(60px,6.6vh)}body.kc-tv .cs-page{top:max(60px,6.6vh)}
 body.kc-tv .cs-tile .w,body.kc-tv .cs-item .w,body.kc-tv .cs-map .nm small{font-size:var(--kc-s)}body.kc-tv .cs-tile .n,body.kc-tv .cs-item .n,body.kc-tv .cs-map .nm,body.kc-tv .cs-case b{font-size:var(--kc-l)}body.kc-tv .cs-tile .pr,body.kc-tv .cs-chip,body.kc-tv .cs-coinbox,body.kc-tv .cs-case span{font-size:var(--kc-m)}
 body.kc-tv .cs-tiles{grid-template-columns:repeat(auto-fill,minmax(max(176px,13vw),1fr))}body.kc-tv .cs-grid{grid-template-columns:repeat(auto-fill,minmax(min(max(170px,12.5vw),100%),1fr))}body.kc-tv .cs-maps{grid-template-columns:repeat(auto-fill,minmax(max(220px,15vw),1fr))}

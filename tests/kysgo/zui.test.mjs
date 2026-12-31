@@ -25,8 +25,8 @@ export default async function () {
   globalThis.getComputedStyle = gcs;
   check('the scroll and the prompt bar are wired into the menu half of the pad loop', /const sc = scroller\(focusEl\)/.test(src) && /showBar\(osk \|\| cur \? '' : promptKey\(focusEl\)\)/.test(src) && /if \(focusEl\) setFocus\(null\); showBar\(''\);/.test(src));
   check('the focus ring is drawn inside boxes in strips that clip (top bar tabs, tabs, buy rows) and lifts tiles as hover does', /\.cs-nav button\.kc-pad-focus[^{]*\{outline-offset:-4px!important/.test(src) && /\.cs-tile\.kc-pad-focus[^{]*\{transform:translateY\(-3px\)/.test(src) && /body\.kc-tv \.kc-pad-focus\{outline-width:4px/.test(src));
-  check('TV type: floors are a share of the screen height (same size on the glass at 1920x1080 or 960x540 CSS pixels)', /--kc-s:max\(calc\(13px\*var\(--kc-f,1\)\),calc\(1\.6vh\*var\(--kc-f,1\)\)\)/.test(tvCss) && /--kc-l:max\(calc\(15px\*var\(--kc-f,1\)\),calc\(1\.9vh/.test(tvCss));
-  check('TV type: the top bar\'s labels get the floor over the PC rule that shrinks them (both !important)', /body\.kc-tv \.cs-topnav \.cs-nav button\{font-size:var\(--kc-s\)!important/.test(tvCss));
+  check('TV type: floors are a share of the screen height (same size on the glass at 1920x1080 or 960x540 CSS pixels)', /--kc-s:max\(calc\(13px\*var\(--kc-f,1\)\),calc\(1\.75vh\*var\(--kc-f,1\)\)\)/.test(tvCss) && /--kc-l:max\(calc\(15px\*var\(--kc-f,1\)\),calc\(2\.05vh/.test(tvCss));
+  check('TV type: the top bar\'s labels get the floor over the PC rule that shrinks them (both !important)', /body\.kc-tv \.cs-topnav \.cs-nav button\{font-size:var\(--kc-nav\)!important/.test(tvCss));
   const ui = read('ui.js'), inl = [...new Set([...ui.matchAll(/style="[^"]*?(font-size:(?:9|10|11|12)px|font:\d{3} (?:10|11|12)px|font:(?:11|12)px)/g)].map((m) => m[1]))];
   check('TV type: every inline small size written in ui.js has a floor', inl.every((f) => tvCss.includes(`[style*="${f}"]`)), inl.filter((f) => !tvCss.includes(`[style*="${f}"]`)).join(' '));
 
