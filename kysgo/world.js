@@ -7,7 +7,7 @@ import { PHYS } from './data.js';
 import { surface, weatherData, wearData } from './textures.js';
 import { raiseBuildings, dressWorld, mergeGeos } from './dress.js';
 import { PVS_TILE, mapHash } from './pvs.js';
-import { bakeLight, bakeKey } from './lightbake.js';
+import { bakeLight, bakeKey, bakeLamps } from './lightbake.js';
 
 export const MATS = {  // surfaces (painted in textures.js): base colour (radar, particles), world size of one texture tile (m), wall-bang density
   sand: { c: [196, 168, 118], s: 3, d: 6 }, sandwall: { c: [214, 186, 136], s: 6, d: 4, trim: 1 },
@@ -167,15 +167,27 @@ LIGHT.wxG = { value: new THREE.Vector4(0.6, 0, 0.6, 0) };
 // moss at the damp foot of walls, 1 = only under open sky, 0]; dirtC = the ground's own dirt, carried up the foot of every wall
 let wearT = null;
 export const wearTex = () => { if (!wearT) { wearT = new THREE.DataTexture(wearData(256), 256, 256, THREE.RGBAFormat, THREE.UnsignedByteType); wearT.wrapS = wearT.wrapT = THREE.RepeatWrapping; wearT.magFilter = THREE.LinearFilter; wearT.minFilter = THREE.LinearMipmapLinearFilter; wearT.generateMipmaps = true; wearT.needsUpdate = true; } return wearT; };
-Object.assign(LIGHT, { wear: { value: null }, depC: { value: new THREE.Vector4(0.5, 0.45, 0.38, 0.9) }, depG: { value: new THREE.Vector4(0.15, 0.1, 0, 0) }, dirtC: { value: new THREE.Color(0.2, 0.16, 0.12) } });
-// the air over the map on screen: [how much the haze brightens towards the sun, how much it thins with height, the height it thins from, 0]
+// lamps: the map's local lights baked onto its floor plan (lightbake.js bakeLamps) and [1 = this map has them, 0, 0, 0]
+Object.assign(LIGHT, { lampTex: { value: null }, lampInfo: { value: new THREE.Vector4(0, 0, 0, 0) }, wear: { value: null }, depC: { value: new THREE.Vector4(0.5, 0.45, 0.38, 0.9) }, depG: { value: new THREE.Vector4(0.15, 0.1, 0, 0) }, dirtC: { value: new THREE.Color(0.2, 0.16, 0.12) } });
+// the air over the map on screen: [how much the haze brightens towards the sun, how much it thins with height, the height
+// it thins from, how much light a metre of air scatters]. Two things add up: the map's own fog between fogNear and fogFar
+// (three's, as every other material draws it) and aerial perspective, which starts at the eye and never ends: a wall
+// 60 m off is a little paler than one at 20 m on the clearest day, and that is most of what tells them apart. Both lie
+// on the ground (rooftops stand clear), pool in ground lower than the map's base, lean cool away from the sun and warm
+// towards it, and glow where you look into the sun. The same on players, guns and props (litPatch) as on walls, so
+// nobody stands out against a hazed wall. kysSun: the sun's direction under whatever name the shader has it.
 LIGHT.fogX = { value: new THREE.Vector4(0, 0, 0, 0) };
 THREE.ShaderChunk.kys_fog = `#ifdef USE_FOG
   {
-    float ff = smoothstep(fogNear, fogFar, vFogDepth) * (1.0 - fogX.y * smoothstep(1.5, 12.0, vWP.y - fogX.z));   // haze lies on the ground: rooftops stand clear of it
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * (1.0 + fogX.x * pow(max(dot(-Vd, sunDir), 0.0), 5.0)), ff);   // and glows where you look towards the sun
+    float fh = vWP.y - fogX.z, thin = 1.0 - fogX.y * smoothstep(1.5, 12.0, fh) + fogX.y * 0.6 * (1.0 - smoothstep(-3.0, 0.5, fh));
+    float ff = clamp((1.0 - (1.0 - smoothstep(fogNear, fogFar, vFogDepth)) * exp(-fogX.w * vFogDepth)) * thin, 0.0, 1.0);
+    float sunA = max(dot(normalize(vWP - cameraPosition), kysSun), 0.0);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * mix(vec3(0.92, 0.97, 1.06), vec3(1.10, 1.03, 0.90), sunA * sunA) * (1.0 + fogX.x * pow(sunA, 5.0)), ff);
   }
 #endif`;
+// the composite's bloom (game.js): [how bright a pixel must be before it glows, 0], set per map in buildWorld: by day the
+// sky, sun glints and lamps glow a little; at night, when everything is dimmer, lamps and lit windows glow properly
+THREE.UniformsLib.kysPost = { bloom: { value: new THREE.Vector2(0.62, 0) } };
 // ---- the world's surface shader: a lean custom one (texture, sky + sun light, baked shadow/AO, fog, tone mapping).
 // Map surfaces cover most of the screen, so this is what decides the frame rate on weak machines: ~3 texture reads
 // and a few multiplies per pixel, versus three's general lighting shader. Bump detail is added on High only.
@@ -198,12 +210,16 @@ const FAST_FS = `varying vec2 vUv; varying vec3 vWP; varying vec3 vWN;
 uniform sampler2D map; uniform sampler2D shTex; uniform sampler2D macroTex; uniform vec4 shInfo; uniform float bakeOn;
 uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyCol; uniform vec3 gndCol; uniform vec3 tint; uniform float mipBias;
 uniform vec4 fogX;
+#define kysSun sunDir
 #ifdef WEATHER
 uniform vec4 wx; uniform vec4 wxG;   // this material's [stains, rain streaks, cracks, takes water]; the map's (LIGHT.wxG)
 uniform sampler2D wearTex; uniform vec4 wy; uniform vec4 wc; uniform vec4 depC; uniform vec4 depG; uniform vec3 dirtC; uniform float hOn;   // (WY, WC, LIGHT.depC...; hOn: the colour map's alpha is a height)
 #endif
 #ifdef EDGE
 varying vec2 vEdge;
+#endif
+#ifdef LAMPS
+uniform sampler2D lampTex;
 #endif
 #ifdef DSHADOW
 uniform sampler2D dsTex0; uniform sampler2D dsTex1; uniform mat4 dsMat0; uniform mat4 dsMat1; uniform vec4 dsInfo; uniform vec4 dsDyn;
@@ -282,7 +298,7 @@ void main() {
     alb *= mix(vec3(1.0), mix(vec3(0.60, 0.58, 0.54), vec3(0.80, 0.50, 0.32), wc.a), min(1.0, streak * 0.8));
     alb *= 1.0 - min(1.0, crack) * 0.5;
     float chip = smoothstep(0.66, 0.8, wr.r + (hgt - 0.5) * 0.3);   // raised texels go first
-    wearK = (1.0 - flatK) * wy.x * min(1.0, wxG.x * 1.2) * max(smoothstep(0.05, 0.01, dTop), chip * (0.15 + 0.85 * smoothstep(0.7, 0.0, dTop)));
+    wearK = (1.0 - flatK) * wy.x * min(1.0, wxG.x * 1.2) * max(1.0 - smoothstep(0.01, 0.05, dTop), chip * (1.0 - 0.85 * smoothstep(0.0, 0.7, dTop)));
     alb = mix(alb, wc.rgb * (0.8 + 0.4 * mac), wearK * 0.85);
     oilK = upK * wy.w * smoothstep(0.7, 0.9, wr.b * 0.7 + wt.g * 0.3);
     alb *= 1.0 - 0.5 * oilK - 0.35 * upK * wy.w * wr.a * smoothstep(0.3, 0.55, mac);
@@ -291,7 +307,7 @@ void main() {
   vec3 N = normalize(vWN);
   if (!gl_FrontFacing) N = -N;
   #ifdef EDGE
-  if (abs(vWN.y) < 0.5) N = normalize(N + vec3(0.0, 0.8, 0.0) * smoothstep(0.03, 0.0, vEdge.x));   // a wall's top arris is not a knife edge: its last 3 cm turn up to the sky
+  if (abs(vWN.y) < 0.5) N = normalize(N + vec3(0.0, 0.8, 0.0) * (1.0 - smoothstep(0.0, 0.03, vEdge.x)));   // a wall's top arris is not a knife edge: its last 3 cm turn up to the sky
   #endif
   vec3 Vd = cameraPosition - vWP; float dist = length(Vd); Vd /= max(dist, 1e-4);
   float rough = 0.85;
@@ -319,7 +335,7 @@ void main() {
     #endif
     #ifdef DETAIL
     float df = 1.0 - smoothstep(3.0, 12.0, dist);   // close up: fine grit and pores on everything
-    if (df > 0.0) txy += (texture2D(dMap, vUv * 7.0).rg * 2.0 - 1.0) * 0.55 * df;
+    if (df > 0.0) txy += (texture2D(dMap, vUv * 7.0).rg * 2.0 - 1.0) * 0.55 * df * smoothstep(0.15, 0.6, nm.b);   // (a polished floor has no grit: on one it only made the reflections sparkle)
     #endif
     vec3 dp1 = dFdx(vWP), dp2 = dFdy(vWP); vec2 duv1 = dFdx(vUv), duv2 = dFdy(vUv);
     vec3 p2 = cross(dp2, N), p1 = cross(N, dp1);
@@ -331,14 +347,14 @@ void main() {
   vec4 bk = texture2D(shTex, (vWP.xz + vWN.xz * 0.3) * shInfo.xy);
   float floorY = bk.b * 16.0 - 2.0;
   float shH = bk.r * 16.0 - 2.0, vis = smoothstep(shH - 0.05, shH + 0.16, vWP.y), ao = 1.0;
-  if (vWN.y > 0.5) ao = bk.g; else if (vWN.y > -0.5) {
+  if (vWN.y > 0.5) ao = bk.g * (0.55 + 0.45 * bk.g); else if (vWN.y > -0.5) {   // (floors: the crease along a wall and under a barrel goes properly dark)
     ao = mix(0.45, 1.0, smoothstep(0.0, 1.4, vWP.y - floorY));
     #ifdef WEATHER
     // the ground's dirt up the foot of the wall, higher in the joints and where the clumps mask says; a darker line where wall meets floor
     foot = min(foot, mix(4.0, max(vWP.y - floorY, 0.0), bakeOn));
-    riseK = wy.y * smoothstep(0.25 + wr.b * 0.9, 0.0, foot + (hgt - 0.5) * 0.3) * min(1.0, 0.4 + wxG.x);
+    riseK = wy.y * (1.0 - smoothstep(0.0, 0.25 + wr.b * 0.9, foot + (hgt - 0.5) * 0.3)) * min(1.0, 0.4 + wxG.x);
     alb = mix(alb, dirtC * (0.75 + 0.5 * wt.r), riseK * 0.7);
-    alb *= 1.0 - 0.25 * wy.y * smoothstep(0.12, 0.0, foot);
+    alb *= 1.0 - 0.25 * wy.y * (1.0 - smoothstep(0.0, 0.12, foot));
     #else
     #ifdef NMAP
     alb *= mix(0.62, 1.0, smoothstep(0.0, 0.5 + mac * 1.1, vWP.y - floorY) * bakeOn + (1.0 - bakeOn));   // dirt splashed up the foot of walls
@@ -351,10 +367,10 @@ void main() {
     float a = depG.x * wy.z * mix(1.0, mix(1.0, smoothstep(0.3, 0.42, bk.a), bakeOn), depG.z), lay = wr.b * 0.5 + (1.0 - hgt) * 0.3 + wt.g * 0.2;   // (depG.z: snow and blown sand need open sky above; dust does not)
     float cover = smoothstep(0.55, 0.9, N.y) * smoothstep(0.85 - a, 1.1 - a, lay);
     float drift = a * (0.05 + 0.32 * wr.b + 0.14 * wt.g);   // how high it lies against this stretch of wall
-    cover = max(cover, (1.0 - flatK) * max(smoothstep(drift + 0.05, drift - 0.03, foot + (hgt - 0.5) * 0.06), smoothstep(0.08 * a, 0.0, dTop - wr.r * 0.05 * a))) * step(0.001, a);
+    cover = max(cover, (1.0 - flatK) * max(1.0 - smoothstep(drift - 0.03, drift + 0.05, foot + (hgt - 0.5) * 0.06), 1.0 - smoothstep(0.0, 0.08 * a + 1e-4, dTop - wr.r * 0.05 * a))) * step(0.001, a);
     alb = mix(alb, depC.rgb * (0.88 + 0.24 * mac), cover); rough = mix(rough, depC.a, cover); texAO = mix(texAO, 1.0, cover * 0.7);
     N = normalize(mix(N, gl_FrontFacing ? normalize(vWN) : -normalize(vWN), cover * 0.6));
-    float moss = depG.y * wy.z * (1.0 - flatK) * smoothstep(1.2, 0.1, foot + wr.b) * smoothstep(0.5, 0.75, wt.g * 0.5 + wr.b * 0.5 + (0.5 - hgt) * 0.4);
+    float moss = depG.y * wy.z * (1.0 - flatK) * (1.0 - smoothstep(0.1, 1.2, foot + wr.b)) * smoothstep(0.5, 0.75, wt.g * 0.5 + wr.b * 0.5 + (0.5 - hgt) * 0.4);
     alb = mix(alb, vec3(0.10, 0.14, 0.05) * (0.6 + 0.8 * wt.r), moss * 0.8);
   }
   #endif
@@ -375,6 +391,11 @@ void main() {
   float gi = mix(1.0, bk.a * 2.0, bakeOn);   // baked sky visibility + bounced sunlight (0.5 in the texture = unchanged)
   vec3 light = mix(gndCol, skyCol, N.y * 0.5 + 0.5) * ao * gi + sunCol * ndl * vis * mix(1.0, ao, 0.35);
   light += sunCol * vec3(1.0, 0.92, 0.8) * 0.22 * (0.5 - 0.5 * N.y) * ao * gi;   // warm bounce off the sunlit ground into shade
+  #ifdef LAMPS
+  // the map's lamps: pools on the ground, up the walls beside them (fading above the lamps' own height), out through doorways
+  { vec4 lp = texture2D(lampTex, (vWP.xz + vWN.xz * 0.3) * shInfo.xy); float lh = vWP.y - floorY, top = lp.a * 16.0;   // (alpha: how high above the floor this light reaches: a room's ceiling, 7 m round a street lamp)
+    light += lp.rgb * 4.0 * (0.72 + 0.28 * N.y) * (1.0 - smoothstep(top - 0.02, top + 0.12, lh)) * (1.0 - 0.6 * smoothstep(2.5, 7.0, lh)) * mix(1.0, ao, 0.6) * bakeOn; }
+  #endif
   vec3 col = alb * light;
   #ifdef NMAP
   {   // sheen: sun glints (normalised Blinn-Phong) and the sky reflected in smooth surfaces, both with Fresnel
@@ -398,17 +419,17 @@ void main() {
 }`;
 let whiteT = null, flatN = null;
 const _wc = new THREE.Color(), wornCol = (c) => { _wc.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); return new THREE.Vector4(_wc.r, _wc.g, _wc.b, c[3]); };
-export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null, stoch = false, wear = null, worn = null } = {}) {
+export function fastMat({ map = null, color = 0xffffff, bump = null, nmap = null, detail = null, macro = true, side = THREE.FrontSide, shadows = 0, weather = null, stoch = false, wear = null, worn = null, lamps = false } = {}) {
   if (!map) { if (!whiteT) { whiteT = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); whiteT.needsUpdate = true; } map = whiteT; }
   const m = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsLib.fog, map: { value: map }, bumpMap: { value: bump }, tint: { value: new THREE.Color(color) }, shTex: LIGHT.shTex, shInfo: LIGHT.shInfo, macroTex: LIGHT.macro, bakeOn: LIGHT.bake,
       sunDir: LIGHT.sunDir, sunCol: LIGHT.sunCol, skyCol: LIGHT.skyCol, gndCol: LIGHT.gndCol, nMap: { value: nmap }, nOn: { value: nmap ? 1 : 0 }, dMap: { value: detail }, mipBias: LIGHT.mipBias,
       dsTex0: LIGHT.dsTex0, dsTex1: LIGHT.dsTex1, dsMat0: LIGHT.dsMat0, dsMat1: LIGHT.dsMat1, dsInfo: LIGHT.dsInfo, dsDyn: LIGHT.dsDyn, wx: { value: new THREE.Vector4(...(weather || [0, 0, 0, 0])) }, wxG: LIGHT.wxG, fogX: LIGHT.fogX,
-      wearTex: LIGHT.wear, wy: { value: new THREE.Vector4(...(wear || WY_DEF)) }, wc: { value: wornCol(worn || WC_DEF) }, depC: LIGHT.depC, depG: LIGHT.depG, dirtC: LIGHT.dirtC, hOn: { value: 0 } },
+      wearTex: LIGHT.wear, wy: { value: new THREE.Vector4(...(wear || WY_DEF)) }, wc: { value: wornCol(worn || WC_DEF) }, depC: LIGHT.depC, depG: LIGHT.depG, dirtC: LIGHT.dirtC, hOn: { value: 0 }, lampTex: LIGHT.lampTex },
     vertexShader: FAST_VS, fragmentShader: FAST_FS, fog: true, side, defines: {},
   });
   if (bump) m.defines.BUMP = ''; if (macro) m.defines.MACRO = ''; if (shadows) m.defines.DSHADOW = ''; if (weather && macro && nmap) m.defines.WEATHER = m.defines.EDGE = '';   // (needs the variation layer and the roughness path)
-  if (nmap) { m.defines.NMAP = ''; if (detail) m.defines.DETAIL = ''; if (stoch && macro) m.defines.STOCH = ''; }
+  if (nmap) { m.defines.NMAP = ''; if (detail) m.defines.DETAIL = ''; if (stoch && macro) m.defines.STOCH = ''; if (lamps) m.defines.LAMPS = ''; }
   if (bump || nmap) m.extensions = { derivatives: true };
   return m;
 }
@@ -474,7 +495,7 @@ const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin.includes(DIR_HOOK) 
 // along the normal (more at grazing angles) and fades at the terminator, where the light is already gone: no acne from
 // a 7-18 mm shadow texel on a curved limb. 1, 4 or 9 taps as the tier's filter says; skipped where no map is drawn.
 const DYN_PARS = `
-uniform sampler2D dsTex0; uniform mat4 dsMat0; uniform vec4 dsInfo; uniform vec4 dsDyn; uniform vec3 dsSun; uniform vec4 ambK; uniform vec3 litSunC;
+uniform sampler2D dsTex0; uniform mat4 dsMat0; uniform vec4 dsInfo; uniform vec4 dsDyn; uniform vec3 dsSun; uniform vec4 ambK; uniform vec3 litSunC; uniform sampler2D lampTex; uniform vec4 lampInfo;
 float dsTapD(sampler2D t, vec2 uv, float z) { return step(z, texture2D(t, uv).r); }
 float dynShadowD() {
 	vec3 n = normalize(vWN); if (!gl_FrontFacing) n = -n;
@@ -507,7 +528,7 @@ export function litPatch(mat, kind = 'dyn') {
 		reflectedLight.indirectDiffuse *= ao * mix(1.0, bk.a * 2.0, bakeOn);
 	}`);
     } else {
-      sh.uniforms.dsTex0 = LIGHT.dsTex0; sh.uniforms.dsMat0 = LIGHT.dsMat0; sh.uniforms.dsInfo = LIGHT.dsInfo; sh.uniforms.dsDyn = LIGHT.dsDyn; sh.uniforms.dsSun = LIGHT.sunDir; sh.uniforms.ambK = LIGHT.ambK; sh.uniforms.litSunC = LIGHT.sunCol;
+      sh.uniforms.dsTex0 = LIGHT.dsTex0; sh.uniforms.dsMat0 = LIGHT.dsMat0; sh.uniforms.dsInfo = LIGHT.dsInfo; sh.uniforms.dsDyn = LIGHT.dsDyn; sh.uniforms.dsSun = LIGHT.sunDir; sh.uniforms.ambK = LIGHT.ambK; sh.uniforms.litSunC = LIGHT.sunCol; sh.uniforms.lampTex = LIGHT.lampTex; sh.uniforms.lampInfo = LIGHT.lampInfo;
       // before the lights: how much sun reaches this point (the baked shade, then the players' shadow map where the sun does reach)
       f = f.replace('#include <lights_fragment_begin>', `
 	vec4 litBk = texture2D(shTex, (vWP.xz + ${kind !== 'dyn' ? 'vWN.xz * 0.3' : 'vec2(0.0)'}) * shInfo.xy);
@@ -530,6 +551,7 @@ export function litPatch(mat, kind = 'dyn') {
 		irradiance *= mix(1.0, ambK.z, bakeOn);
 		#endif
 		irradiance += PI * litSunC * vec3(1.0, 0.92, 0.8) * (0.22 * bakeOn * (0.5 - 0.5 * normalize(vWN).y * (gl_FrontFacing ? 1.0 : -1.0)));
+		if (lampInfo.x > 0.5) irradiance += PI * texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn;   // under a street lamp or in a lit room a body is lit as the floor it stands on
 	#endif
 	#include <lights_fragment_end>
 	{
@@ -545,9 +567,11 @@ export function litPatch(mat, kind = 'dyn') {
 		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
 	}`);
     }
+    sh.uniforms.fogX = LIGHT.fogX; sh.uniforms.kysSun = LIGHT.sunDir;
+    f = f.replace('#include <common>', '#include <common>\nuniform vec4 fogX;\nuniform vec3 kysSun;').replace('#include <fog_fragment>', '#include <kys_fog>');
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'lit2-' + kind;
+  mat.customProgramCacheKey = () => 'lit3-' + kind;
   return mat;
 }
 
@@ -698,10 +722,29 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // a bake made offline for this exact map and sun (browserdev/lightbake.mjs, see lightbake.js) replaces the quick one
   // as soon as it has downloaded; until then a coarse quick bake (2 texels per metre) keeps the load short
   const key = bakeKey(mapHash(B), sd), pre = opt.prebaked && opt.prebaked.key === key ? opt.prebaked : null;
-  const bctx = { w, d, K: opt.bakeFull ? (opt.bakeK || 6) : pre ? 2 : opt.bakeK || (quality >= 2 ? 8 : quality >= 1.5 ? 6 : quality >= 0.75 ? 4 : 2), topR, roofAt, occAt, maxH, sd, albedo, indoor: B.indoor };
+  const bctx = { w, d, K: opt.bakeFull ? (opt.bakeK || 6) : pre ? 2 : opt.bakeK || (quality >= 2 ? 8 : quality >= 1.5 ? 6 : quality >= 0.75 ? 4 : 2), topR, roofAt, occAt, maxH, sd, albedo, indoor: B.indoor,
+    blobs: B.props.map((q) => { const r = { barrel: 0.5, tree: 0.5, palm: 0.42, lamp: 0.22, tv: 0.5, speaker: 0.4, stool: 0.3 }[q.type]; return r ? [q.x, q.z, r] : null; }).filter(Boolean) };
   let { K, TW, TD, data: bake } = bakeLight(bctx, !!opt.bakeFull);
   const bakeOut = opt.bakeFull ? { key, K, TW, TD, data: bake } : null;
   let gone = false;   // set by dispose(): late downloads for this build are dropped
+  // local lights, on the tiers that draw weathering (Performance tiers keep their three texture reads): street lamps once
+  // the map is dark (dusk and night), and in a map whose rooms are lit (B.indoor from 0.2) a lamp every seven metres
+  // under each ceiling, B.lampColor or warm tungsten. Baked once here (lightbake.js bakeLamps); `fixtures` are drawn below.
+  let lampT = null; const fixtures = [];
+  const lumOf = (hex, k) => { _wc.set(hex ?? 0xffffff); return (_wc.r * 0.2126 + _wc.g * 0.7152 + _wc.b * 0.0722) * k; }, bright = lumOf(B.sunColor, (B.sunI || 2.4) / Math.PI) * 0.6 + lumOf((B.amb || [])[0], 1.45 * (B.ambI || 1.1) / Math.PI);   // how bright this map's light is (about 0.9 at noon, 0.4 at night)
+  if (!headless && (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75) && opt.lamps !== false) {
+    const dark = bright < 0.62;
+    const lights = [], seenL = new Set(), lc = B.lampColor || [1, 0.78, 0.5], ik = 0.55 + (B.indoor || 0);
+    if (dark) for (const q of B.props) if (q.type === 'lamp') lights.push([q.x, topR(q.x, q.z) + 3.8, q.z, 1.9, 1.34, 0.76, 11]);
+    if ((B.indoor || 0) >= 0.2) for (const [x0, z0, x1, z1, rh] of B.roofs || []) {
+      const nx = Math.max(1, Math.round((x1 - x0) / 7)), nz = Math.max(1, Math.round((z1 - z0) / 7));
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + (i + 0.5) * (x1 - x0) / nx, z = z0 + (j + 0.5) * (z1 - z0) / nz, fl = topR(x, z);
+        const lk = Math.round(x * 4) + ':' + Math.round(z * 4); if (rh - fl < 2 || rh - fl > 9 || Math.abs(roofAt(x, z) - rh) > 0.01 || seenL.has(lk)) continue;   // a wall or a taller room stands here; a house lists its roof twice
+        seenL.add(lk); lights.push([x, rh - 0.25, z, lc[0] * ik * 1.25, lc[1] * ik * 1.25, lc[2] * ik * 1.25, 8.5]); fixtures.push([x, rh - 0.04, z]); }
+    }
+    if (lights.length) { const lb = bakeLamps({ w, d, topR, roofAt }, lights); lampT = new THREE.DataTexture(lb.data, lb.LW, lb.LD, THREE.RGBAFormat, THREE.UnsignedByteType); lampT.magFilter = lampT.minFilter = THREE.LinearFilter; lampT.needsUpdate = true; }
+  }
+  const lampOff = grey1(); lampOff.image.data.set([0, 0, 0, 255]);
   let bakeTex = new THREE.DataTexture(bake, TW, TD, THREE.RGBAFormat, THREE.UnsignedByteType);
   bakeTex.magFilter = bakeTex.minFilter = THREE.LinearFilter; bakeTex.needsUpdate = true;
   { // sun and sky for the surface shader (same numbers as the scene's lights)
@@ -714,15 +757,16 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, 0);
   }
   const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);   // the tiers that draw weathering (Medium and up)
-  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
+  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampOff; LIGHT.lampInfo.value.set(lampT ? 1 : 0, 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
     LIGHT.wxG.value.set(B.weathering ?? 0.6, B.precip === 'rain' ? 1 : B.damp || 0, B.puddles ?? 0.6, 0);
-    const hz = B.haze || [0, 0, 0]; LIGHT.fogX.value.set(hz[0], hz[1], hz[2] || 0, 0);
+    const hz = B.haze || [0, 0, 0]; LIGHT.fogX.value.set(hz[0], hz[1], hz[2] || 0, B.air ?? 0.3 / (B.fogFar || 260));
+    THREE.UniformsLib.kysPost.bloom.value.set(Math.min(0.64, Math.max(0.42, 0.72 * bright)), 0);
     if (wxOn && !headless) { LIGHT.wear.value = wearTex();
       // what lies on this map's surfaces (a map can say so in B.settle = [colour, amount, roughness] and B.moss): snow where it snows, sand over a desert floor, a little of the ground's dust anywhere else
       const fm = MATS[B.floorMat] || MATS.sand, snowy = B.floorMat === 'snow' || (B.motes && B.motes.kind === 'snow') || B.precip === 'snow';
-      const st = B.settle || (snowy ? [0xeef2f8, 0.9, 0.6] : B.floorMat === 'sand' ? [(fm.c[0] << 16) | (fm.c[1] << 8) | fm.c[2], 0.32, 0.95] : [((fm.c[0] * 0.4 + 78) << 16) | ((fm.c[1] * 0.4 + 72) << 8) | ((fm.c[2] * 0.4 + 64) | 0), 0.15, 0.95]);
+      const st = B.settle || (snowy ? [0xeef2f8, 0.9, 0.6] : B.floorMat === 'sand' ? [(fm.c[0] << 16) | (fm.c[1] << 8) | fm.c[2], 0.32, 0.95] : [B.floorMat === 'dirt' ? 0x9c8a74 : 0x8e877c, 0.15, 0.95]);
       _wc.set(st[0]); LIGHT.depC.value.set(_wc.r, _wc.g, _wc.b, st[2]); LIGHT.depG.value.set(st[1], B.moss ?? (snowy ? 0 : (B.damp || 0) > 0.3 || B.precip === 'rain' ? 0.7 : (B.weathering ?? 0.6) > 0.8 ? 0.3 : 0.12), st[1] > 0.25 ? 1 : 0, 0);
-      LIGHT.dirtC.value.setRGB((fm.c[0] * 0.5 + 40) / 255, (fm.c[1] * 0.5 + 34) / 255, (fm.c[2] * 0.5 + 28) / 255, THREE.SRGBColorSpace); } };
+      { const e = B.floorMat === 'grass' ? MATS.dirt.c : B.floorMat === 'snow' ? [150, 150, 152] : fm.c; LIGHT.dirtC.value.setRGB((e[0] * 0.5 + 40) / 255, (e[1] * 0.5 + 34) / 255, (e[2] * 0.5 + 28) / 255, THREE.SRGBColorSpace); } } };   // (a lawn splashes soil, not green; under snow it is grit)
   // is the sun hitting this point? (CPU side of the same bake: the first-person arms darken in the shade)
   const sunAt = (x, y, z) => {
     const tx = Math.min(TW - 1, Math.max(0, Math.floor(x * K))), tz = Math.min(TD - 1, Math.max(0, Math.floor(z * K)));
@@ -823,7 +867,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     if (headless) return new THREE.MeshBasicMaterial();   // simulations without a browser: geometry only
     const M = MATS[k], t = matTex(k);
     if (M.glow) { const m = new THREE.MeshBasicMaterial({ map: t.map }); photo(m, k, alt); return m; }
-    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null, stoch: !!M.st, wear: WY[k], worn: WC[k] });
+    const m = fastMat({ map: t.map, nmap: nmOn ? flatNormal() : null, detail: detailT, macro: macroOn, shadows: dynSh, weather: wxOn ? WX[k] || WX_DEF : null, stoch: !!M.st, wear: WY[k], worn: WC[k], lamps: !!lampT });
     if (nmOn) m.uniforms.nOn.value = 0;
     photo(m, k, alt);
     return m;
@@ -856,6 +900,9 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     r.position.set((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2); group.add(r);
   }
 
+  // the lamps in lit rooms: a flat shade under the ceiling, brighter than white so it glows in the composite
+  if (fixtures.length) { const lc = B.lampColor || [1, 0.78, 0.5], fm = new THREE.MeshBasicMaterial({ color: new THREE.Color(lc[0] * 2.2, lc[1] * 2.2, lc[2] * 2.2), fog: false }), fg = new THREE.BoxGeometry(0.5, 0.06, 0.5); own.push(fm, fg);
+    for (const [x, y, z] of fixtures) { const f = new THREE.Mesh(fg, fm); f.position.set(x, y, z); f.matrixAutoUpdate = false; f.updateMatrix(); group.add(f); } }
   // --- signs (text painted onto a board) ---
   const boardM = worldMat('darkwood');
   for (const s of B.signs) {
@@ -1080,7 +1127,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     // leaving this map: the light bake, the probe grid, the placeholder pictures, sign pictures and this build's own materials leave the GPU
     // (photo textures are shared between maps and pruned by the caller; placed models keep their shared materials)
     dispose() { if (gone) return 0; gone = true; let n = 0; const free = (o) => { if (o && o.dispose) { o.dispose(); n++; } };
-      free(bakeTex); free(probeTex); for (const t of Object.values(texCache)) { free(t.map); free(t.bump); }
+      free(bakeTex); free(probeTex); free(lampT); free(lampOff); for (const t of Object.values(texCache)) { free(t.map); free(t.bump); }
       for (const m of matCache.values()) free(m); free(roofM); if (ceilM) free(ceilM); free(boardM); for (const o of own) free(o); own.length = 0; return n; },
     topAt, cellTop, sunAt, probeAt, roofAt, useLight, bakeOut, chunks, sortChunks, density: (m) => MATS[MAT_LIST[m]]?.d ?? 6, matName: (m) => MAT_LIST[m], matTex: (k) => matTex(k).map };
 }

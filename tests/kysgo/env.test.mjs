@@ -61,7 +61,7 @@ const resolve = (src, defs) => { const out = [], st = []; for (const line of src
   if (m[1] === 'ifdef') st.push(m[2] in defs); else if (m[1] === 'ifndef') st.push(!(m[2] in defs)); else if (m[1] === 'else') st[st.length - 1] = !st[st.length - 1]; else st.pop(); } return out.join('\n'); };
 export async function layers() {
   console.log('environments: layered surfaces');
-  const READS = { potato: 2, low: 3, battery: 3, medium: 9, high: 10, xbox: 10, ultra: 10 }, worst = {}, bad = [], open = [];   // the budget: texture reads per pixel in the surface shader
+  const READS = { potato: 2, low: 3, battery: 3, medium: 10, high: 11, xbox: 11, ultra: 11 }, worst = {}, bad = [], open = [];   // the budget: texture reads per pixel in the surface shader
   const buildP = (id, tier) => { const gfx = new G.GraphicsSettingsManager(G.codeOf(tier), { navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', hardwareConcurrency: 8 } }); return buildWorld({ tex: { canvas: () => null } }, MAPS[id], new THREE.Scene(), gfx.q, { ...gfx.worldOpts(), bakeK: 2, probes: false, streamDelay: 1e9 }); };
   for (const tier of G.PROFILE_IDS) for (const id of ORIGINALS.concat(['dust'])) {
     const W = buildP(id, tier), seen = new Set();
@@ -81,6 +81,17 @@ export async function layers() {
     if (tier === 'high' && id === 'mansion') { W.useLight(); check('a damp map grows moss at the foot of its walls; a dry one gets dust', Wm.LIGHT.depG.value.y > 0.5 && Wm.LIGHT.depG.value.x < 0.3); }
     W.dispose();
   }
+  { const LB = await import(new URL('lightbake.js', K)), flat = (x, z) => (x >= 10 && x < 11 && z >= 4 && z < 16 ? 3 : 0), ctx = { w: 20, d: 20, topR: flat, roofAt: () => -99 };   // a 3 m wall with a lamp on one side
+    const lb = LB.bakeLamps(ctx, [[6, 3.8, 10, 2, 1.5, 1, 11]]), at = (x, z) => lb.data[(Math.floor(z * 2) * lb.LW + Math.floor(x * 2)) * 4];
+    check('a lamp lights the ground round it, less with distance, and a wall casts its shadow', at(6, 10) > at(8, 10) && at(8, 10) > 20 && at(12.5, 10) === 0 && at(6, 16.5) > 4, [at(6, 10), at(8, 10), at(12.5, 10), at(6, 16.5)].join(' '));   // 6.5 m off behind the wall: nothing; 6.5 m off in the open: lit
+    const room = { w: 20, d: 20, topR: () => 0, roofAt: (x, z) => (x >= 4 && x < 12 && z >= 4 && z < 12 ? 3.5 : -99) }, lr = LB.bakeLamps(room, [[8, 3.25, 8, 1, 1, 1, 8.5], [16, 3.8, 16, 2, 2, 2, 11]]), ar = (x, z, c = 0) => lr.data[(Math.floor(z * 2) * lr.LW + Math.floor(x * 2)) * 4 + c];
+    check('a room\'s lamp is let reach its ceiling and no higher; a street lamp 7 m', Math.abs(ar(8, 8, 3) / 255 * 16 - 3.5) < 0.1 && Math.abs(ar(16, 16, 3) / 255 * 16 - 7) < 0.1 && ar(8, 8) > 30, [ar(8, 8), ar(8, 8, 3), ar(16, 16, 3)].join(' '));
+    const N = buildP('mansion', 'high'), D = buildP('barracks', 'high'), Lw = buildP('mansion', 'low'); N.useLight(); const on = Wm.LIGHT.lampInfo.value.x; D.useLight(); const off = Wm.LIGHT.lampInfo.value.x;
+    check('lamps are lit on a night map, not at dawn, and never on the Performance tiers', on === 1 && off === 0 && N.chunks[0].material.defines.LAMPS !== undefined && D.chunks[0].material.defines.LAMPS === undefined && !(Lw.chunks[0].material.defines && Lw.chunks[0].material.defines.LAMPS !== undefined));
+    N.useLight(); const thrN = THREE.UniformsLib.kysPost.bloom.value.x; D.useLight(); const thrD = THREE.UniformsLib.kysPost.bloom.value.x;
+    check('bloom starts lower at night than by day, and daylight can reach it', thrN < thrD && thrD <= 0.64 && thrN >= 0.42, `${thrN.toFixed(2)} ${thrD.toFixed(2)}`);
+    check('every map has aerial perspective; the original day maps set their own', Wm.LIGHT.fogX.value.w > 0.002 && (() => { const W2 = buildP('dust', 'high'); W2.useLight(); const v = Wm.LIGHT.fogX.value.w; W2.dispose(); return v > 0.0008 && v < 0.002; })(), String(Wm.LIGHT.fogX.value.w));
+    N.dispose(); D.dispose(); Lw.dispose(); }
   check('texture reads per pixel stay inside each profile\'s budget', bad.length === 0, bad.slice(0, 6).join(' ') || G.PROFILE_IDS.map((t) => `${t} ${worst[t]}/${READS[t]}`).join(', '));
   check('every profile\'s shader resolves to balanced blocks, vertex and fragment agreeing', open.length === 0, open.slice(0, 6).join(' '));
   const wd = T.wearData(64); let chips = 0, tyres = 0, runs = 0; for (let i = 0; i < wd.length; i += 4) { if (wd[i] > 190) chips++; if (wd[i + 3] > 100) tyres++; runs += wd[i + 1]; }

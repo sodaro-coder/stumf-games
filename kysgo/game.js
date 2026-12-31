@@ -631,13 +631,14 @@ export default function start({ cfg, E, N, smoke }) {
     post.scene = new THREE.Scene(); post.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post.mat); post.quad.frustumCulled = false; post.scene.add(post.quad);
     post.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     // bloom's bright pass, at a quarter of the frame's size (a sixteenth of the pixels): four bilinear taps average each
-    // 4x4 block of the world + gun layers and keep only what is brighter than white (muzzle flashes, the sun, glowing skins)
-    post.bmat = new THREE.ShaderMaterial({ uniforms: { tex: { value: null }, vmTex: { value: null }, px: { value: new THREE.Vector2(1, 1) } }, depthTest: false, depthWrite: false,
+    // 4x4 block of the world + gun layers and keep only the bright part (the sky's edge, sun glints, lamps, muzzle flashes, glowing skins)
+    post.bmat = new THREE.ShaderMaterial({ uniforms: { tex: { value: null }, vmTex: { value: null }, px: { value: new THREE.Vector2(1, 1) }, thr: THREE.UniformsLib.kysPost.bloom }, depthTest: false, depthWrite: false,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `uniform sampler2D tex; uniform sampler2D vmTex; uniform vec2 px; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tex; uniform sampler2D vmTex; uniform vec2 px; uniform vec2 thr; varying vec2 vUv;
         vec3 comp(vec2 p) { vec4 v = texture2D(vmTex, p); return texture2D(tex, p).rgb * (1.0 - v.a) + v.rgb; }
         void main() { vec3 c = comp(vUv + vec2(-1.0, -1.0) * px) + comp(vUv + vec2(1.0, -1.0) * px) + comp(vUv + vec2(-1.0, 1.0) * px) + comp(vUv + vec2(1.0, 1.0) * px);
-          gl_FragColor = vec4(max(c * 0.25 - 0.9, 0.0), 1.0); }` });
+          c *= 0.25; float l = max(c.r, max(c.g, c.b));   // a soft knee at the map's own threshold (world.js): the part of the pixel above it glows, in its own colour (it was a hard cut at 0.9, which daylight never reached)
+          gl_FragColor = vec4(c * (max(l - thr.x, 0.0) / max(l, 1e-4)), 1.0); }` });
     post.bscene = new THREE.Scene(); { const q = new THREE.Mesh(post.quad.geometry, post.bmat); q.frustumCulled = false; post.bscene.add(q); }
     // the HDR pass needs float render targets; many Android GPUs can't render to them, so check rather than assume
     const postOn = () => gfx.postOn;
