@@ -669,7 +669,7 @@ function outpost() {
   // readable snow: a low sun through thin cloud lays real shadows, the sky in the shade is blue (it was white on white:
   // white sky light, white fog from 6 m, a sun overhead), the fog a shade darker and bluer than the snow so the far side
   // of the valley stays apart from the ground, the rock dark and cold
-  B.sky = 0xbcc4d0; B.fog = 0xc6cfdb; B.sunColor = 0xfff0dc; B.amb = [0x9fb4d8, 0x5c6474]; B.sunDir = [0.5, 0.5, 0.35]; B.sunI = 2.7; B.ambI = 1.05; B.fogNear = 9; B.fogFar = 80;
+  B.sky = 0xa8b4c4; B.fog = 0xc6cfdb; B.sunColor = 0xfff0dc; B.amb = [0x9fb4d8, 0x5c6474]; B.sunDir = [0.5, 0.5, 0.35]; B.sunI = 2.7; B.ambI = 1.15; B.fogNear = 9; B.fogFar = 80;
   B.photo = 'overcast';   // the real sky over it (sky_<name>_*.jpg)
   B.photos = { snow: ['sc_snow', 4, 0xf0f4fa], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], rock: ['sc_rock', 4, 0x8e9098], slush: ['sc_snow', 3, 0xa2a9b4], trodden: ['sc_snow', 3, 0xd0d6e0], wood: ['sc_planks', 1.8], darkwood: ['sc_darkwood', 2], roof: ['sc_metal', 2.7] }; B.weathering = 1.0;
   B.motes = { kind: 'snow', density: 2.4, color: 0xffffff }; B.wind = [1.6, 0.9, 1.8]; B.haze = [0.15, 0.25, 0]; B.indoor = 0.2; B.lamps = true;   // the blizzard: snow driven flat across the valley, the pines bending; the posts' lights on (their rooms were black)
