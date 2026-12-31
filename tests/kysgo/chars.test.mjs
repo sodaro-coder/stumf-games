@@ -45,9 +45,9 @@ export default async function () {
   const PANTS = 1, SHIRT = 0, VEST = 6;
   check('bare legs have no cargo pockets sticking out', partBox(tb, PANTS, 62, 78).x < partBox(gb, PANTS, 62, 78).x - 0.5, partBox(tb, PANTS, 62, 78).x.toFixed(1) + ' vs ' + partBox(gb, PANTS, 62, 78).x.toFixed(1));
   check('Steve has a belly and Tim does not', partBox(sb, SHIRT, 105, 130).y > partBox(tb, SHIRT, 105, 130).y + 5, partBox(sb, SHIRT, 105, 130).y.toFixed(1) + ' vs ' + partBox(tb, SHIRT, 105, 130).y.toFixed(1));
-  check('a civilian wears no plate carrier', partBox(gb, VEST).n === 0 && partBox(body(make(S.AGENT_BY_ID.a_t_ops.look)), VEST).n > 0);
+  check('a civilian wears no plate carrier', partBox(gb, VEST).n === 0 && partBox(body(make({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined })), VEST).n > 0);
   check('Ur Grandma has her own hands, not tactical gloves', gb.material.userData.human.cols.human_glove === S.AGENT_BY_ID.a_t_grandma.look.head);
-  check('a civilian\'s shirt is plain, a rebel\'s keeps its flannel check', gb.material.userData.human.pMat[0].w % 2 === 0 && body(make(S.AGENT_BY_ID.a_t_ops.look)).material.userData.human.pMat[0].w % 2 === 1);
+  check('a civilian\'s shirt is plain, a rebel\'s keeps its flannel check', gb.material.userData.human.pMat[0].w % 2 === 0 && body(make({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined })).material.userData.human.pMat[0].w % 2 === 1);
   // hats: on the skull, not over the eyes
   const hatOf = (r) => { let h = null; r.head.traverse((o) => { if (o.isMesh && o !== r.helm && !h && o.parent !== r.head) h = o; }); return h; };
   const gh = hatOf(gran);
@@ -81,7 +81,7 @@ export default async function () {
   check('his bun sits on the hood', (() => { const h = hatOf(wiener); return !!h && h.parent.position.y > 0.08; })());
   check('the mime has hoops, the cone has reflective bands', body(make(S.AGENT_BY_ID.a_ct_mime.look, 'CT')).material.userData.human.pat === 1 && body(make(S.AGENT_BY_ID.a_ct_cone.look, 'CT')).material.userData.human.pat === 2);
   check('the mime wears white gloves over a white face', body(make(S.AGENT_BY_ID.a_ct_mime.look, 'CT')).material.userData.human.cols.human_glove === '#f4f4f4');
-  check('a standard agent has no pattern, hood or drawn garment', (() => { const u = body(make(S.AGENT_BY_ID.a_t_ops.look)).material.userData.human; return u.pat === 0 && u.drawn.length === 0 && u.pMat.every((v) => v.w < 8); })());
+  check('a standard agent has no pattern, hood or drawn garment', (() => { const u = body(make({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined })).material.userData.human; return u.pat === 0 && u.drawn.length === 0 && u.pMat.every((v) => v.w < 8); })());
   // sleeves, and your own arms in first person
   const SK = (id) => body(make(S.AGENT_BY_ID[id].look)).material.userData.human.pMat[SKIN].w;
   check('a cardigan has sleeves to the wrist; trunks, rags and a gown leave the arms bare', SK('a_t_grandma') === 4 + 128 && SK('a_t_speedo') === 4 && SK('a_t_florida') === 4 && cu.pMat[SKIN].w === 4 && SK('a_t_ops') === 4);
@@ -122,7 +122,7 @@ export async function stagger() {
   const real = globalThis.fetch; globalThis.fetch = async (u) => { try { if (!/^chars\.(json|bin)$/.test(String(u))) return { ok: false }; const b = readFileSync(new URL(String(u), K)); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
   C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); globalThis.fetch = real;
   if (C.charsReady()) { const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url)), S = await import(new URL('skins.js', K));
-    const sc = new THREE.Scene(), p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); const v = new THREE.Vector3(), at = (b) => p.bones[b].getWorldPosition(v).clone();
+    const sc = new THREE.Scene(), p = C.makeSoldier({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined }, 'T', false); sc.add(p.g); const v = new THREE.Vector3(), at = (b) => p.bones[b].getWorldPosition(v).clone();
     const pose = () => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt: 1 / 60, yaw: 0, rest: 1 }); sc.updateMatrixWorld(true); };
     for (let k = 0; k < 40; k++) pose(); const h0 = at('Hips'), f0 = at('RightFoot'), l0 = at('LeftFoot');
     C.soldierShove(p, 1, 0, 0.55, 'chest'); for (let k = 0; k < 10; k++) pose(); const h1 = at('Hips'), f1 = at('RightFoot'), l1 = at('LeftFoot');
@@ -142,7 +142,7 @@ export async function gait() {
   if (!C.charsReady()) return;
   const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url)), S = await import(new URL('skins.js', K)), sc = new THREE.Scene(), dt = 1 / 60;
   // the weight-bearing foot (the lower one, read at the ball of the foot: that is what stands on the ground while the heel rolls up off it) and how fast it moves over the ground along the way he is going: the middle value over two seconds
-  const drift = (speed, deg, o = {}) => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); const an = deg * Math.PI / 180, vx = -Math.sin(an) * speed, vz = -Math.cos(an) * speed, v = []; let prev = null;
+  const drift = (speed, deg, o = {}) => { const p = C.makeSoldier({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined }, 'T', false); sc.add(p.g); const an = deg * Math.PI / 180, vx = -Math.sin(an) * speed, vz = -Math.cos(an) * speed, v = []; let prev = null;
     for (let k = 0; k < 240; k++) { p.g.position.x += vx * dt; p.g.position.z += vz * dt; sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, vx, vz, vy: o.vy || 0, yaw: 0, crouch: o.crouch || 0, air: o.air ?? false }); sc.updateMatrixWorld(true);
       const A = (n) => p.bones[n + 'ToeBase'].getWorldPosition(new THREE.Vector3()), cur = { L: A('Left'), R: A('Right') };
       if (prev && k > 110 && Math.abs(cur.L.y - cur.R.y) > 0.015) { const f = cur.L.y < cur.R.y ? 'L' : 'R'; if (cur[f].y < 0.03 && prev[f].y < 0.03) v.push(((cur[f].x - prev[f].x) * vx + (cur[f].z - prev[f].z) * vz) / speed / dt); } prev = cur; }

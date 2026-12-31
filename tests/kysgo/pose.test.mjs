@@ -1,6 +1,7 @@
 // How a soldier stands and holds a weapon, seen from outside: every joint stays inside a person's range in every state
 // the game can put a body in, and the hands, the butt plate and the eye are where a shooter has them. Angles are measured
-// from the posed bones (posemeasure.mjs), not from what the solver meant to do. The guns here are the built ones (no
+// from the posed bones (posemeasure.mjs), not from what the solver meant to do. The shemagh agent is measured on the built soldier
+// (its person body, man_op, is measured by the picture rig and outfits.test.mjs). The guns here are the built ones (no
 // model files without a screen): their stocks are up to 10 cm longer than the real models'.
 import { check } from './env.mjs';
 import { readFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ export default async function () {
   const real = globalThis.fetch; globalThis.fetch = async (u) => { try { if (!/^chars\.(json|bin)$/.test(String(u))) return { ok: false }; const b = readFileSync(new URL(String(u), K)); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
   C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); globalThis.fetch = real;
   if (!C.charsReady()) { check('the character file loads without a screen', false); return; }
-  const measure = measurer(THREE), dt = 1 / 60, sc = new THREE.Scene(), look = S.AGENT_BY_ID.a_t_ops.look;
+  const measure = measurer(THREE), dt = 1 / 60, sc = new THREE.Scene(), look = { ...S.AGENT_BY_ID.a_t_ops.look, person: undefined };
   const mk = (gun) => { const p = C.makeSoldier(look, 'T', false); sc.add(p.g); M.setTpGun(p, gun, null); return p; };
   const step = (p, o) => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, ...o }); };
   const worst = {}, note = (m, tag) => { for (const b of outOfRange(m)) { const k = b[0], over = Math.max(b[2] - b[1], b[1] - b[3]); if (!worst[k] || over > worst[k].over) worst[k] = { over, v: b[1], tag }; } };
@@ -61,7 +62,7 @@ export async function transitions() {
   const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K)), D = await import(new URL('data.js', K)), Wp = await import(new URL('weapons.js', K));
   if (!C.charsReady()) return;
   const measure = measurer(THREE), dt = 1 / 60, sc = new THREE.Scene(), V3 = () => new THREE.Vector3();
-  const mk = () => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); return p; };
+  const mk = () => { const p = C.makeSoldier({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined }, 'T', false); sc.add(p.g); return p; };
   // one soldier through: ready, aim, kneel, stand, walk, run, stop, pistol, pistol aim, knife, empty hands, rifle, a turn, a strafe, a jump
   { const p = mk(), SEQ = [[60, 'ak47', {}], [30, 'ak47', { aim: 1 }], [40, 'ak47', { aim: 1, crouch: 1 }], [40, 'ak47', { crouch: 1 }], [40, 'ak47', {}], [50, 'ak47', { vz: -1.3 }], [40, 'ak47', { vz: -5 }], [50, 'ak47', {}], [40, 'deagle', {}], [30, 'deagle', { aim: 1 }], [40, 'knife', {}], [40, 'fists', {}], [40, 'ak47', {}], [60, 'ak47', { turn: 2.5 }], [50, 'ak47', {}], [40, 'ak47', { vx: 2.5 }], [40, 'ak47', { air: true, vy: 3 }], [40, 'ak47', {}]];
     const prev = {}, worst = { Hips: 0, Head: 0, RightHand: 0, LeftHand: 0, RightFoot: 0, LeftFoot: 0, gun: 0 }, at = {}; let yaw = 0, f = 0, x = 0, z = 0, bad = [];
@@ -97,7 +98,7 @@ export async function fingers() {
   const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K));
   if (!C.charsReady()) return;
   const dt = 1 / 60, sc = new THREE.Scene(), V3 = () => new THREE.Vector3(), D = 180 / Math.PI;
-  const mk = (gun) => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); M.setTpGun(p, gun, null); return p; }, step = (p, o = {}) => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, ...o }); sc.updateMatrixWorld(true); };
+  const mk = (gun) => { const p = C.makeSoldier({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined }, 'T', false); sc.add(p.g); M.setTpGun(p, gun, null); return p; }, step = (p, o = {}) => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, ...o }); sc.updateMatrixWorld(true); };
   const w = (p, n) => p.bones[n].getWorldPosition(V3()), bend = (p, a, b, c) => { const u = w(p, b).sub(w(p, a)), v = w(p, c).sub(w(p, b)); return u.angleTo(v) * D; };   // how far a finger folds at its middle joint
   const curl = (p, side, f) => bend(p, side + 'Hand' + f + '1', side + 'Hand' + f + '2', side + 'Hand' + f + '3');
   for (const gun of ['ak47', 'glock']) { const p = mk(gun); for (let k = 0; k < 50; k++) step(p, { aim: 1 });

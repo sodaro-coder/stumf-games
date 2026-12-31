@@ -147,7 +147,7 @@ async function bodies() {
   C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); globalThis.fetch = real;
   if (!C.charsReady()) { check('the character file loads without a screen (hit reactions on a body)', false, 'not ready'); return; }
   const sc = new THREE.Scene(), po = { dt: DT, yaw: 0, aim: 1, air: false }, at = (p, b) => p.bones[b].getWorldPosition(new THREE.Vector3());
-  const mk = () => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); for (let k = 0; k < 40; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, po); } sc.updateMatrixWorld(true); return p; };
+  const mk = () => { const p = C.makeSoldier({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined }, 'T', false); sc.add(p.g); for (let k = 0; k < 40; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, po); } sc.updateMatrixWorld(true); return p; };
   const step = (p, n) => { for (let k = 0; k < n; k++) { sc.updateMatrixWorld(true); woundUndo(p, false); C.poseSoldier(p, po); } sc.updateMatrixWorld(true); };   // as the game does it: the last frame's extra turns come off, then the pose
   const low = (p) => Math.min(...Object.values(p.bones).filter((b) => b && b.isBone).map((b) => b.getWorldPosition(new THREE.Vector3()).y));
   const spot = { chest: (p) => at(p, p.bones.Spine2 ? 'Spine2' : 'Spine1'), stomach: (p) => at(p, 'Spine') };
@@ -184,7 +184,7 @@ async function bodies() {
     // mixer, so a turn added every frame piles up (a crouched body rolled onto its side before this was held)
     let poses = [], fine = true;
     for (const [name, o] of [['crouched', { crouch: 1 }], ['walking', { vz: -1.3 }], ['walking back', { vz: 1.3 }], ['strafing', { vx: 1.3 }]]) { const P2 = { ...po, ...o }, st2 = (p2, n, P3 = P2) => { for (let k = 0; k < n; k++) { sc.updateMatrixWorld(true); woundUndo(p2, false); C.poseSoldier(p2, P3); } sc.updateMatrixWorld(true); };
-      const a = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false), b = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(a.g); sc.add(b.g); st2(a, 40); st2(b, 40);
+      const a = C.makeSoldier({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined }, 'T', false), b = C.makeSoldier({ ...S.AGENT_BY_ID.a_t_ops.look, person: undefined }, 'T', false); sc.add(a.g); sc.add(b.g); st2(a, 40); st2(b, 40);
       woundStart(a, 'stomach', 0.25, 1, 1); st2(a, 27); st2(b, 27); const reach = at(a, 'LeftHand').distanceTo(at(b, 'LeftHand')); st2(a, 70); st2(b, 70);
       const back = Math.max(at(a, 'LeftHand').distanceTo(at(b, 'LeftHand')), at(a, 'Head').distanceTo(at(b, 'Head')), at(a, 'RightHand').distanceTo(at(b, 'RightHand')));
       const head0 = at(a, 'Head'), hip0 = at(a, 'Hips'); st2(a, 20, { ...po, crouch: o.crouch || 0 }); const head1 = at(a, 'Head'); woundStart(a, 'chest', 0.25, 1, 1); collapseStart(a, T.collapse); st2(a, 27, { ...po, crouch: o.crouch || 0 }); const h1 = at(a, 'Head'); st2(a, 30, { ...po, crouch: o.crouch || 0 }); const h2 = at(a, 'Head'), tilt = Math.atan2(Math.hypot(h2.x - at(a, 'Hips').x, 0), h2.y - at(a, 'Hips').y);
