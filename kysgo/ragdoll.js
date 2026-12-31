@@ -10,7 +10,7 @@
 // moving sleeps and costs nothing. A severed limb's points leave the simulation.
 import * as THREE from '../sdk/three.module.min.js';
 
-const STEP = 1 / 60, ITER = 10, G = 9.81, VMAX2 = (12 * STEP) ** 2, SOFT_ACC = 14, SOFT_T = 0.7, SOFT = SOFT_ACC * STEP * STEP / (0.3 * ITER);
+const STEP = 1 / 60, ITER = 10, G = 9.81, VMAX2 = (12 * STEP) ** 2, SOFT_ACC = 24, SOFT_T = 0.7, SOFT = SOFT_ACC * STEP * STEP / (0.3 * ITER);
 // [name, bone, radius m, kg, m2]. The weights are a person's: each segment's share of an 80 kg body (Dempster's table:
 // head and neck 8.1%, trunk 49.7%, upper arm 2.8%, forearm 1.6%, hand 0.6%, thigh 10%, shank 4.65%, foot 1.45%), a limb
 // segment's weight split between the joints at its two ends; they add up to 80 kg. The last number is the part's face
@@ -168,7 +168,7 @@ function collide(W, q, fric) {
         const vn = (p.x - o.x) * nx + (p.y - o.y) * ny + (p.z - o.z) * nz; if (vn < 0) { o.x += nx * vn; o.y += ny * vn; o.z += nz * vn; }
         // friction: what lies on the floor is slowed by the floor's grip times its weight (mu g), not by a share of its
         // speed: a body thrown down slides a few metres and stops, and one moving slower than a step's worth of grip stays
-        if (fric) { const dec = (R ? MU_RAMP : muAt(W, p.x, p.z)) * ny * G * STEP * STEP, tx = p.x - o.x, tz = p.z - o.z, s = Math.hypot(tx, tz); if (s <= dec * 1.5) { const f2 = W.topAt(o.x, o.z) + rad; if (f2 - p.y < 0.05) { p.x = o.x; p.z = o.z; if (p.y < f2) { o.y += f2 - p.y; p.y = f2; } } else { o.x = p.x; o.z = p.z; } }   // it grips: the part stays where it lay (stopping its speed alone let it creep down a ramp a millimetre a step, for ever)
+        if (fric) { const dec = (R ? MU_RAMP : muAt(W, p.x, p.z)) * ny * G * STEP * STEP, tx = p.x - o.x, tz = p.z - o.z, s = Math.hypot(tx, tz); if (s <= dec * 1.5) { const f2 = W.topAt(o.x, o.z) + rad; if (R && f2 - p.y < 0.05) { p.x = o.x; p.z = o.z; if (p.y < f2) { o.y += f2 - p.y; p.y = f2; } } else { o.x = p.x; o.z = p.z; } }   // it grips: its speed is gone. On stairs the part itself stays where it lay (with its speed alone stopped it crept down a millimetre a step, for ever); on a floor it keeps the step's small move, or a foot would hold against any push and a prone body stood propped on chest and toes like a plank
           else { const k = (s - dec) / s; o.x = p.x - tx * k; o.z = p.z - tz * k; }
           if (o.y < p.y) o.y = p.y - (p.y - o.y) * 0.2; } }
     }
