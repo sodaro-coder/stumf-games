@@ -7,7 +7,7 @@
 --          Expected instant sell of a capsule: 161 coins on a 150-coin price (107%) -> 84 (56%). It LOWERS the sell price of
 --          stickers people already own to the price the game has always shown them. Owner's call: coins can be bought with money.
 --   2. E1  Level/pass farming: XP for the 'match' kind is capped at 1,300 a call (the most a real match can pay is about 1,290),
---          and all XP at 25,000 a day per account (measured in the bot simulation: about 2,000 XP an hour of play, so 12 hours).
+--          and all XP at 25,000 a day per account (the bot simulation measured about 3,000 XP an hour of 5v5 play, so about 8 hours).
 --          Level 50 now takes at least 10 days instead of about 121 calls.
 --   3. E1/E2 Match results: at most one paid 'match' result a minute per account (the shortest real match is longer than that).
 --          A refused one pays 0 coins and 0 XP and is not counted for the prize pool. Quest and daily kinds are unchanged.
