@@ -1234,7 +1234,7 @@ export function releaseRealGuns() { for (const p of realCache.values()) p.then((
 // gun in your own hands is drawn with that switched off: game.js drawVm; pictures: thumbs.js studioRender)
 export function realGunFile(mid, tier) {
   const k = mid + texTierKey(tier);
-  if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier)).then((m) => ({ m, auto: man[mid].auto })) : null)).catch(() => null));
+  if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier)).then((m) => ({ m, auto: man[mid].auto, anchors: man[mid].anchors })) : null)).catch(() => null));
   return realCache.get(k);
 }
 // a still picture of a gun (inventory, case contents) waits for the real model, so the thumbnail is the same gun as in
@@ -1272,7 +1272,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
       ge.setAttribute('color', new THREE.BufferAttribute(col, 3)); ge.userData.rear = true; } });
     for (const [re, f] of Object.entries(tw.parts || {})) src.traverse((o) => { if (o.isMesh && new RegExp(re).test(o.name) && f.rear) o.material.vertexColors = true; if (o.isMesh && new RegExp(re).test(o.name) && !f.rear) { const m = o.material.clone(); m.color.multiplyScalar(f.k ?? 1); if (f.metal !== undefined) { m.metalness = f.metal; m.metalnessMap = null; } if (f.rough !== undefined) { m.roughness = f.rough; m.roughnessMap = null; } m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } });
     g.add(F); g.updateMatrixWorld(true);
-    if (cg) realAnchors(g, F, mid, cg);
+    if (cg) realAnchors(g, F, mid, cg, R.anchors);
     if (cg) { realSights(g, F, mid); sockets(g); }   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
     if (hands) {
       realParts(src, F, box, tw, mid); g.updateMatrixWorld(true);   // parts the file names its own way, or has only as a shell inside a bigger mesh
@@ -1319,26 +1319,40 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
 // slices along the barrel: the lowest point of each slice. Parts hanging below the receiver line (magazine, pistol grip,
 // stock) stand out; the grip is the one nearest the built gun's grip (the magazine's own meshes left out). The anchor is
 // the middle of the grip 4 cm under the receiver; the handguard anchor sits on its underside where the built one was.
-const anchorCache = new Map();
+const anchorCache = new Map(), _av = new THREE.Vector3();
 export const anchorInfo = new Map();   // what the fit found, per model (tests read it)
-function realAnchors(g, F, mid, cg) {
-  const ud = g.userData, key = mid + '|' + (cg.hold.grip || []).join(','); let A = anchorCache.get(key);
+export const anchorDump = () => { const o = {}; for (const [k, A] of anchorCache) if (A) o[k] = { grip: A.grip.toArray(), butt: A.butt ? A.butt.toArray() : null, fore: A.fore ? A.fore.toArray() : null, foreBack: A.foreBack, foreR: A.foreR, foreY: A.foreY, foreAll: A.foreAll, prof: A.prof }; return o; };   // (tools/guns/anchors.mjs writes these into the manifest)
+function realAnchors(g, F, mid, cg, stored = null) {
+  const ud = g.userData, gk = (cg.hold.grip || []).join(','), key = mid + '|' + gk; let A = anchorCache.get(key);
+  // measured once from the full file and kept in the manifest (models/manifest.json anchors, by the built gun's grip): the light file a soldier carries has other
+  // corners, and measured from those its grip came out up to 8 cm off the full file's (AWP, M249); which of the two was measured first then decided where both sets of hands went
+  if (A === undefined && stored && stored[gk] && !globalThis.__NO_STORED_ANCHORS) { const q = stored[gk], V3 = (a) => (a ? new THREE.Vector3(a[0], a[1], a[2]) : undefined); A = { grip: V3(q.grip) }; if (q.butt) A.butt = V3(q.butt); if (q.fore) A.fore = V3(q.fore); if (q.foreBack != null) A.foreBack = q.foreBack; if (q.foreR != null) A.foreR = q.foreR; if (q.foreY != null) A.foreY = q.foreY; if (q.foreAll) A.foreAll = 1; if (q.prof) { const nums = (t) => (typeof t === 'string' ? t.split(',').map((x) => (x === '' ? null : +x)) : t); A.prof = { z: q.prof.z, u: nums(q.prof.u), t: nums(q.prof.t), l: nums(q.prof.l), r: nums(q.prof.r) }; } anchorCache.set(key, A); }   // (the section's rows are kept as text: a number a line would treble the file)
   if (A === undefined) {
     A = null;
     try {
       const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), v = new THREE.Vector3(), M = new THREE.Matrix4(), pts = [];
-      F.traverse((o) => { if (!o.isMesh || /mag|clip|bullet|round|scope|optic|sight|sling|strap/i.test(o.name || '')) return; M.multiplyMatrices(inv, o.matrixWorld); const P = o.geometry.attributes.position, step = Math.max(1, Math.floor(P.count / 6000));
-        for (let i = 0; i < P.count; i += step) { v.fromBufferAttribute(P, i).applyMatrix4(M); pts.push(v.x, v.y, v.z); } });
+      const magLo = [], ptsE = [];   // (the magazine's own meshes: left out of the search for the grip, but a hand sliding back along the handguard must stop short of them)
+      F.traverse((o) => { if (!o.isMesh) return; if (/mag|clip/i.test(o.name || '')) { M.multiplyMatrices(inv, o.matrixWorld); const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(M); magLo.push(v.z, v.y); } } if (/mag|clip|bullet|round|scope|optic|sight|sling|strap/i.test(o.name || '')) return; M.multiplyMatrices(inv, o.matrixWorld); const P = o.geometry.attributes.position, step = Math.max(1, Math.floor(P.count / 6000));
+        for (let i = 0; i < P.count; i += step) { v.fromBufferAttribute(P, i).applyMatrix4(M); pts.push(v.x, v.y, v.z); }
+        // the handguard is measured on the surface itself (ptsE: the corners and every 8 mm along each edge: a slice's lowest point lies on an edge). A light file has
+        // long flat faces with no corner in most slices: from corners alone the light AK's handguard underside came out 6 cm high, above the gun, and the hand went on top
+        const ix = o.geometry.index, nt = (ix ? ix.count : P.count) / 3; for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) { const i0 = ix ? ix.getX(t * 3 + k) : t * 3 + k, i1 = ix ? ix.getX(t * 3 + (k + 1) % 3) : t * 3 + (k + 1) % 3; if (i0 > i1) continue;
+          v.fromBufferAttribute(P, i0).applyMatrix4(M); _av.fromBufferAttribute(P, i1).applyMatrix4(M); ptsE.push(v.x, v.y, v.z); const m = Math.min(40, Math.floor(v.distanceTo(_av) / 0.008)); for (let q = 1; q <= m; q++) { const f = q / (m + 1); ptsE.push(v.x + (_av.x - v.x) * f, v.y + (_av.y - v.y) * f, v.z + (_av.z - v.z) * f); } } });
       let z0 = Infinity, z1 = -Infinity; for (let i = 2; i < pts.length; i += 3) { z0 = Math.min(z0, pts[i]); z1 = Math.max(z1, pts[i]); }
       const n = Math.max(1, Math.ceil((z1 - z0) / 0.01)), lo = new Float32Array(n).fill(Infinity);
       for (let i = 0; i < pts.length; i += 3) { const b = Math.min(n - 1, Math.floor((pts[i + 2] - z0) / 0.01)); if (Math.abs(pts[i]) < 0.04) lo[b] = Math.min(lo[b], pts[i + 1]); }
+      const loE = new Float32Array(n).fill(Infinity); for (let i = 0; i < ptsE.length; i += 3) { const b = Math.max(0, Math.min(n - 1, Math.floor((ptsE[i + 2] - z0) / 0.01))); if (Math.abs(ptsE[i]) < 0.04) loE[b] = Math.min(loE[b], ptsE[i + 1]); }
       const fin = [...lo].filter(isFinite).sort((a, b) => a - b), yR = fin[Math.floor(fin.length * 0.7)];   // the receiver / handguard line: most slices end there
       // the pistol grip: the rearmost low point (a local minimum of the slices' bottoms, 4.5 cm or more under the
       // receiver line) from 8 cm in front of the built grip to 18 cm behind it, not in the stock's last 12 cm. (The
       // magazine sits in front of it and the stock behind: both are other minima.)
       const gz = ud.grip.z, runs = [], mins = [];
-      for (let b = 2; b < n - 2; b++) { const z = z0 + (b + 0.5) * 0.01; if (!(lo[b] < yR - 0.045) || z < gz - 0.08 || z > gz + 0.18 || z > z1 - 0.12) continue;
-        let isMin = true; for (let d = -3; d <= 3; d++) if (d && b + d >= 0 && b + d < n && lo[b + d] < lo[b] - 1e-4) isMin = false; if (isMin) mins.push(b); }
+      // (second try, anywhere along the gun: a file with its stock unfolded where the built gun's is folded has its grip far in front of the built one: the MP9's and the
+      // MP7's hands closed on air 20 cm behind the gun. There the magazine is in the grip or in front of it, so the rearmost low point is still the grip.)
+      let wideHit = false;
+      for (const wide of z1 - z0 > 0.45 ? [0, 1] : [0]) { if (mins.length) break; wideHit = !!wide;   // (long guns only: a pistol's grip is its rear end, which the search leaves out as the stock)
+      for (let b = 2; b < n - 2; b++) { const z = z0 + (b + 0.5) * 0.01; if (!(lo[b] < yR - 0.045) || (!wide && (z < gz - 0.08 || z > gz + 0.18)) || z > z1 - 0.12) continue;
+        let isMin = true; for (let d = -3; d <= 3; d++) if (d && b + d >= 0 && b + d < n && lo[b + d] < lo[b] - 1e-4) isMin = false; if (isMin) mins.push(b); } }
       const best = mins.length ? { q: { a: mins[mins.length - 1], b: mins[mins.length - 1] } } : null;
       if (best) { // the grip's middle 4 cm under the receiver line: the mean of its points at that height, just in front of its lowest point (the rake)
         let sz = 0, sx = 0, k = 0; const yA = yR - 0.04, zb0 = z0 + (best.q.a + 0.5) * 0.01, za = zb0 - 0.06, zb = zb0 + 0.025;
@@ -1347,23 +1361,33 @@ function realAnchors(g, F, mid, cg) {
       }
       anchorInfo.set(key, { n, yR, gz, z0, z1, pts: pts.length / 3, mins: mins.map((b) => [+(z0 + (b + 0.5) * 0.01).toFixed(3), +lo[b].toFixed(3)]), grip: A && A.grip ? A.grip.toArray().map((x) => +x.toFixed(3)) : null });   // (foreBack, foreR are added below)
       if (A) { let sy = 0, k = 0; for (let i = 0; i < pts.length; i += 3) if (pts[i + 2] > z1 - 0.02 && Math.abs(pts[i]) < 0.04) { sy += pts[i + 1]; k++; } if (k > 3) A.butt = new THREE.Vector3(0, sy / k, z1 - 0.005); }   // the butt plate: the middle of the rearmost 2 cm
-      if (A && ud.fore) { const b = Math.floor((ud.fore.z - z0) / 0.01); let m = Infinity; for (let d = -3; d <= 3; d++) if (b + d >= 0 && b + d < n) m = Math.min(m, lo[b + d]); if (isFinite(m) && m > yR - 0.06) A.fore = new THREE.Vector3(ud.fore.x, m, ud.fore.z); }
+      if (A && ud.fore && wideHit && mins.length) { A.fore = new THREE.Vector3(ud.fore.x, ud.fore.y + (A.grip.y - ud.grip.y), ud.fore.z + (A.grip.z - gz)); A.foreAll = 1; }   // (the built gun's own distance from grip to foregrip, carried to where the file's grip is)
+      else if (A && ud.fore) { const b = Math.floor((ud.fore.z - z0) / 0.01); let m = Infinity; for (let d = -3; d <= 3; d++) if (b + d >= 0 && b + d < n) m = Math.min(m, lo[b + d]); if (isFinite(m) && m > yR - 0.06) A.fore = new THREE.Vector3(ud.fore.x, m, ud.fore.z); }
       // the handguard as a hand finds it: how far in front of the grip it starts (the first place, going forward from the
       // grip, clear of everything that hangs 5 cm or more under the receiver line: the magazine, the trigger guard), and its
       // half width where the hand closes (from the points within 5 cm above its underside, from there to 12 cm further forward)
-      if (A) { let last = -1; for (let b = 0; b < n; b++) { const z = z0 + (b + 0.5) * 0.01, d = A.grip.z - z; if (d > 0.04 && d < 0.26 && lo[b] < yR - 0.05) last = Math.max(last, d); }
+      if (A) { let last = -1; for (let b = 0; b < n; b++) { const z = z0 + (b + 0.5) * 0.01, d = A.grip.z - z; if (d > 0.04 && d < 0.26 && loE[b] < yR - 0.05) last = Math.max(last, d); }
+        for (let i = 0; i < magLo.length; i += 2) { const d = A.grip.z - magLo[i]; if (d > 0.04 && d < 0.26 && magLo[i + 1] < yR - 0.05) last = Math.max(last, d); }
         A.foreBack = Math.min(0.3, Math.max(0.15, (last > 0 ? last : 0.12) + 0.05));
-        const zb = A.grip.z - A.foreBack, yu = (ud.fore ? (A.fore || ud.fore).y : yR); const ws = []; for (let i = 0; i < pts.length; i += 3) if (pts[i + 2] < zb + 0.02 && pts[i + 2] > zb - 0.12 && pts[i + 1] > yu - 0.004 && pts[i + 1] < yu + 0.05 && Math.abs(pts[i]) < 0.045) ws.push(Math.abs(pts[i]));
-        { const us = []; for (let b = 0; b < n; b++) { const z = z0 + (b + 0.5) * 0.01; if (z < zb + 0.005 && z > zb - 0.1 && isFinite(lo[b])) us.push(lo[b]); } if (us.length > 3) { us.sort((a, b) => a - b); const u = us[Math.floor(us.length * 0.6)]; if (u > yR - 0.05) A.foreY = u; } }   // its underside there (most of those slices: a vertical grip or a rail cover hangs lower)
+        const zb = A.grip.z - A.foreBack, yu = (ud.fore ? (A.fore || ud.fore).y : yR); const ws = []; for (let i = 0; i < ptsE.length; i += 3) if (ptsE[i + 2] < zb + 0.02 && ptsE[i + 2] > zb - 0.12 && ptsE[i + 1] > yu - 0.004 && ptsE[i + 1] < yu + 0.05 && Math.abs(ptsE[i]) < 0.045) ws.push(Math.abs(ptsE[i]));
+        { const us = []; for (let b = 0; b < n; b++) { const z = z0 + (b + 0.5) * 0.01; if (z < zb + 0.005 && z > zb - 0.1 && isFinite(loE[b])) us.push(loE[b]); } if (us.length > 3) { us.sort((a, b) => a - b); const u = us[Math.floor(us.length * 0.6)]; if (u > yR - 0.05) A.foreY = u; } }   // its underside there (most of those slices: a vertical grip or a rail cover hangs lower)
         if (ws.length > 12) { ws.sort((a, b) => a - b); A.foreR = Math.min(0.028, Math.max(0.017, ws[Math.floor(ws.length * 0.75)])); } }   // (three quarters of the points lie inside it: rails and sling loops stand out further)
+      // the handguard's own section, centimetre by centimetre from 4 cm in front of the grip to the muzzle (mm, gun space: underside, top, and how far each side stands out
+      // within 3.5 cm above the underside): the hand closes on the gun as it is where the hand ends up, not on a round bar of a guessed size at the socket's height
+      if (A) { const nb = 52, u = new Array(nb).fill(Infinity), t = new Array(nb).fill(-Infinity), xs = Array.from({ length: nb }, () => [[], []]), kOf = (z) => Math.floor((A.grip.z - z) / 0.01) - 4;
+        for (let i = 0; i < ptsE.length; i += 3) { const k = kOf(ptsE[i + 2]); if (k < 0 || k >= nb || Math.abs(ptsE[i]) > 0.04) continue; u[k] = Math.min(u[k], ptsE[i + 1]); t[k] = Math.max(t[k], ptsE[i + 1]); }
+        for (let i = 0; i < ptsE.length; i += 3) { const k = kOf(ptsE[i + 2]); if (k < 0 || k >= nb || Math.abs(ptsE[i]) > 0.045 || ptsE[i + 1] < u[k] + 0.008 || ptsE[i + 1] > u[k] + 0.035) continue; xs[k][ptsE[i] < 0 ? 0 : 1].push(Math.abs(ptsE[i])); }
+        const mm = (x) => Math.round(x * 1000), q9 = (a) => (a.length ? mm(a.sort((p, q) => p - q)[Math.floor(a.length * 0.98)]) : 0);   // (nearly the widest: the barrel and gas tube inside put most points near the middle)
+        A.prof = { z: +A.grip.z.toFixed(4), u: u.map((x) => (isFinite(x) ? mm(x) : null)), t: t.map((x) => (isFinite(x) ? mm(x) : null)), l: xs.map((x) => q9(x[0])), r: xs.map((x) => q9(x[1])) }; while (A.prof.u.length && A.prof.u[A.prof.u.length - 1] === null) for (const k of 'utlr') A.prof[k].pop(); }
     } catch (e) { A = null; anchorInfo.set(key, { err: String(e) }); }
     anchorCache.set(key, A);
   }
   if (!A) return;
   ud.grip0 = ud.grip0 || ud.grip.clone(); ud.grip.copy(A.grip);
   if (A.fore && ud.fore && ud.leftHand) { const d = A.fore.clone().sub(ud.fore); ud.fore.copy(A.fore); ud.leftHand.add(d); }
+  else if (A.fore && ud.fore && A.foreAll) ud.fore.copy(A.fore);   // (a soldier's gun too, where the whole hold moved)
   if (A.butt) ud.butt = A.butt.clone();
-  if (A.foreBack) ud.foreBack = A.foreBack; if (A.foreR) ud.foreR = A.foreR; if (A.foreY !== undefined) ud.foreY = A.foreY;
+  if (A.foreBack) ud.foreBack = A.foreBack; if (A.foreR) ud.foreR = A.foreR; if (A.foreY !== undefined) ud.foreY = A.foreY; if (A.prof) ud.foreProf = A.prof;
   ud.anchored = mid; sockets(g);
 }
 // Hand sockets on every gun (third person): grip_R (the middle of the pistol grip, where the right palm closes), support_L
@@ -1493,6 +1517,7 @@ const vmClamp = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#includ
   .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.45));'); };
 // a real model's material as the game draws it: worn (Medium and up), and tamed for the first-person view
 const realMats = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap()];
+const TP_GUN = [0.5, 0.55, 0.55];   // metalness at most, the reflection map's share, roughness at least
 function realMat(m, hands) {
   const wear = HQ && m.isMeshStandardMaterial && !m.transparent, C = realMats[(hands ? 1 : 0) + (wear ? 2 : 0)];
   if (!wear && !hands) return m;
@@ -1501,6 +1526,10 @@ function realMat(m, hands) {
   c.onBeforeCompile = (sh, r) => { if (prev) prev.call(c, sh, r); if (hands) vmClamp(sh); if (wear) wearPatch(sh, U); };   // (the clamp first: the wear then works on the clamped roughness)
   c.customProgramCacheKey = () => (key ? key.call(m) : '') + (hands ? '-vmgun' : '') + (wear ? '-wear' : '');
   if (wear) { c.extensions = { ...(c.extensions || {}), derivatives: true }; c.userData.wear = U; }
+  // In another player's hands, under the map's sun: the files call nearly everything bare metal (metalness 0.95 and up), so a blued or painted receiver had no colour
+  // of its own and showed only the sun's wide glare and the pale sky: light grey to white in daylight, brighter than skin beside it. Gun finishes are a dark coat over
+  // the steel: half the metal, and less of the sky in it. (The gun in your own hands keeps the file's values: it is lit apart, by drawVm.)
+  if (!hands && c.isMeshStandardMaterial) { const G = TP_GUN; c.metalness = Math.min(c.metalness, G[0]); c.envMapIntensity = G[1]; c.roughness = Math.max(c.roughness, G[2]); }
   C.set(m, c); return c;
 }
 let armMatC = null;

@@ -5,7 +5,8 @@
 // collars, hair cards) are held in shape by a stiff extra plane through each of them; a collapse that would flip a face
 // or pinch the surface is refused.
 // part: { n, P, N, U, SI, SW, I }  ->  the same shape with about `target` triangles
-export function decimate(g, target) {
+// wt (optional, a number per point): what a collapse at that point costs is multiplied by it, so a face keeps its triangles while a thigh gives its own up; rim: how stiff an open edge is
+export function decimate(g, target, wt = null, rim = 20) {
   const nt0 = g.I.length / 3; if (target >= nt0) return g;
   const P = g.P, nw = g.n, gid = new Int32Array(nw), gp = [], seen = new Map();
   for (let i = 0; i < nw; i++) { const k = Math.round(P[i * 3] * 500) + ',' + Math.round(P[i * 3 + 1] * 500) + ',' + Math.round(P[i * 3 + 2] * 500); let id = seen.get(k); if (id === undefined) { id = gp.length; seen.set(k, id); gp.push(i); } gid[i] = id; }
@@ -20,8 +21,8 @@ export function decimate(g, target) {
     for (const [p, q] of [[a, b], [b, c], [c, a]]) { const k = ek(p, q), e = ecount.get(k); if (e) e[0]++; else ecount.set(k, [1, p, q, t]); } }
   for (const [n, p, q, t] of ecount.values()) if (n === 1) {   // an open edge: a plane through it, square to its face, weighted well above the faces'
     const a = gid[T[t * 3]], b = gid[T[t * 3 + 1]], c = gid[T[t * 3 + 2]], l = nrmOf(a, b, c, n0); if (l < 1e-12) continue; const ex = X(q) - X(p), ey = Y(q) - Y(p), ez = Z(q) - Z(p), el = Math.hypot(ex, ey, ez) || 1;
-    let nx = ey * n0[2] - ez * n0[1], ny = ez * n0[0] - ex * n0[2], nz = ex * n0[1] - ey * n0[0]; const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl; const d = -(nx * X(p) + ny * Y(p) + nz * Z(p)), w = el * el * 20; addQ(p, nx, ny, nz, d, w); addQ(q, nx, ny, nz, d, w); }
-  const cost = (u, v) => { const x = X(v), y = Y(v), z = Z(v); let s = 0; for (const o of [u * 10, v * 10]) s += Q[o] * x * x + 2 * Q[o + 1] * x * y + 2 * Q[o + 2] * x * z + 2 * Q[o + 3] * x + Q[o + 4] * y * y + 2 * Q[o + 5] * y * z + 2 * Q[o + 6] * y + Q[o + 7] * z * z + 2 * Q[o + 8] * z + Q[o + 9]; return s + 1e-9 * ((X(u) - x) ** 2 + (Y(u) - y) ** 2 + (Z(u) - z) ** 2); };
+    let nx = ey * n0[2] - ez * n0[1], ny = ez * n0[0] - ex * n0[2], nz = ex * n0[1] - ey * n0[0]; const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl; const d = -(nx * X(p) + ny * Y(p) + nz * Z(p)), w = el * el * rim; addQ(p, nx, ny, nz, d, w); addQ(q, nx, ny, nz, d, w); }
+  const cost = (u, v) => { const x = X(v), y = Y(v), z = Z(v); let s = 0; for (const o of [u * 10, v * 10]) s += Q[o] * x * x + 2 * Q[o + 1] * x * y + 2 * Q[o + 2] * x * z + 2 * Q[o + 3] * x + Q[o + 4] * y * y + 2 * Q[o + 5] * y * z + 2 * Q[o + 6] * y + Q[o + 7] * z * z + 2 * Q[o + 8] * z + Q[o + 9]; return (s + 1e-9 * ((X(u) - x) ** 2 + (Y(u) - y) ** 2 + (Z(u) - z) ** 2)) * (wt ? Math.max(wt[gp[u]], wt[gp[v]]) : 1); };
   // a binary heap of [cost, u, v, version of u, version of v]: an entry whose ends have changed since is thrown away when it comes up
   const H = []; const push = (e) => { let i = H.length; H.push(e); while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] <= e[0]) break; H[i] = H[p]; i = p; } H[i] = e; };
   const pop = () => { const top = H[0], e = H.pop(); if (H.length) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= H.length) break; if (c + 1 < H.length && H[c + 1][0] < H[c][0]) c++; if (H[c][0] >= e[0]) break; H[i] = H[c]; i = c; } H[i] = e; } return top; };
@@ -45,5 +46,5 @@ export function decimate(g, target) {
   // what is left, packed
   const map = new Int32Array(nw).fill(-1), keep = [], I = []; for (let t = 0; t < nt0; t++) if (alive[t]) for (let k = 0; k < 3; k++) { const w = T[t * 3 + k]; if (map[w] < 0) { map[w] = keep.length; keep.push(w); } I.push(map[w]); }
   const n = keep.length, take = (A, k) => { const o = new A.constructor(n * k); for (let i = 0; i < n; i++) for (let q = 0; q < k; q++) o[i * k + q] = A[keep[i] * k + q]; return o; };
-  return { n, P: take(g.P, 3), N: take(g.N, 3), U: take(g.U, 2), SI: take(g.SI, 4), SW: take(g.SW, 4), I: n > 65535 ? Uint32Array.from(I) : Uint16Array.from(I) };
+  return { n, P: take(g.P, 3), N: take(g.N, 3), U: take(g.U, 2), SI: take(g.SI, 4), SW: take(g.SW, 4), ...(g.C ? { C: take(g.C, 1) } : {}), I: n > 65535 ? Uint32Array.from(I) : Uint16Array.from(I) };
 }
