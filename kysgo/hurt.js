@@ -135,7 +135,72 @@ export function hurtSounds(K) {
     // your own: the breath knocked out, a short closed-mouth sound under it
     pain: (v) => { const p = r(); K.vox(0, 0.17, 150 * p, 104 * p, [[520, 400], [1200, 950], [2500, 2350]], v * 0.75, 0); air(K, 0.22, 1600, 800, v * 0.45, 0, 0.1); },
     // someone else's, where they stand: a grunt for a hit he lives through; for one he does not, the air leaving him
-    grunt: (v, pan) => { const p = r(); K.vox(0, 0.13, 168 * p, 118 * p, [[640, 480], [1100, 940], [2600, 2400]], v * 0.7, pan); air(K, 0.16, 1500, 900, v * 0.3, pan, 0.1); },
-    groan: (v, pan) => { const p = r(); K.vox(0, 0.42, 132 * p, 82 * p, [[600, 380], [1000, 800], [2500, 2300]], v * 0.5, pan); air(K, 0.6, 1300, 500, v * 0.45, pan, 0.15); },
+    grunt: (v, pan, g) => { const p = r(); if (g > 0) v *= g; K.vox(0, 0.13, 168 * p, 118 * p, [[640, 480], [1100, 940], [2600, 2400]], v * 0.7, pan); air(K, 0.16, 1500, 900, v * 0.3, pan, 0.1); },
+    groan: (v, pan, g) => { const p = r(); if (g > 0) v *= g; K.vox(0, 0.42, 132 * p, 82 * p, [[600, 380], [1000, 800], [2500, 2300]], v * 0.5, pan); air(K, 0.6, 1300, 500, v * 0.45, pan, 0.15); },
   };
+}
+
+// ---- the one who was hit, as everyone else sees him (third person). chars.js poseSoldier calls woundPose once, after
+// its own posing, and lends its bone tools (ik2, turnWorld, rotateWorld). A round he lives through: the hand that is not
+// on the trigger goes to where it landed and he curls over it for a second (chars.js has already rocked him and made
+// his legs catch him). The round that kills him, in the story: his knees give and he folds for under half a second,
+// feet where they stood, then the game lets the body go limp from that pose. Nothing here touches a head hit:
+// that one is instant. Scratch objects below: no allocation per body per frame.
+const _rt = new THREE.Vector3(), _fw = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _p = new THREE.Vector3(), _tg = new THREE.Vector3(), _pole = new THREE.Vector3(), _f = new THREE.Vector3(), _n = new THREE.Vector3(),
+  _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _fl = new THREE.Vector3(), _fr = new THREE.Vector3(), _sc = new THREE.Vector3(), _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _ql = new THREE.Quaternion(), _qr = new THREE.Quaternion(),
+  _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
+const sm = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+export const WOUND_T = { head: 0.5, chest: 0.9, stomach: 1, legs: 1.1 };   // how long the hand stays (s); the reach takes 0.16 s, the letting go 0.3 s
+export const FALL = { drop: 0.24, legDrop: 0.3, back: 0.07 };              // the collapse: how far the hips sink (m; a leg hit more) and go with the round
+export function woundStart(r, group, dx, dz, k = 1) {
+  if (!r || !r.soldier || r.dead) return;
+  const w = r.wound || (r.wound = { t: 9, d: 0, zone: 'chest', x: 0, z: -1, k: 1, fall: 0, fd: 0, side: 1 }), l = Math.hypot(dx, dz) || 1, z = WOUND_T[group] ? group : 'chest';
+  w.t = w.t < w.d && w.zone === z ? Math.min(w.t, 0.16) : 0;   // a second round in the same place: the hand is already there and stays
+  w.d = WOUND_T[z]; w.zone = z; w.x = dx / l; w.z = dz / l; w.k = clamp(k, 0.5, 1.5); w.side = -w.side; w.fd = 0; w.fall = 0;
+}
+// the round that kills: dur seconds of giving way before the body is let go. False when there is nothing to pose (a head hit, no body)
+export function collapseStart(r, dur) { const w = r && r.wound; if (!w || !r.soldier || !(dur > 0) || w.zone === 'head') return false; w.fall = 0; w.fd = dur; return true; }
+function keepFoot(foot, q) { foot.parent.getWorldQuaternion(_q1).invert(); foot.quaternion.copy(_q1.multiply(q)); foot.updateMatrixWorld(true); }
+export function woundPose(r, dt, ik2, turnWorld, rotateWorld) {
+  const w = r.wound, B = r.bones; if (!w || !B || !B.Hips) return;
+  if (r.dead || r.rd) { w.t = 9; w.fd = 0; return; }   // limp: the ragdoll (or the death clip) owns the bones now
+  w.t += dt; const falling = w.fd > 0; if (falling) w.fall = Math.min(w.fd, w.fall + dt);
+  const u = falling ? w.fall / w.fd : 0, e = 1 - (1 - u) * (1 - u);   // quick at first, almost still at the end: he hangs there for an instant before he goes
+  const hw = w.zone === 'head' ? 0 : sm(w.t / 0.16) * (falling ? 1 : sm((w.d - w.t) / 0.3)), z = w.zone;
+  if (hw <= 0 && !falling) return;
+  r.g.getWorldQuaternion(_q0); _rt.set(1, 0, 0).applyQuaternion(_q0); _fw.set(0, 0, -1).applyQuaternion(_q0);
+  const lat = clamp(-(w.x * _rt.x + w.z * _rt.z), -1, 1), side = z === 'legs' ? (lat > 0.15 ? 1 : lat < -0.15 ? -1 : w.side) : w.side;   // lat: which side of him the round came in on (+ his right)
+  const hand = B.RightHand, tg = r.tpGun, carry = hand && tg && tg.visible && tg.children.length; if (carry) { tg.updateMatrixWorld(true); hand.updateWorldMatrix(true, false); _m0.copy(hand.matrixWorld).invert(); }
+  if (falling && B.LeftUpLeg && B.LeftLeg && B.LeftFoot && B.RightUpLeg && B.RightLeg && B.RightFoot) {   // the knees give: the hips sink and go with the round, the feet stay where they stood
+    B.LeftFoot.getWorldPosition(_fl); B.RightFoot.getWorldPosition(_fr); B.LeftFoot.getWorldQuaternion(_ql); B.RightFoot.getWorldQuaternion(_qr);
+    B.Hips.getWorldPosition(_p); _p.y -= (z === 'legs' ? FALL.legDrop : FALL.drop) * e; _p.x += (w.x * FALL.back + _rt.x * side * 0.04) * e; _p.z += (w.z * FALL.back + _rt.z * side * 0.04) * e;
+    B.Hips.parent.worldToLocal(_p); B.Hips.position.copy(_p); B.Hips.updateMatrixWorld(true); turnWorld(B.Hips, _fw, -side * 0.1 * e);   // the hip over the leg that went drops
+    B.LeftLeg.getWorldPosition(_pole).addScaledVector(_fw, 0.6).addScaledVector(_rt, side < 0 ? 0.12 : -0.05); ik2(B.LeftUpLeg, B.LeftLeg, B.LeftFoot, _fl, _pole); keepFoot(B.LeftFoot, _ql);
+    B.RightLeg.getWorldPosition(_pole).addScaledVector(_fw, 0.6).addScaledVector(_rt, side > 0 ? -0.12 : 0.05); ik2(B.RightUpLeg, B.RightLeg, B.RightFoot, _fr, _pole); keepFoot(B.RightFoot, _qr);
+  }
+  // the trunk: curled over the wound while the hand is on it; folding when he is going down
+  const k = falling ? e : hw * (z === 'legs' ? 0.75 : 0.4), sp1 = B.Spine1, sp2 = B.Spine2 || B.Spine1;
+  if (z === 'stomach') { if (B.Spine) turnWorld(B.Spine, _rt, -0.5 * k); if (sp1) turnWorld(sp1, _rt, -0.3 * k); }
+  else if (z === 'legs') { if (B.Spine) turnWorld(B.Spine, _rt, -0.45 * k); if (sp1) turnWorld(sp1, _rt, -0.25 * k); if (B.Spine) turnWorld(B.Spine, _fw, -side * 0.12 * k); }
+  else { if (B.Spine) turnWorld(B.Spine, _rt, -0.22 * k); if (sp1) turnWorld(sp1, _rt, -0.25 * k); if (sp2 && sp2 !== sp1) turnWorld(sp2, _rt, -0.12 * k); if (sp1) turnWorld(sp1, _up, lat * 0.22 * k); }   // the shoulder on the side it came in goes back
+  { const g = falling ? Math.max(e, hw * 0.3) : hw * 0.3; if (B.RightArm) turnWorld(B.RightArm, _rt, -0.5 * g); if (B.RightForeArm) turnWorld(B.RightForeArm, _rt, -0.3 * g); }   // the aim breaks: one hand cannot hold a gun on target (going down, the arm drops)
+  if (hw > 0.001 && B.LeftArm && B.LeftForeArm && B.LeftHand) {   // the free hand goes to where the round landed
+    if (z === 'legs') { const up = side > 0 ? B.RightUpLeg : B.LeftUpLeg, lo = side > 0 ? B.RightLeg : B.LeftLeg; if (up && lo) { up.getWorldPosition(_tg); lo.getWorldPosition(_a); _tg.lerp(_a, 0.4).addScaledVector(_fw, 0.085); } else B.Hips.getWorldPosition(_tg); _f.copy(_up).multiplyScalar(-0.9).addScaledVector(_rt, 0.35); }
+    else if (z === 'stomach') { (B.Spine || B.Hips).getWorldPosition(_tg); _tg.addScaledVector(_fw, 0.115).addScaledVector(_rt, lat * 0.06); _tg.y += 0.03; _f.copy(_rt).addScaledVector(_up, 0.25); }
+    else { sp2.getWorldPosition(_tg); _tg.addScaledVector(_fw, 0.125).addScaledVector(_rt, lat * 0.07); _tg.y -= 0.05; _f.copy(_rt).multiplyScalar(0.85).addScaledVector(_up, 0.5); }
+    _f.normalize(); _n.copy(_fw).negate(); _tg.addScaledVector(_f, -0.085).addScaledVector(_fw, 0.02);   // the wrist: a palm's length short of the spot, just clear of the body
+    _qa.copy(B.LeftArm.quaternion); _qb.copy(B.LeftForeArm.quaternion); _qc.copy(B.LeftHand.quaternion);
+    B.LeftArm.getWorldPosition(_pole).addScaledVector(_rt, -0.45).addScaledVector(_up, -0.3).addScaledVector(_fw, -0.1); ik2(B.LeftArm, B.LeftForeArm, B.LeftHand, _tg, _pole);
+    const m = B.LeftHandMiddle1, ix = B.LeftHandIndex1, pk = B.LeftHandPinky1;
+    if (m && ix && pk && rotateWorld) {   // fingers along the body, palm onto it
+      B.LeftHand.getWorldPosition(_a); m.getWorldPosition(_b).sub(_a).normalize(); rotateWorld(B.LeftHand, _b, _f);
+      B.LeftHand.getWorldPosition(_a); m.getWorldPosition(_b).sub(_a).normalize(); ix.getWorldPosition(_c).sub(pk.getWorldPosition(_p)); _c.crossVectors(_b, _c).normalize();   // which way the left palm faces (chars.js PALM)
+      _p.copy(_n).addScaledVector(_b, -_n.dot(_b)); if (_p.lengthSq() > 1e-6) rotateWorld(B.LeftHand, _c, _p.normalize());
+    }
+    if (hw < 0.999) { B.LeftArm.quaternion.copy(_qa.slerp(B.LeftArm.quaternion, hw)); B.LeftForeArm.quaternion.copy(_qb.slerp(B.LeftForeArm.quaternion, hw)); B.LeftHand.quaternion.copy(_qc.slerp(B.LeftHand.quaternion, hw)); B.LeftArm.updateMatrixWorld(true); }
+  }
+  if (B.Head) { turnWorld(B.Head, _rt, -(falling ? 0.45 * e : (z === 'chest' ? 0.15 : 0.28) * hw)); if (falling) turnWorld(B.Head, _fw, -side * 0.2 * e); }   // he looks down at it; going down, the head drops
+  if (carry) {   // the gun goes where the hand that holds it went
+    hand.updateWorldMatrix(true, false); _m1.copy(hand.matrixWorld).multiply(_m0).multiply(tg.matrixWorld); _m2.copy(r.g.matrixWorld).invert().multiply(_m1); _m2.decompose(tg.position, tg.quaternion, _sc); tg.updateMatrixWorld(true);
+  }
 }

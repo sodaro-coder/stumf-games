@@ -38,7 +38,7 @@ import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
-import { HURT, EV as HEV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, hurtSounds, comfortOf, painVoice, shakeOf, voiceOf } from './hurt.js';
+import { HURT, EV as HEV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, hurtSounds, comfortOf, painVoice, shakeOf, voiceOf, woundStart, collapseStart } from './hurt.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
 import { createGunFx, portOf } from './gunfx.js';
 import { budgetCache } from './lru.js';
@@ -1024,7 +1024,8 @@ export default function start({ cfg, E, N, smoke }) {
     // ---- being shot, and shooting someone (hurt.js): the story leans on the player, an online match gets the short mild
     // table; the club level is left as it was
     const hurtFx = makeHurt(), HT = () => (mode === 'story' ? HURT.story : HURT.online), hurtOn = () => mapId !== 'club', hShake = () => (hurtOn() ? shakeOf(S) : 1);
-    let hurtO = hurtFx.out, tunEl = null, tunV = 0;   // tunEl: the narrowed view on tiers with no composite pass (a dark edge only: no colour change there)
+    const plainBody = (id) => hurtOn() && !(st.roster.get(id) || {}).boss;   // whose body shows a hit as a person's would: everyone but a boss, everywhere but the club
+    let hurtO = hurtFx.out, tunEl = null, tunV = 0, voiceAt = 0;   // tunEl: the narrowed view on tiers with no composite pass (a dark edge only: no colour change there)
     // ---- remote players (rigs) ----
     const rigs = new Map();
     // a soft dark patch under each player (contact shadow), cheap on every setting
@@ -1037,6 +1038,11 @@ export default function start({ cfg, E, N, smoke }) {
       rg.flinch = { x: dx, z: dz, t: group === 'legs' ? 0.3 : 0.22, d: group === 'legs' ? 0.3 : 0.22, k: (group === 'head' ? 1.3 : 1) * k, zone: group };
       soldierShove(rg, dx, dz, k * (pellets ? 0.45 : 1), group);
     }
+    // and then, as a person would: the free hand goes to where it landed (hurt.js), and he is heard. The voice waits a
+    // moment, so the round that kills him is not answered with a grunt
+    function hitHuman(rg, id, dx, dz, group, k = 1) { if (!plainBody(id)) return; woundStart(rg, group, dx, dz, k); if (!(rg.gruntCd > 0)) rg.gruntT = 0.12; }
+    // someone hit, heard where they stand: one voice at a time across the map, none under reduced violence or with Hit effects off
+    function victimVoice(name, x, y, z, range) { const now = performance.now(); if (!painVoice(S) || now - voiceAt < 140) return; voiceAt = now; audio.at(name, x, y, z, cam, range, HT().voice * voiceOf(S)); }
     // a round's wounds on a body (ballistics.js decides how big and whether it went through): the bone under the hit,
     // the entry on the side facing the shooter, the exit out the back. A shotgun leaves a spread of pellet holes
     const WBONE = { head: ['Head'], chest: ['Spine2', 'Spine1'], stomach: ['Spine', 'Spine1'], legs: ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'] };
@@ -1813,6 +1819,8 @@ export default function start({ cfg, E, N, smoke }) {
             : w2.cat === 'sniper' && w2.zoom && !me.lastScoped ? 'noscope' : data.wallbang ? 'wallbang' : data.weapon === 'knife' ? 'knife' : data.head ? 'headshot' : firstDone !== st.round ? 'first' : null;
           firstDone = st.round; if (ev) announceEv(ev); if (ev === 'ace' && MODES[mode].bomb !== undefined && !MODES[mode].kind) stats.ace = (stats.ace || 0) + 1;
           stats.roundK = (stats.roundK || 0) + 1;
+          if (hurtOn()) { const v = st.players.get(data.vid), dK = v ? Math.hypot(v.x - me.x, v.z - me.z) : 99; let left = 0; for (const q of st.players.values()) if (q.alive && q.team && q.team !== me.team && q.id !== data.vid) left++;
+            hurtKill(hurtFx, HT(), dK, mode === 'story' && left === 0); }   // up close the music drops and the world thins for a moment, and you hear yourself breathe out (hurt.js); the story goes quiet after the last one falls
         }
         if (data.kid === myId && data.vteam !== me.team) { if (hud.hitmark) hud.hitmark('kill'); if (mob) mob.buzz([18, 40, 18]); addXp(data.weapon, XP_RULES.kill + (data.head ? XP_RULES.head : 0)); stats.k++; if (data.head) stats.hs++; const w = W_BY_ID[data.weapon]; if (w && w.cat === 'pistol') stats.pistol++; if (w && w.cat === 'smg') stats.smg++; if (data.weapon === 'knife') stats.knife++; if (G_BY_ID[data.weapon]) stats.nade++; bumpTally(data.weapon); }
         if (data.vid === myId) {
@@ -1834,6 +1842,14 @@ export default function start({ cfg, E, N, smoke }) {
             // the ragdoll's push: the round's momentum along the shot, at the part hit; a blast's by how close it was; fire
             // pushes nobody. How they were moving carries on, a jump or a fall included
             imp: fire ? 0 : boom ? (bd != null ? 12 + 34 * Math.max(0, 1 - bd / 9) : 30) : momentum(data.weapon, L), dir, at: boom ? 'Hips' : part, vel: { x: vc(v0[0], 9), y: vc(v0[1], 22), z: vc(v0[2], 9) } };
+          // a body or leg hit that kills: the air leaves him, and in the story his knees give and he folds for under half a second
+          // before the body goes limp from that pose (hurt.js). A head hit, a blast and fire stay instant; so does a body past the ragdoll cap
+          r.collapse = 0; r.gruntT = 0;
+          if (plainBody(data.vid) && data.vid !== myId && !data.head && !boom && !fire) {
+            victimVoice('groan', vp.x, vp.y + 1.4, vp.z, 28);
+            const RS = ragdollStats(), dur = HT().collapse;
+            if (dur > 0 && r.soldier && r.model && !r.dead && RS.active < RS.cap) { if (!r.wound || r.wound.t > 0.5) woundStart(r, data.group || 'chest', dir.x, dir.z, 1); if (collapseStart(r, dur)) { r.collapse = dur; r.rag.imp *= 0.7; } }   // part of the round's push has been seen by the time he is let go
+          }
           if (cfx) goreKill(r, vp, data, W2, { x: dir.x, y: 0, z: dir.z }, L); if (r.rd && r.lost) ragdollLose(r, r.lost); } }
         const fxd = data.fx && KILL_FX[data.fx], vp2 = data.vid === myId ? me : st.players.get(data.vid);
         if (fxd && vp2) { if (parts) parts.emit(vp2.x, vp2.y + 1.2, vp2.z, { n: fxd.n, colors: fxd.colors, speed: fxd.speed, up: 1, size: 0.06, life: 1.4, g: fxd.g ?? 1 }); if (fxd.text) textPop(scene, vp2.x, vp2.y + 2.2, vp2.z, fxd.text, fxd.textColor); audio.at(fxd.sound, vp2.x, vp2.y, vp2.z, cam, 40); }
@@ -1853,7 +1869,7 @@ export default function start({ cfg, E, N, smoke }) {
       }
       if (type === 'hit' && data.by !== myId && data.id !== myId) {   // someone else's round landing on someone else: the same stagger you see from your own
         const rg = rigs.get(data.id), q = st.players.get(data.id);
-        if (rg && q && q.alive) { const dx = q.x - data.x, dz = q.z - data.z, L = Math.hypot(dx, dz) || 1; hitReact(rg, dx / L, dz / L, data.g, Math.min(1.6, Math.max(0.5, (data.k || 20) / 30)));
+        if (rg && q && q.alive) { const dx = q.x - data.x, dz = q.z - data.z, L = Math.hypot(dx, dz) || 1; hitReact(rg, dx / L, dz / L, data.g, Math.min(1.6, Math.max(0.5, (data.k || 20) / 30))); hitHuman(rg, data.id, dx / L, dz / L, data.g);
           if (cfx && Math.hypot(q.x - me.x, q.z - me.z) < 45) cfx.blood(q.x, q.y + (HIT_Y[data.g] || 1.2), q.z, { x: dx / L, y: 0, z: dz / L }, data.g === 'head', data.g); }
       }
       if (type === 'nadefx') {
@@ -2068,7 +2084,7 @@ export default function start({ cfg, E, N, smoke }) {
         const TH = tr.hits.map((h) => ({ ...h })), TW = tr.wallHits.map((h) => ({ ...h })), D = { x: d.x, y: d.y, z: d.z }, calF = calOf(w.id);
         const flyT = calF && w.cat !== 'zeus' ? ((TH[0] ? TH[0].dist : TW[0] ? Math.hypot(TW[0].x - eye.x, TW[0].y - eye.y, TW[0].z - eye.z) : 0) / calF.v) : 0;
         const landFx = () => { if (!W) return;
-          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (HIT_Y[h.group] || 1.2), p.z, D, h.group === 'head', h.group); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1);   // the round's push: he rocks, and his legs step to catch him
+          for (const h of TH) { const p = st.players.get(h.id); if (p) { if (cfx) cfx.blood(p.x, p.y + (HIT_Y[h.group] || 1.2), p.z, D, h.group === 'head', h.group); else puff(p.x, p.y + (h.group === 'head' ? 1.7 : 1.2), p.z); const rg = rigs.get(h.id); if (rg) { hitReact(rg, D.x, D.z, h.group, calF ? Math.min(1.8, Math.max(0.7, Math.sqrt(calF.g * calF.v / 2880))) : 1, w.pellets > 1); hitHuman(rg, h.id, D.x, D.z, h.group);   // the round's push: he rocks, and his legs step to catch him
             if ((S.gore ?? 2) > 0 && (!(w.pellets > 1) || k < 3)) bodyWound(rg, h.group, D, w.id, h.dist); } } }
           if (cfx && TW.length > 1) for (let wi = 0; wi < TW.length - 1; wi++) {   // wallbang: the exit hole on the far side, debris blown out of it
             const wh = TW[wi], o2 = { x: wh.x - D.x * 0.02, y: wh.y - D.y * 0.02, z: wh.z - D.z * 0.02 }, th = W.thickness(o2, D, 0, 1.2);
@@ -2433,7 +2449,8 @@ export default function start({ cfg, E, N, smoke }) {
         if (!p.alive) r.wasDead = true; else if (r.wasDead) { r.wasDead = false; if (cfx && cfx.clearWounds) cfx.clearWounds(r.g); }   // a new life starts without the last one's bullet wounds
         if (p.alive && (r.lost || r.gibbed || r.caps)) { if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(1); r.lost = null; r.gibbed = false; if (r.caps) { for (const c of r.caps) if (c.parent) c.parent.remove(c); r.caps = null; } }   // back in one piece on respawn
         if (!p.alive && r.dieT == null) r.dieT = 0.001;
-        if (p.alive) r.dieT = null; else r.dieT += dt;
+        if (p.alive) { r.dieT = null; r.collapse = 0; } else r.dieT += dt;
+        if (r.gruntCd > 0) r.gruntCd -= dt; if (r.gruntT > 0 && (r.gruntT -= dt) <= 0 && p.alive) { r.gruntCd = 0.8; victimVoice('grunt', p.x, p.y + 1.4, p.z, 24); }
         const sp = Math.hypot(p.x - r.x, p.z - r.z) / Math.max(dt, 1e-3), kv = Math.min(1, dt * 10);
         r.vx = (r.vx || 0) + ((p.x - r.x) / Math.max(dt, 1e-3) - (r.vx || 0)) * kv; r.vz = (r.vz || 0) + ((p.z - r.z) / Math.max(dt, 1e-3) - (r.vz || 0)) * kv; r.vy = (r.vy || 0) + ((p.y - (r.y || p.y)) / Math.max(dt, 1e-3) - (r.vy || 0)) * kv;
         r.x = p.x; r.z = p.z; r.y = p.y;
@@ -2449,7 +2466,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (r.soldier) setGear(r, p.armor || 0, p.helmet);
         if (r.soldier) { const bb = st.bomb, dfz = bb && bb.s === 'planted' && bb.d > 0 && p.team === 'CT' && p.alive && Math.hypot(bb.x - p.x, bb.z - p.z) < 1.8 ? bb.d : 0, dCam = Math.hypot(p.x - cam.position.x, p.z - cam.position.z);
           r.plantK = p.planting || 0; r.defuseK = dfz;
-          const po = { dt, vx: Math.abs(r.vx) < 12 ? r.vx : 0, vz: Math.abs(r.vz) < 12 ? r.vz : 0, vy: r.vy, yaw: p.yaw, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT ? 1 : 0, emote: r.emote, lean: p.lean || 0, prone: p.prone || 0, plant: p.planting || 0, defuse: dfz, near: dCam < 14, air: p.alive ? p.y > W.groundAt(p.x, p.z, p.y) + 0.15 : false };
+          const po = { dt, vx: Math.abs(r.vx) < 12 ? r.vx : 0, vz: Math.abs(r.vz) < 12 ? r.vz : 0, vy: r.vy, yaw: p.yaw, crouch: p.crouch || 0, pitch: p.pitch || 0, dead: r.dieT && r.dieT >= (r.collapse || 0) ? 1 : 0, emote: r.emote, lean: p.lean || 0, prone: p.prone || 0, plant: p.planting || 0, defuse: dfz, near: dCam < 14, air: p.alive ? p.y > W.groundAt(p.x, p.z, p.y) + 0.15 : false };
           if (window.__rigPin && window.__rigPin[p.id]) Object.assign(po, window.__rigPin[p.id]);   // (test films: a move held on one soldier)
           poseSoldier(r, po); }
         if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh
@@ -2458,7 +2475,7 @@ export default function start({ cfg, E, N, smoke }) {
         if (!r.soldier && r.torso && p.lean) r.torso.rotation.z -= p.lean * 0.35;
         if (r.blob) { r.blob.visible = r.g.visible; const gy = W.groundAt(p.x, p.z, p.y + 0.1); r.blob.position.set(p.x, gy + 0.02, p.z); const k = Math.max(0.2, 1 - (p.y - gy) * 0.8); r.blob.scale.setScalar(0.95 * k * (dsh ? 1 - 0.42 * W.sunAt(p.x, gy + 0.3, p.z) : 1)); }   // where the sun throws the player's real shadow, the round patch shrinks to the dark under the feet (it sat beside the real shadow as a second one)
         { const gf = r.tpGun.children[0]; if (gf && gf.userData.flash) { r.flashT = (r.flashT || 0) - dt; gf.userData.flash.visible = r.flashT > 0; if (r.flashT > 0) gf.userData.flash.rotation.z = Math.random() * 6.3; } }
-        if (r.dieT && r.fall && r.soldier && W && !r.rd) {   // knocked away from the shot: turn to face the shooter (the fall is backwards) and slide a little
+        if (r.dieT && r.fall && r.soldier && W && !r.rd && r.dieT >= (r.collapse || 0)) {   // knocked away from the shot: turn to face the shooter (the fall is backwards) and slide a little
           const k = 1 - Math.exp(-r.dieT * 4), push = Math.min(0.5, (r.rag && r.rag.imp || 0) * 0.04) * ({ head: 0.3, knife: 0.2, heavy: 1 }[r.rag && r.rag.zone] || 0.6);   // the death clip (no ragdoll free): they drop where they stood; only a shotgun or a .338 up close moves them, a few cm per kg m/s of the round's momentum
           const nx = p.x + r.fall.x * push * k, nz = p.z + r.fall.z * push * k;
           if (W.H(Math.floor(nx), Math.floor(nz)) <= p.y + 0.35) { r.g.position.x = nx; r.g.position.z = nz; }

@@ -5,7 +5,7 @@ import { check } from './env.mjs';
 import { readFileSync } from 'node:fs';
 const K = new URL('../../kysgo/', import.meta.url);
 const H = await import(new URL('hurt.js', K));
-const { HURT, EV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, comfortOf, painVoice, shakeOf, voiceOf, hurtSounds } = H;
+const { HURT, EV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, comfortOf, painVoice, shakeOf, voiceOf, hurtSounds, woundStart, collapseStart, woundPose, WOUND_T, FALL } = H;
 const DT = 1 / 60, deg = (r) => (r * 180 / Math.PI).toFixed(2) + ' deg';
 const OUT = ['yaw', 'pitch', 'roll', 'dip', 'swayX', 'swayY', 'spread', 'muffle', 'ring', 'thin', 'duck', 'tunnel', 'desat', 'handX', 'handY', 'handR'];
 // run t seconds, keep the largest size each output reached and when it last was above `eps`
@@ -126,4 +126,53 @@ export default async function () {
     const src = readFileSync(new URL('game.js', K), 'utf8');
     check('the ringing tone cannot be set above its cap whatever asks, and follows the volume setting', RING_CAP <= 0.05 && /ring = Math\.max\(0, Math\.min\(RING_CAP, ring \|\| 0\)\)/.test(src) && /ringG\.connect\(voOut\)/.test(src) && HURT.story.ring <= RING_CAP && HURT.online.ring < HURT.story.ring);
   }
+  await bodies();
+}
+
+// the one who was hit, on the game's own soldier: built and posed here as the game does it (no picture: positions of bones)
+async function bodies() {
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url)), C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K));
+  const real = globalThis.fetch; globalThis.fetch = async (u) => { try { if (!/^chars\.(json|bin)$/.test(String(u))) return { ok: false }; const b = readFileSync(new URL(String(u), K)); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
+  C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await new Promise((r) => setTimeout(r, 20)); globalThis.fetch = real;
+  if (!C.charsReady()) { check('the character file loads without a screen (hit reactions on a body)', false, 'not ready'); return; }
+  const sc = new THREE.Scene(), po = { dt: DT, yaw: 0, aim: 1, air: false }, at = (p, b) => p.bones[b].getWorldPosition(new THREE.Vector3());
+  const mk = () => { const p = C.makeSoldier(S.AGENT_BY_ID.a_t_ops.look, 'T', false); sc.add(p.g); for (let k = 0; k < 40; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, po); } sc.updateMatrixWorld(true); return p; };
+  const step = (p, n) => { for (let k = 0; k < n; k++) { sc.updateMatrixWorld(true); C.poseSoldier(p, po); } sc.updateMatrixWorld(true); };
+  const low = (p) => Math.min(...Object.values(p.bones).filter((b) => b && b.isBone).map((b) => b.getWorldPosition(new THREE.Vector3()).y));
+  const spot = { chest: (p) => at(p, p.bones.Spine2 ? 'Spine2' : 'Spine1'), stomach: (p) => at(p, 'Spine') };
+  // a round he lives through
+  let msg = [], ok = true, feet = 0;
+  for (const z of ['chest', 'stomach', 'legs']) { const p = mk(), ref = mk(), f0 = [at(p, 'LeftFoot'), at(p, 'RightFoot')], h0 = at(p, 'LeftHand'), hd0 = at(p, 'Head').y;
+    woundStart(p, z, 0.25, 1, 1); step(p, 27); step(ref, 27);   // 0.45 s: the hand is there
+    const h = at(p, 'LeftHand'), moved = h.distanceTo(at(ref, 'LeftHand')), to = z === 'legs' ? h.distanceTo(at(p, 'LeftUpLeg').lerp(at(p, 'LeftLeg'), 0.4)) : h.distanceTo(spot[z](p));
+    feet = Math.max(feet, at(p, 'LeftFoot').distanceTo(f0[0]), at(p, 'RightFoot').distanceTo(f0[1]));
+    if (!(moved > 0.12) || !(to < (z === 'legs' ? 0.3 : 0.24)) || !(at(p, 'Head').y < at(ref, 'Head').y)) ok = false; msg.push(`${z}: hand moved ${(moved * 100).toFixed(0)} cm, wrist ${(to * 100).toFixed(0)} cm from the bone under the wound`);
+    step(p, Math.ceil(WOUND_T[z] / DT)); step(ref, Math.ceil(WOUND_T[z] / DT)); const back = at(p, 'LeftHand').distanceTo(at(ref, 'LeftHand')), gun = at(p, 'RightHand').distanceTo(at(ref, 'RightHand'));
+    if (!(back < 0.005) || !(gun < 0.005)) { ok = false; msg.push(`${z}: NOT back (${(back * 1000).toFixed(1)} mm, gun hand ${(gun * 1000).toFixed(1)} mm)`); } void h0; void hd0; }
+  check('a round he lives through: the free hand goes to where it landed, the head comes down to it, and within the table\'s time both hands are back on the gun', ok, msg.join('; '));
+  check('his feet stay where they stood while he does it', feet < 0.01, (feet * 1000).toFixed(1) + ' mm');
+  { const p = mk(), ref = mk(); woundStart(p, 'head', 0, 1, 1); step(p, 12); step(ref, 12); check('a head hit he lives through gets no hand: the snap of the head is all', at(p, 'LeftHand').distanceTo(at(ref, 'LeftHand')) < 1e-6 && !collapseStart(p, 0.45)); }
+  { const p = mk(), ref = mk(); woundStart(p, 'chest', 0, 1, 1); step(p, 8); woundStart(p, 'chest', 0, 1, 1); const t = p.wound.t; step(p, 1); step(ref, 9);
+    check('a second round in the same place does not send the hand out and back again', t > 0.1 && at(p, 'LeftHand').distanceTo(at(ref, 'LeftHand')) > 0.08); }
+  // the round that kills, in the story
+  { const T = HURT.story; let out = [], good = true;
+    for (const z of ['chest', 'stomach', 'legs']) { const p = mk(), f0 = [at(p, 'LeftFoot'), at(p, 'RightFoot')], hip0 = at(p, 'Hips'), head0 = at(p, 'Head').y; let prevY = hip0.y, up = 0, minLow = 9;
+      woundStart(p, z, 0.25, 1, 1); const started = collapseStart(p, T.collapse);
+      for (let k = 0; k < Math.round(T.collapse / DT); k++) { step(p, 1); const y = at(p, 'Hips').y; up = Math.max(up, y - prevY); prevY = y; minLow = Math.min(minLow, low(p)); }
+      const drop = hip0.y - at(p, 'Hips').y, fm = Math.max(at(p, 'LeftFoot').distanceTo(f0[0]), at(p, 'RightFoot').distanceTo(f0[1])), want = z === 'legs' ? FALL.legDrop : FALL.drop;
+      if (!started || Math.abs(drop - want) > 0.03 || fm > 0.015 || up > 0.004 || minLow < -0.02 || !(at(p, 'Head').y < head0 - want)) good = false;
+      out.push(`${z}: hips down ${(drop * 100).toFixed(0)} cm, feet moved ${(fm * 1000).toFixed(0)} mm, lowest bone ${(minLow * 100).toFixed(0)} cm`); }
+    check(`the round that kills (story): in ${T.collapse} s the hips sink, never rising on the way, the feet stay put, nothing goes under the floor`, good && T.collapse <= 0.6, out.join('; '));
+    const p = mk(); woundStart(p, 'chest', 0, 1, 1); collapseStart(p, T.collapse); step(p, 40); const hipEnd = at(p, 'Hips').y; step(p, 30);
+    check('at the end of it he holds still until the game lets the body go (no drift)', Math.abs(at(p, 'Hips').y - hipEnd) < 0.002);
+    const q = mk(); woundStart(q, 'chest', 0, 1, 1); collapseStart(q, T.collapse); step(q, 10); q.dead = true; const before = at(q, 'Hips'); woundPose(q, DT, () => { throw new Error('posed a dead body'); }, () => { throw new Error('posed a dead body'); });
+    check('a body gone limp is left alone', q.wound.fd === 0 && at(q, 'Hips').distanceTo(before) === 0);
+    check('online there is no collapse', HURT.online.collapse === 0 && !collapseStart(mk(), HURT.online.collapse));
+  }
+  const src = readFileSync(new URL('game.js', K), 'utf8'), ch = readFileSync(new URL('chars.js', K), 'utf8'), body = String(woundPose) + String(woundStart).replace(/r\.wound = \{[^}]*\}/, '') + String(collapseStart);
+  check('posing a hit body makes no objects (scratch vectors only)', !/\bnew \w|=> |\{ \w+: /.test(body));
+  check('chars.js calls it once, after its own posing', (ch.match(/woundPose\(/g) || []).length === 1 && ch.indexOf('woundPose(r, dt, ik2, turnWorld, rotateWorld)') > ch.indexOf('last word on the head'));
+  check('a boss and the club level get none of it; a head hit, a blast and fire kill at once as before', /const plainBody = \(id\) => hurtOn\(\) && !\(st\.roster\.get\(id\) \|\| \{\}\)\.boss/.test(src) && /hurtOn = \(\) => mapId !== 'club'/.test(src) && /plainBody\(data\.vid\) && data\.vid !== myId && !data\.head && !boom && !fire/.test(src));
+  check('the body is let go only when the collapse is over, and only where a ragdoll is free to take it', /dead: r\.dieT && r\.dieT >= \(r\.collapse \|\| 0\) \? 1 : 0/.test(src) && /RS\.active < RS\.cap/.test(src));
+  check('voices of the hit: one at a time, none under reduced violence or with Hit effects off', /if \(!painVoice\(S\) \|\| now - voiceAt < 140\) return/.test(src));
 }

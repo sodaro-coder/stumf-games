@@ -10,6 +10,7 @@ import { glowMask, glowify, gunSurface } from './models.js';
 import { loadGLB, modelManifest, modelFile, texTierKey } from './glb.js';
 import { personReady, personMeshes } from './people.js';
 import { tpRecoilStep } from './vmanim.js';
+import { woundPose } from './hurt.js';
 
 let D = null, P = null;
 // the real soldiers (models/, assetbuild.py): photographed-texture operators on a Mixamo skeleton, so the game's own
@@ -1247,6 +1248,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     if (r.cheek > 0.02) { turnWorld(B.Head, fwv, -0.2 * r.cheek); turnWorld(B.Head, rtv, -0.1 * r.cheek); }   // cheek weld: the head rolls onto the stock and the chin comes down to the sights
     limitJoints(r, { Head: ROM.Head });
   }
+  if (r.wound && !emote) woundPose(r, dt, ik2, turnWorld, rotateWorld);   // hit: a hand to the wound, a body that gives at the knees (hurt.js)
   // head props follow the head bone
   if (B.Spine2 && r.chest.visible) {   // the vest rides the upper spine
     B.Spine2.getWorldPosition(_v); r.g.worldToLocal(_v); r.chest.position.copy(_v);
