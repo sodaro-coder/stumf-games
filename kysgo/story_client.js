@@ -220,7 +220,7 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   let camRef = null;
   let S = null, cutQ = [], cutT = 0, cutAll = [], cutT0 = 0, talkQ = [], talkT = 0, talkWait = 0, barkT = 0, focusT = 0, groundAt = () => 0, lineIdx = 0, shotT = 0;
   const warm = (lines) => { if (audio && audio.warm) for (const l of lines || []) if (!stage(l.text) && l.who !== 'credits') audio.warm(spoken(l.text), l.who); };   // fetch a scene's voices as it starts, so each line speaks on time
-  const say = (l, scene = true) => { if (!stage(l.text) && l.who !== 'credits' && audio && audio.say) { const v = VOICE[l.who] || [1, 1]; audio.say(spoken(l.text), v[0], v[1], { who: l.who, scene }); } };   // each character keeps their own voice; a scene line cuts in, a mid-fight line waits its turn
+  const say = (l, scene = true, noQueue = false) => { if (!stage(l.text) && l.who !== 'credits' && audio && audio.say) { const v = VOICE[l.who] || [1, 1]; audio.say(spoken(l.text), v[0], v[1], { who: l.who, scene, noQueue }); } };   // each character keeps their own voice; a scene line cuts in, a mid-fight line waits its turn
   function showLine() {
     const l = cutQ[0]; document.body.classList.toggle('sc-cutting', !!l);
     if (!l) { $('.sc-cut').style.display = 'none'; return; }
@@ -348,7 +348,8 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
       if (type === 'talk') { warm(data.lines); talkQ.push(...(data.lines || [])); if (talkT <= 0) nextTalk(); }
       if (type === 'story') { S = data; render(); }
       if (type === 'obj' && audio) audio.play('radio');
-      if (type === 'bark' && !talkT && !cutQ.length) { const el = $('.sc-bark'); el.style.setProperty('--c', COLORS[data.who] || '#fff'); el.innerHTML = `<b>${esc(data.name)}:</b> ${esc(data.text)}`; el.style.opacity = 1; barkT = 3.2; }
+      if (type === 'bark' && !talkT && !cutQ.length) { const el = $('.sc-bark'); el.style.setProperty('--c', COLORS[data.who] || '#fff'); el.innerHTML = `<b>${esc(data.name)}:</b> ${esc(data.text)}`; el.style.opacity = 1; barkT = 3.2; if (data.say) say({ who: data.who, text: data.text }, false, true); }   // a squadmate's shout at a badly hurt player is heard as well as read (never queued behind another voice)
+      if (type === 'hush') { barkT = 0; $('.sc-bark').style.opacity = 0; }   // the held silence after a fight: nothing on screen is talking
       if (type === 'focus') { focusT = data.dur || 15; $('.sc-focus').style.display = 'block'; }
       if (type === 'heal') { const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.6, 40), new THREE.MeshBasicMaterial({ color: 0x7ed957, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.set(data.x, data.y + 0.08, data.z); grp.add(m); rings.push({ m, t: 0, r: data.r || 10 }); if (audio) audio.play('heal', 0.9); }
       if (type === 'unlock') { const C = CHARACTERS[data.char] || {}, A = C.ability || {}, el = $('.sc-unlock'); el.innerHTML = `<b>ABILITY UNLOCKED</b><h2>${esc(A.name || '')}</h2><p>${esc(A.desc || '')}</p><p style="margin-top:8px"><kbd>G</kbd> keyboard · <kbd>SKILL</kbd> phone · <kbd>D-pad ↑</kbd> controller</p>`; el.style.display = 'block'; if (audio) audio.play('unlock', 0.9); setTimeout(() => { el.style.display = 'none'; }, 7000); }

@@ -438,3 +438,4 @@ export const BARKS = WORDS.barks;
 export const LOW_HEALTH = WORDS.lowHealth;
 export const FIRST_KILL = WORDS.firstKill;
 export const CARDS = WORDS.cards;
+export const BEATS = WORDS.beats;   // the held silence after a firefight, where Wiener's first-kill line plays, when the squad shouts at a hurt player

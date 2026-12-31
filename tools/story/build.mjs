@@ -17,6 +17,9 @@ const SPEAKERS = { command: 'Colonel Brisket', tape: 'Dale (on tape)', doctor: '
 // the tags over walk-and-talk points (who or what is there)
 const LABELS = { m1: { 0: ['Wiener', 'Ricky', 'Cancer', 'Igor'] }, m24: { 0: ['Igor', 'Ricky', 'Wiener', 'Cancer'] }, m27: { 0: ['His bunk', 'The coffee machine', 'The watchtower', 'Wiener'] }, s3: { 0: ['First stall', 'Can stall', 'Tea stall'] }, s6: { 2: ['The benches', 'The grill', 'The vent'] } };
 const CARDS = { mainEnd: ['Operation Ballin\' Out', 'Thanks for playing!', '', 'Side B unlocked'], end: ['', 'Operation Ballin\' Out', '', ''] };   // [small, title, line, foot]
+// the three beats: seconds of silence after a firefight before anyone speaks (the same seconds hurt.js drops the score for); who says the
+// first-kill line, where, and how long after the kill; when a squadmate shouts at a badly hurt player (health under, seconds between shouts, metres)
+const BEATS = { silence: 3, firstKill: { mission: 'm2', who: 'wiener', after: 1.5 }, lowHealth: { under: 25, every: 12, reach: 30 } };
 const ABILITY = { wiener: 'Every squadmate within 10 m back to full health. Learned on a little brother who fell off a lot of stuff.' };
 
 const q = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n') + "'";
@@ -44,6 +47,7 @@ export const WORDS = {\n`;
 o += `  speakers: ${val({ ...SPEAKERS, ...(OLD.speakers || {}) })},\n`;
 o += `  cards: ${val({ ...CARDS, ...(OLD.cards || {}) })},   // [small line, title, line under it, foot]: mainEnd after Tape Four, end after the last level\n`;
 o += `  ability: ${val({ ...ABILITY, ...(OLD.ability || {}) })},\n`;
+o += `  beats: ${val({ ...BEATS, ...(OLD.beats || {}) })},   // silence: seconds nobody speaks after a firefight; firstKill: where and when Wiener's line plays; lowHealth: when a squadmate shouts\n`;
 o += `  firstKill: [${q(D.firstKillLine.who)}, ${q(D.firstKillLine.text)}],   // Wiener, once, after his first kill in Take Fourteen\n`;
 o += `  lowHealth: {   // shouted by a squadmate when a player drops under 25 health\n${Object.entries(D.lowHealth).map(([k, v]) => `    ${k}: ${val(v)},\n`).join('')}  },\n`;
 const barks = {}; for (const b of D.barks) (barks[b.who] = barks[b.who] || {})[b.kind] = b.lines;

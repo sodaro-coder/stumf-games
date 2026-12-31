@@ -5,12 +5,13 @@
 import { Match, moveStep } from './sim.js';
 import { W_BY_ID, MODES, PHYS } from './data.js';
 import { lineTime } from './story_time.js';
-import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS, LOW_HEALTH, FIRST_KILL, cast } from './story.js';
+import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS, LOW_HEALTH, FIRST_KILL, BEATS, cast } from './story.js';
 
 const ENEMY_GUNS = [['glock', 'mac10'], ['mac10', 'galil'], ['galil', 'ak47', 'mp9'], ['ak47', 'galil', 'p90'], ['ak47', 'm4a4', 'p90'], ['ak47', 'm4a4', 'ssg08'], ['ak47', 'awp', 'm4a1s']];
 const ENEMY_NAMES = ['Brother Dribbles', 'Crossover Carl', 'Airball Ahmed', 'Benchwarmer Bob', 'Free Throw Frank', 'Layup Larry', 'Turnover Tony', 'Brick Brian', 'Double Dribble Dave', 'Technical Foul Ted', 'Shot Clock Steve', 'Rebound Ron'];
 export const GLOCK_SWITCH = { mag: 50, reserve: 150 };
 const H1 = (m, v) => m.humans().some((h) => h !== v && Math.hypot(h.x - v.x, h.z - v.z) < 2.2);   // a real player is already reviving them
+const FIGHT = new Set(['clear', 'survive', 'defend', 'rescue', 'revive', 'escort', 'carry']);   // goals that are a firefight (and the arena boss): the held silence follows them
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 
 export class StoryMatch extends Match {
@@ -27,6 +28,7 @@ export class StoryMatch extends Match {
     this.sceneT = 0; this.skipVotes = new Set(); this.paused = false; this.talkQ = 0;
     this.featured = this.mission.featured || null; this.featuredId = null;   // a character's own story: one player plays, the squad watches
     this.sightRange = this.mission.botSight || 0; this.vision = this.mission.vision || ''; this.music = this.mission.music || ''; this.dirs = []; this.sceneClock = 0; this.slowT = 0; this.slowK = 1; this.tele = []; this.healed = 0;
+    this.fkDone = this.startObj > 1; this.fkAt = 0; this.lowAt = 0;   // Wiener's first-kill line plays once (a save past the shooting goal has had it); the next time a squadmate may shout at a hurt player
   }
   // permanent unlocks follow campaign progress, so they survive deaths, checkpoints, restarts and saves by construction
   unlocked(c) {
@@ -452,7 +454,24 @@ export class StoryMatch extends Match {
   // stealth blown: every guard wakes up and a few more come running (the objective carries on)
   alarm2() { const st = this.state; if (!st || st.spotted) return; st.spotted = true; this.event('banner', { text: 'SPOTTED', sub: 'they know you\'re here' }); for (const id of st.guards || []) { const e = this.players.get(id); if (e) { e.passive = false; e.guard = null; } } this.spawnWave(2); this.push(true); }
   bossBark(k) { const l = (BOSS.barks || {})[k]; if (l && l.length) this.event('bark', { who: 'boss', name: 'Ballin', text: l[Math.floor(this.rng() * l.length)] }); }   // one of his lines for that move, at random (story_words.js, Ballin' Arena)
-  bark(p, what) { const l = (BARKS[p.char] || {})[what]; if (l && l.length) this.event('bark', { who: p.char, name: CHARACTERS[p.char].short, text: l[Math.floor(this.rng() * l.length)] }); }
+  hushed() { const st = this.state; return !!(st && st.hushed && (this.clock || 0) < st.hushUntil); }
+  // the held silence: how long nobody speaks once this goal's fight is over (0: it was no fight, or nothing is said next)
+  hushFor(o, nx) {
+    const t = +BEATS.silence || 0, st = this.state; if (!(t > 0) || this.mission.melee || this.calm(o) || !st || !st.fight) return 0;
+    const fight = FIGHT.has(o.kind) || (o.kind === 'boss' && !o.boss) || st.spotted;   // (the father and Death end in their own scenes)
+    const said = (o.done && o.done.length) || (o.sceneAfter && Array.isArray(o.scene)) || (nx ? (Array.isArray(nx.scene) && nx.scene.length) || (nx.say && nx.say.length) : ((this.mission.cut || {}).out || []).length);
+    return fight && said ? t : 0;
+  }
+  // a squadmate shouts at a player who has just dropped under 25 health: the nearest one, one of their three lines, not
+  // more often than every 12 s, and never over a scene, a scripted line or the held silence (numbers: story_words.js beats)
+  lowShout(v) {
+    const L = BEATS.lowHealth || {}, now = this.clock || 0;
+    if (this.mission.melee || now < this.lowAt || this.sceneT > 0 || this.cutT > 0 || (this.talkEnd || 0) > now || this.hushed() || this.result) return;
+    let best = null, bd = L.reach || 30; for (const q of this.players.values()) if (q !== v && q.squad && q.alive && !q.downed && !q.spectator && LOW_HEALTH[q.char]) { const d = Math.hypot(q.x - v.x, q.z - v.z); if (d < bd) { bd = d; best = q; } }
+    if (!best) return; const l = LOW_HEALTH[best.char];
+    this.lowAt = now + (L.every || 12); this.event('bark', { who: best.char, name: CHARACTERS[best.char].short, text: l[Math.floor(this.rng() * l.length)], say: true, low: v.id });
+  }
+  bark(p, what) { if (this.hushed()) return; const l = (BARKS[p.char] || {})[what]; if (l && l.length) this.event('bark', { who: p.char, name: CHARACTERS[p.char].short, text: l[Math.floor(this.rng() * l.length)] }); }
   detonate(n) {
     if (n.poison) {   // Captain Cancer's canister: a green cloud that hurts and slows the Brotherhood only
       const e = { type: 'poison', x: n.x, y: n.y, z: n.z, r: n.poison.radius, t: n.poison.dur, dps: n.poison.dps, owner: n.owner };
@@ -477,7 +496,10 @@ export class StoryMatch extends Match {
       else if (v.bossKey === 'reaper' && v.fell && v.hp - amount <= 0) { amount = 0; this.reaperEnd(); }
     }
     if (v.squad && v.downed && this.sceneT > 0) return;   // nobody dies during a scene
+    const hp0 = v.hp, under = (BEATS.lowHealth || {}).under || 25;
     super.damage(v, by, amount, weapon, group, wallbang, silent);
+    if (this.state && by && amount > 0 && ((by.team === 'T' && v.squad) || (v.team === 'T' && by.squad))) this.state.fight = true;   // shots were traded on this goal
+    if (v.squad && !v.bot && v.alive && v.hp > 0 && hp0 >= under && v.hp < under && by && by.team === 'T') this.lowShout(v);
     if (v.hp <= 0 && v.team === 'T') this.kills++;
   }
   kill(v, by, weapon, head, wallbang) {
@@ -487,6 +509,8 @@ export class StoryMatch extends Match {
     if (v === this.npc) { this.event('banner', { text: 'ESCORT DOWN', sub: 'back to the last checkpoint…' }); this.failT = 3; }
     if (this.state && this.state.who === v.id && (v.carrying || v.downed) && this.phase === 'live') { this.event('banner', { text: `${(CHARACTERS[v.char] || {}).short || 'They'} went down`, sub: 'back to the last checkpoint…' }); this.failT = 3; }
     if (by && by.squad && !by.bot && !this.featured && this.rng() < 0.18) this.bark(by, 'kill');
+    if (this.state && v.team === 'T' && by && by.squad) this.state.fight = true;
+    const FK = BEATS.firstKill; if (FK && !this.fkDone && this.mission.id === FK.mission && v.team === 'T' && by && by.squad && by.char === FK.who) { this.fkDone = true; this.fkAt = (this.clock || 0) + (FK.after || 1.5); }   // Wiener's first kill: his one line follows (see the tick)
     if (v === this.boss) { this.boss = null; this.tele = []; this.event('boss', null); if (this.state) this.state.have = 1; const B = BOSSES[v.bossKey]; if (B && B.after) this.scene(B.after); }
   }
   // ---- the boss: Osama bin Ballin ----
@@ -687,8 +711,9 @@ export class StoryMatch extends Match {
     const H = this.humans(), near = (m, r) => H.find((h) => Math.hypot(h.x - m.x, h.z - m.z) < r);
     // holding USE works the one terminal nearest you (never two at once: a neighbour would set off the wrong-order alarm)
     const using = (r) => { const on = new Set(); for (const h of H) { if (!h.defusing) continue; let best = null, bd = r; for (const m of this.markers) { if (m.done || m.kind !== 'terminal') continue; const d = Math.hypot(h.x - m.x, h.z - m.z); if (d < bd) { bd = d; best = m; } } if (best) on.add(best); } return on; };
-    let done = !!st.heldDone && this.clock >= st.holdUntil;
-    if (st.heldDone && !done) { if (this.clock - this.lastSend > 0.5) this.push(); return; }   // finished, and letting the squad finish talking
+    if (this.fkAt && this.clock >= this.fkAt && (this.talkEnd || 0) <= this.clock && !this.hushed()) { this.fkAt = 0; this.talk([FIRST_KILL]); }   // once nobody else is talking (a scene never reaches here)
+    let done = st.hushed ? this.clock >= st.hushUntil : !!st.heldDone && this.clock >= st.holdUntil;
+    if ((st.heldDone || st.hushed) && !done) { if (this.clock - this.lastSend > 0.5) this.push(); return; }   // finished, and letting the squad finish talking, or holding the silence after a fight
     if (!done) switch (o.kind) {
       case 'reach': done = !!near(this.markers[0], 4); break;
       case 'clear': {
@@ -807,6 +832,11 @@ export class StoryMatch extends Match {
         st.heldDone = true; st.holdUntil = this.clock + Math.min(this.talkEnd - this.clock, o.hear ? 150 : 20);
         this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint }); this.event('hold', { t: st.holdUntil - this.clock }); this.push(true); return;
       }
+      // The held silence. A firefight has just ended and somebody is about to speak: nobody does, for a few seconds. They
+      // are the same seconds the score drops for after the last one falls (hurt.js kill.quietT), started by the same
+      // moment, so there is one quiet and not two.
+      const hush = st.hushed || this.replay ? 0 : this.hushFor(o, nx0);
+      if (hush > 0) { st.hushed = true; st.hushUntil = this.clock + Math.min(20, Math.max(0, (this.talkEnd || 0) - this.clock)) + hush; this.event('hush', { t: st.hushUntil - this.clock }); this.push(true); return; }   // (lines still being said over the fight finish first)
       if (o.give) { const q = [...this.players.values()].find((p) => p.squad && p.alive && p.char === o.give[0]); this.give2(q, o.give[1]); }
       if (!st.heldDone) this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint });
       // The lines that answer a finished objective. When the next objective opens with a scene, or the level's closing

@@ -242,3 +242,52 @@ export async function saves() {
   const a = mission('w5', { char: 'wiener', obj: 6 }), b = mission('m5', { char: 'wiener', obj: 1 }), c = mission('w5', { char: 'wiener', obj: 2 }); for (const T of [a, b, c]) { T.step(1.2); T.skip(); }
   check('a save after Combat Medic was learned has it; one before does not', b.match.unlocked('wiener') && !c.match.unlocked('wiener') && a.match.unlocked('wiener'), `w5#6 ${a.match.unlocked('wiener')}, m5#1 ${b.match.unlocked('wiener')}, w5#2 ${c.match.unlocked('wiener')}`);
 }
+
+// ---- the three approved beats ---------------------------------------------------------------------------------------------
+export async function beats() {
+  clock.on();
+  console.log('story: the held silence after a firefight, Wiener\'s first-kill line, the squad\'s shouts at a badly hurt player');
+  const ST = await import(new URL('story.js', K)); const { HURT } = await import(new URL('hurt.js', K)); const { WORDS } = await import(new URL('story_words.js', K));
+  const { readFileSync } = await import('node:fs'); const g = readFileSync(new URL('game.js', K), 'utf8'), cl = readFileSync(new URL('story_client.js', K), 'utf8');
+  const wipe = (T) => { for (const eid of [...T.match.enemies]) { const e = T.match.players.get(eid); if (e && e.alive && !e.boss) T.match.kill(e, T.me, 'ak47', false, false); } };
+  const spoke = (T, n0) => T.evs.slice(n0).filter((e) => e.type === 'talk' || e.type === 'cut' || (e.type === 'bark' && e.data.who !== 'boss'));
+  // 1. silence: m5 "Clear the town square" is a fight, and the next goal opens with lines
+  const T = mission('m5'); T.toObj(1); T.skip(); T.step(0.5); T.me.hp = T.me.maxHp; T.match.talkEnd = 0; const n0 = T.evs.length; wipe(T); T.step(0.2);   // (the lines said during the fight are over)
+  const hush = T.evs.slice(n0).filter((e) => e.type === 'hush');
+  check('a fight ends: one silence is called, as long as the words file says', hush.length === 1 && Math.abs(hush[0].data.t - WORDS.beats.silence) < 0.05 && T.match.obj === 1, hush.map((e) => e.data.t.toFixed(2)).join(' ') + ' s');
+  const h0 = T.evs.findIndex((e, i) => i >= n0 && e.type === 'hush') + 1; T.step(WORDS.beats.silence - 0.6); const during = spoke(T, h0).length, stillAt = T.match.obj; T.step(1.2);   // (shouts as the last ones fell came before it)
+  const afterTalk = T.evs.slice(n0).find((e) => e.type === 'talk');
+  check('nobody speaks until it is over; then the next goal starts and its first line is said', during === 0 && stillAt === 1 && T.match.obj === 2 && !!afterTalk && afterTalk.data.lines[0].text === ST.MISSIONS.find((m) => m.id === 'm5').objectives[2].say[0][1], `${during} lines during, goal ${stillAt} -> ${T.match.obj}`);
+  check('it is the same quiet hurt.js drops the score for (one length, one start), on every screen', WORDS.beats.silence === HURT.story.kill.quietT && /if \(type === 'hush' && hurtOn\(\)\) \{ hurtFx\.duckK = Math\.max\(hurtFx\.duckK, HT\(\)\.kill\.quiet\); hurtFx\.duckT = Math\.max\(hurtFx\.duckT, /.test(g), `${WORDS.beats.silence} s and ${HURT.story.kill.quietT} s`);
+  T.evs.length = 0; T.step(6); check('it is held once', T.evs.filter((e) => e.type === 'hush').length === 0);
+  const C = mission('m1'); C.toObj(2); C.skip(); const V = mission('v1'); V.toObj(2); V.skip(); V.step(4);
+  const R = mission('m5'); R.toObj(1); R.skip(); R.match.kill(R.me, null, 'world', false, false); R.step(0.1); R.match.checkWin(); R.step(6); R.skip(); R.match.talkEnd = 0; const r0 = R.evs.length; wipe(R); R.step(0.3);
+  check('no silence on a level with no fight, none in the Velvet Rope; a retried fight still gets its own', !C.evs.some((e) => e.type === 'hush') && !V.evs.some((e) => e.type === 'hush') && R.evs.slice(r0).filter((e) => e.type === 'hush').length === 1);
+  // 2. the first-kill line: Take Fourteen, after Wiener's first kill, once
+  const said = (X) => X.evs.filter((e) => e.type === 'talk' && e.data.lines.some((l) => l.text === 'Huh. That\'s one of our hats.' && l.who === 'wiener'));
+  const A = mission('m2', { char: 'wiener' }); A.toObj(1); A.skip(); A.step(8); A.match.talkEnd = 0; const before = said(A).length;
+  const en = () => [...A.match.enemies].map((id) => A.match.players.get(id)).filter((e) => e && e.alive);
+  A.match.kill(en()[0], A.me, 'nova', false, false); A.step(0.5); const early = said(A).length; A.step(12); const one = said(A).length;
+  A.match.kill(en()[0], A.me, 'nova', false, false); A.match.kill(en()[0], A.me, 'nova', false, false); A.step(14);
+  check('Wiener kills for the first time in Take Fourteen: his line follows, a moment later, once', before === 0 && early === 0 && one === 1 && said(A).length === 1, `${before} before, ${early} at once, ${one} after, ${said(A).length} after three kills`);
+  const B = mission('m2', { char: 'ricky' }); B.toObj(1); B.skip(); B.step(8); const eb = [...B.match.enemies].map((id) => B.match.players.get(id)).filter((e) => e && e.alive);
+  B.match.kill(eb[0], B.me, 'ak47', false, false); B.step(10); const notHis = said(B).length; const mate = [...B.match.players.values()].find((p) => p.squad && p.char === 'wiener');
+  B.match.kill(eb[1], mate, 'nova', false, false); B.step(12);
+  check('somebody else\'s kill does not set it off; an AI Wiener\'s does', notHis === 0 && !!mate && mate.bot && said(B).length === 1, `${notHis} then ${said(B).length}`);
+  const D = mission('m5', { char: 'wiener' }); D.toObj(1); D.skip(); wipe(D); D.step(12); const L = mission('m2', { char: 'wiener', obj: 2 }); L.step(1.2); L.skip(); L.step(3); wipe(L); L.step(10);
+  check('not in any other mission, and not again from a save past the shooting goal', said(D).length === 0 && said(L).length === 0);
+  // 3. shouts when a player drops under 25 health
+  const all = new Set(Object.values(ST.LOW_HEALTH).flat());
+  const S = mission('m5'); S.toObj(1); S.skip(); S.step(9); const foe = () => [...S.match.enemies].map((id) => S.match.players.get(id)).find((e) => e && e.alive);
+  const shouts = () => S.evs.filter((e) => e.type === 'bark' && e.data.say);
+  const hit = (to) => { S.me.hp = 60; S.me.alive = true; S.me.armor = 0; const f = foe(), d = S.match.diff.enemyDmg; S.match.damage(S.me, f, (60 - to) / d, 'ak47', 'chest', false); };
+  S.match.talkEnd = 0; hit(40); const none = shouts().length; hit(18); const first = shouts().slice();
+  check('a player drops under 25: the nearest squadmate shouts one of their three lines, heard as well as read', none === 0 && first.length === 1 && all.has(first[0].data.text) && ST.LOW_HEALTH[first[0].data.who].includes(first[0].data.text) && first[0].data.who !== S.me.char && first[0].data.low === 'me' && /if \(data\.say\) say\(\{ who: data\.who, text: data\.text \}, false, true\);/.test(cl), first.map((e) => `${e.data.who}: ${e.data.text}`).join(' | ') + ` (health ${Math.round(S.me.hp)})`);
+  hit(18); hit(10); const soon = shouts().length; S.step(WORDS.beats.lowHealth.every + 0.5); S.match.talkEnd = 0; hit(18); const later = shouts().length;
+  check('not more often than the words file allows', soon === 1 && later === 2, `${soon} within ${WORDS.beats.lowHealth.every} s, ${later} after`);
+  S.step(WORDS.beats.lowHealth.every + 0.5); S.match.talk([['wiener', 'A scripted line that takes a few seconds to say out loud.']]); hit(18); const overTalk = shouts().length;
+  S.step(WORDS.beats.lowHealth.every + 8); S.match.sceneT = 5; hit(18); const overScene = shouts().length; S.match.sceneT = 0;
+  check('never over a scripted line or a scene', overTalk === 2 && overScene === 2, `${overTalk} ${overScene}`);
+  const Vc = mission('v1'); Vc.toObj(1); Vc.skip(); Vc.step(3); const vf = [...Vc.match.enemies].map((id) => Vc.match.players.get(id)).find((e) => e && e.alive); Vc.me.hp = 30; Vc.match.talkEnd = 0; if (vf) Vc.match.damage(Vc.me, vf, 10, 'knife', 'chest', false);
+  check('the Velvet Rope is left as it was (no shouts added)', !!vf && Vc.me.hp < 25 && !Vc.evs.some((e) => e.type === 'bark' && e.data.say), `health ${Math.round(Vc.me.hp)}`);
+}
