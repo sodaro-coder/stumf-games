@@ -81,6 +81,7 @@ function fingerOf(B, side, fn, toGun, sW, nPalm, hs, out) {
 function setHinge(fg, k, nPalm) { if (_t.crossVectors(k, fg.v[0]).dot(nPalm) < 0) k.negate(); fg.k = k; fg.w = fg.v.map((v) => P3().crossVectors(k, v).normalize()); }   // a turn about k folds the finger towards the palm; w: each bone's palm side
 // the flesh of one pose of a finger against the gun: returns the cost; gaps of the pad / the middle bone / the first in G
 const G = [0, 0, 0, 0];
+let NB = null;   // the folds of the fingers beside this one (second pass): a finger never folds far apart from its neighbours (they share tendons; a lone finger left straight or curled away from the rest reads as a gesture, not a grip)
 function fingerCost(f, fg, a1, a2, a3, obs, relax) {
   const n = fg.n, k = fg.k, F = fg.F, hs = fg.hs, th = n === 3 ? [a1, a1 + a2, a1 + a2 + a3] : [a1, a1 + a2], SM = n === 3 ? SMP3 : SMP2; let pen = 0, pad = GCAP, mid = GCAP, first = GCAP;
   for (let i = 0; i < n; i++) { const c = Math.cos(th[i]), s = Math.sin(th[i]); rot(_s[i], fg.v[i], k, c, s); rot(_w[i], fg.w[i], k, c, s); }
@@ -92,13 +93,14 @@ function fingerCost(f, fg, a1, a2, a3, obs, relax) {
   G[0] = pad; G[1] = mid; G[2] = first; G[3] = pen;
   // nothing inside the gun; then the flesh on it (within 2 mm counts as touching); then, of the folds that touch, the most closed: a hand that holds wraps what it holds (the flat of a finger laid along the gun's side also touches). A finger with nothing in reach hangs half closed.
   const tch = (g) => Math.max(0, Math.min(g, GCAP) - 0.002), free = pad >= GCAP && mid >= GCAP;
-  return (pen > 0 ? 0.05 + 20 * pen : 0) + tch(pad) + 0.6 * tch(mid) + 0.3 * tch(first) + (free ? 0.01 * ((a1 - 0.55) ** 2 + (a2 - 0.75) ** 2) : -0.006 * (a1 + 0.8 * a2 + 0.3 * a3)) + 0.012 * Math.max(0, 0.9 - a1 - a2);   // (and never laid out straight along it like a pointing finger)
+  return (pen > 0 ? 0.05 + 20 * pen : 0) + tch(pad) + 0.6 * tch(mid) + 0.3 * tch(first) + (free ? 0.01 * ((a1 - 0.55) ** 2 + (a2 - 0.75) ** 2) : -0.006 * (a1 + 0.8 * a2 + 0.3 * a3)) + 0.012 * Math.max(0, 0.9 - a1 - a2) + 0.012 * Math.max(0, 0.3 - a1) + (NB ? 0.15 * (Math.max(0, Math.abs(a1 - NB[0]) - 0.3) ** 2 + Math.max(0, Math.abs(a2 - NB[1]) - 0.35) ** 2) : 0);   // (and never laid out straight along it like a pointing finger: the root joint bends too)
 }
 function solveFinger(f, fg, obs, res) {
   const three = fg.n === 3, A2 = three ? 1.8 : 1.5; let b1 = 0.5, b2 = 0.7, b3 = three ? 0.42 : 0, bc = Infinity;
   for (const bent of [0.84, -9]) { if (bc < 0.05) break;   /* a holding finger is bent, 48 degrees at the least over its first two joints; only where every bent fold would go into the gun is it laid straighter */
-  for (let a1 = -0.2; a1 <= 1.61; a1 += 0.15) for (let a2 = 0; a2 <= A2 + 0.01; a2 += 0.15) { if (a1 + a2 < bent) continue; const c = fingerCost(f, fg, a1, a2, 0.6 * a2, obs); if (c < bc) { bc = c; b1 = a1; b2 = a2; b3 = 0.6 * a2; } } }
-  for (let st = 0.075; st > 0.03; st /= 2) { const c1 = b1, c2 = b2; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { if (!i && !j) continue; const a1 = Math.max(-0.2, Math.min(1.65, c1 + i * st)), a2 = Math.max(0, Math.min(A2, c2 + j * st)), c = fingerCost(f, fg, a1, a2, 0.6 * a2, obs); if (c < bc) { bc = c; b1 = a1; b2 = a2; b3 = 0.6 * a2; } } }
+  for (let a1 = bent > 0 ? 0.1 : -0.35; a1 <= 1.61; a1 += 0.15) for (let a2 = 0; a2 <= A2 + 0.01; a2 += 0.15) { if (a1 + a2 < bent) continue; const c = fingerCost(f, fg, a1, a2, 0.6 * a2, obs); if (c < bc) { bc = c; b1 = a1; b2 = a2; b3 = 0.6 * a2; } } }
+  const lo1 = b1 >= 0.1 ? 0.1 : -0.35;   // (a holding finger's root joint bends forward, never back: only a finger with no bent fold clear of the gun is let straighter)
+  for (let st = 0.075; st > 0.03; st /= 2) { const c1 = b1, c2 = b2; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { if (!i && !j) continue; const a1 = Math.max(lo1, Math.min(1.65, c1 + i * st)), a2 = Math.max(0, Math.min(A2, c2 + j * st)), c = fingerCost(f, fg, a1, a2, 0.6 * a2, obs); if (c < bc) { bc = c; b1 = a1; b2 = a2; b3 = 0.6 * a2; } } }
   if (three) for (let a3 = 0; a3 <= 1.31; a3 += 0.1) { const c = fingerCost(f, fg, b1, b2, a3, obs) + 0.0008 * (a3 - 0.6 * b2) ** 2; if (c < bc) { bc = c; b3 = a3; } }
   fingerCost(f, fg, b1, b2, b3, obs); res.pad = G[0]; res.mid = G[1]; res.pen = G[3]; res.a = [b1, b2, b3]; return res;
 }
@@ -124,7 +126,7 @@ export function graspHand(r, side, gm, o = {}) {
     // fingers side by side (as modelled they fan out)
     { const dm = B[side + 'HandMiddle2'].getWorldPosition(P3()).sub(mW).normalize(); for (const fn of ['Index', 'Ring', 'Pinky']) { const b1 = B[side + 'Hand' + fn + '1'], b2 = B[side + 'Hand' + fn + '2']; if (!b1 || !b2) continue; const df = b2.getWorldPosition(P3()).sub(b1.getWorldPosition(P3())).normalize(); if (df.dot(dm) < 0.9995) { const to = df.clone().lerp(dm, fn === 'Index' && o.trigger !== undefined ? 0.5 : 1).normalize(), ax = P3().crossVectors(df, to); if (ax.lengthSq() > 1e-10) turnWorld(b1, ax.normalize(), Math.acos(Math.min(1, df.dot(to)))); } } hand.updateMatrixWorld(true); }
     const sW = _v.setFromMatrixColumn(gm.matrixWorld, 0).length(), toGun = new THREE.Matrix4().copy(gm.matrixWorld).invert(), dirG = (v) => P3().copy(v).transformDirection(toGun), nG = dirG(nW), kG = dirG(kW), fG = dirG(fW);
-    C.bars.length = 0; C.pen = 0; C.pad = 0; const res = {}; let prevA = null;
+    C.bars.length = 0; C.pen = 0; C.pad = 0; const res = {}, fgs = [], trigBars = []; let prevA = null;
     for (const fn of FN) { const fg = fingerOf(B, side, fn, toGun, sW, nG, hs, {}); if (!fg) continue; setHinge(fg, P3().copy(kG), nG);
       if (fn === 'Index' && o.trigger !== undefined) {   // the trigger finger: straight along the frame, lifted or laid out sideways just enough to clear it; firing, its pad goes to the trigger
         let b1 = 0, bs = 0, bc = Infinity; const v0 = fg.v.map((v) => v.clone()), w0 = fg.w.map((v) => v.clone()), k0 = fg.k.clone(), swing = (sp) => { const c = Math.cos(sp), s = Math.sin(sp); for (let i = 0; i < fg.n; i++) { rot(fg.v[i], v0[i], nG, c, s); rot(fg.w[i], w0[i], nG, c, s); } rot(fg.k, k0, nG, c, s); };
@@ -134,7 +136,12 @@ export function graspHand(r, side, gm, o = {}) {
         swing(0); C.trg = { b1, bs, t1, t2, ts, n: nW.clone(), k: kW.clone(), has: !!tg, miss: tg ? tc : 0 };
         swing(bs); fingerBars(fg, [b1, 0.12, 0.1], C.bars); fingerCost(f, fg, b1, 0.12, 0.1, o.obs); C.gaps.Index = G[0]; C.pen = Math.max(C.pen, G[3]); swing(0);
         continue; }
-      solveFinger(f, fg, o.obs, res);
+      NB = null; solveFinger(f, fg, o.obs, res); fgs.push({ fn, fg, a: res.a.slice(), pad: res.pad, pen: res.pen }); }
+    // second pass: each finger again, held near the mean of its neighbours' first folds (the little finger, two bones here, takes the ring finger's first two)
+    for (let i = 0; i < fgs.length; i++) { const F = fgs[i], nb = [fgs[i - 1], fgs[i + 1]].filter(Boolean); if (!nb.length) continue;
+      const fold = (x) => (x.fg.n === 3 && F.fg.n === 2 ? [x.a[0], x.a[1] + 0.5 * x.a[2]] : x.a);   // (the little finger's second bone carries both last joints)
+      NB = [0, 1].map((k) => nb.reduce((t, x) => t + fold(x)[k], 0) / nb.length); solveFinger(f, F.fg, o.obs, res); NB = null; if (res.pen <= F.pen + 1e-5 || res.pen < 0.001) { F.a = res.a.slice(); F.pad = res.pad; F.pen = res.pen; } }
+    for (const F of fgs) { const fn = F.fn, fg = F.fg; res.a = F.a; res.pad = F.pad; res.pen = F.pen;
       if (res.pad > 0.006 && prevA) { const a2 = fg.n === 3 ? prevA : [Math.min(1.65, prevA[0] + 0.1), Math.min(1.5, prevA[1] + 0.5 * prevA[2]), 0]; fingerCost(f, fg, a2[0], a2[1], a2[2], o.obs); if (G[3] <= 0) { res.a = a2.slice(); res.pad = G[0]; res.pen = 0; } }   // a finger that reaches nothing (the little finger past the end of a forend) closes with the finger beside it instead of hanging open
       prevA = res.a; const kWf = P3().copy(fg.k).transformDirection(gm.matrixWorld);
       turnWorld(fg.bs[0], kWf, res.a[0]); turnWorld(fg.bs[1], kWf, res.a[1]); if (fg.bs[2]) turnWorld(fg.bs[2], kWf, res.a[2]);
