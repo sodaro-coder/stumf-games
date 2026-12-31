@@ -5,12 +5,13 @@
 import { Match, moveStep } from './sim.js';
 import { W_BY_ID, MODES, PHYS } from './data.js';
 import { lineTime } from './story_time.js';
-import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS } from './story.js';
+import { CHARACTERS, SQUAD, STORY_DIFF, ARSENAL, MISSIONS, BOSS, BOSSES, BARKS, SPEAKERS, LOW_HEALTH, FIRST_KILL, BEATS, cast } from './story.js';
 
 const ENEMY_GUNS = [['glock', 'mac10'], ['mac10', 'galil'], ['galil', 'ak47', 'mp9'], ['ak47', 'galil', 'p90'], ['ak47', 'm4a4', 'p90'], ['ak47', 'm4a4', 'ssg08'], ['ak47', 'awp', 'm4a1s']];
 const ENEMY_NAMES = ['Brother Dribbles', 'Crossover Carl', 'Airball Ahmed', 'Benchwarmer Bob', 'Free Throw Frank', 'Layup Larry', 'Turnover Tony', 'Brick Brian', 'Double Dribble Dave', 'Technical Foul Ted', 'Shot Clock Steve', 'Rebound Ron'];
 export const GLOCK_SWITCH = { mag: 50, reserve: 150 };
 const H1 = (m, v) => m.humans().some((h) => h !== v && Math.hypot(h.x - v.x, h.z - v.z) < 2.2);   // a real player is already reviving them
+const FIGHT = new Set(['clear', 'survive', 'defend', 'rescue', 'revive', 'escort', 'carry']);   // goals that are a firefight (and the arena boss): the held silence follows them
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 
 export class StoryMatch extends Match {
@@ -27,6 +28,8 @@ export class StoryMatch extends Match {
     this.sceneT = 0; this.skipVotes = new Set(); this.paused = false; this.talkQ = 0;
     this.featured = this.mission.featured || null; this.featuredId = null;   // a character's own story: one player plays, the squad watches
     this.sightRange = this.mission.botSight || 0; this.vision = this.mission.vision || ''; this.music = this.mission.music || ''; this.dirs = []; this.sceneClock = 0; this.slowT = 0; this.slowK = 1; this.tele = []; this.healed = 0;
+    this.firstPlay = !story.seen; this.press = null; this.pausedIds = new Set(); this.frz = false; this.sceneWhich = '';   // seen: this mission has been finished before on the host's save (a scene marked noSkip may then be skipped)
+    this.fkDone = this.startObj > 1; this.fkAt = 0; this.lowAt = 0;   // Wiener's first-kill line plays once (a save past the shooting goal has had it); the next time a squadmate may shout at a hurt player
   }
   // permanent unlocks follow campaign progress, so they survive deaths, checkpoints, restarts and saves by construction
   unlocked(c) {
@@ -35,6 +38,7 @@ export class StoryMatch extends Match {
     return this.mi > ui || (this.mi === ui && (this.unlockedNow.has(c) || this.obj > (A.unlock.obj | 0)));   // granted inside its level by a scene, or already past that point
   }
   get unlockedNow() { return this._un || (this._un = new Set()); }
+  nameOf(c) { return (this.mission.names || {})[c] || (CHARACTERS[c] || {}).short || c; }   // a level may call someone by another name (Dale, a year later)
   get squadChars() { return SQUAD.filter((c) => !this.absent.has(c)); }
   // ---- the squad ----
   skinFor() { return null; }   // issue kit only: cosmetics stay in multiplayer
@@ -50,7 +54,7 @@ export class StoryMatch extends Match {
         // a human taking a character an AI squadmate had: the AI one steps out
         for (const q of [...this.players.values()]) if (q !== p && q.bot && q.squad && q.char === p.char) this.players.delete(q.id);
       }
-      p.squad = true; p.name = p.bot ? CHARACTERS[p.char].name : `${info.name || 'Player'} (${CHARACTERS[p.char].short})`;
+      p.squad = true; p.name = p.bot ? this.nameOf(p.char) : `${info.name || 'Player'} (${this.nameOf(p.char)})`;
       if (this.featuredId && !p.bot && p.id !== this.featuredId) { p.spectator = true; p.alive = false; }   // joined during someone's story: watch it
       p.maxHp = p.bot ? 100 : Math.round(100 * this.diff.hpMult);   // real players: 1.5x health
       this.broadcastRoster();
@@ -103,7 +107,7 @@ export class StoryMatch extends Match {
   }
   canBuy() { return false; }
   // a player who drops out: their character carries on as an AI squadmate (they can come back and take it over)
-  remove(id) { const p = this.players.get(id); const was = p && p.squad && !p.bot; super.remove(id); this.skipVotes.delete(id); if (was && this.phase !== 'warmup') { this.fillSquad(); for (const q of this.players.values()) if (q.squad && q.bot && !q.inv[1]) { this.spawn(q); this.loadout(q); const h = this.humans()[0]; if (h) { q.x = h.x + 1; q.z = h.z + 1; q.y = this.W.groundAt(q.x, q.z, h.y + 1); } } } }
+  remove(id) { const p = this.players.get(id); const was = p && p.squad && !p.bot; super.remove(id); this.skipVotes.delete(id); this.pausedIds.delete(id); if (was && this.phase !== 'warmup') { this.fillSquad(); for (const q of this.players.values()) if (q.squad && q.bot && !q.inv[1]) { this.spawn(q); this.loadout(q); const h = this.humans()[0]; if (h) { q.x = h.x + 1; q.z = h.z + 1; q.y = this.W.groundAt(q.x, q.z, h.y + 1); } } } }
   // the roster also says who plays which character and which one is the boss (clients dress the models from it)
   broadcastRoster() { this.rosterVer = (this.rosterVer || 0) + 1; this.send('roster', [...this.players.values()].map((p) => ({ id: p.id, name: p.name, team: p.team, bot: p.bot, agent: p.agent, knife: p.knife, att: null, char: p.squad ? p.char : null, boss: p.boss ? p.bossKey || 'ballin' : null, look: p.lookAs || null, scale: p.scale || 1 }))); }
   // the switch Glock fires far faster than a stock one: let its shots past the fire-rate check
@@ -155,9 +159,12 @@ export class StoryMatch extends Match {
       if (Math.hypot(h.x - q.x, h.z - q.z) > 12) { const k = hash(q.id) % 4, pt = this.reach([h.x + [1.6, -1.6, 0.9, -0.9][k], h.z + [1.2, 1.2, -1.6, -1.6][k]]); q.x = pt[0]; q.z = pt[1]; q.y = this.W.groundAt(pt[0], pt[1], h.y + 1); q.vx = q.vz = 0; q.walkTo = null; }
     }
     const lines = this.lines(raw); this.skipVotes.clear(); this.talkEnd = 0;   // a scene clears the lines over play on every screen
-    this.event('cut', { lines, title, which });
-    let acc = 0; this.dirs = lines.map((l) => { const d = { t: acc, o: l.o, who: l.who }; acc += lineTime(l); return d; }).filter((d) => d.o); this.sceneClock = 0;
-    const t = Math.min(120, 1.5 + acc);
+    this.sceneWhich = which; const noSkip = this.noSkipNow();
+    let acc = 0; const at = [], idx = []; this.dirs = lines.map((l, i) => { const d = { t: acc, o: l.o, who: l.who }; if (l.o && l.o.press) { at.push(acc); idx.push(i); } acc += lineTime(l); return d; }).filter((d) => d.o); this.sceneClock = 0;
+    // lines marked press: the scene stops there until a player presses (1, A or a tap). It never moves on by itself.
+    this.press = at.length ? { at, idx, i: 0, clock: 0, wait: false, early: false } : null;
+    this.event('cut', { lines, title, which, noSkip, press: idx });
+    const t = Math.min(this.mission.sceneCap || 120, 1.5 + acc);
     if (which === 'scene') this.sceneT = t;
     return t;
   }
@@ -197,12 +204,26 @@ export class StoryMatch extends Match {
   skipVote(p) {
     if (p && !p.bot && this.state && this.state.heldDone && !(this.cutT > 0) && !(this.sceneT > 0) && !this.result) { this.state.holdUntil = this.clock; return; }   // skipping while the squad finishes talking
     if (!p || p.bot || (this.cutT <= 0 && this.sceneT <= 0 && !(this.result && this.endT > 1))) return;
+    if (this.noSkipNow()) { const m = { type: 'skipNo', data: {} }; if (p.local) this.onLocal('ev', m); else this.send('ev', m, p.id); return; }   // this one is watched through the first time
     this.skipVotes.add(p.id);
     const need = this.humans().length || 1, n = [...this.skipVotes].filter((id) => { const q = this.players.get(id); return q && !q.bot; }).length;
     this.event('skipVotes', { n, need });
-    if (n >= need) { this.skipVotes.clear(); if (this.cutT > 0) this.cutT = 0.01; this.sceneT = 0; this.flushDirs(); this.slowT = 0; this.slowK = 1;   // a skipped scene's slow motion ends with it
+    if (n >= need) { this.skipVotes.clear(); this.press = null; if (this.cutT > 0) this.cutT = 0.01; this.sceneT = 0; this.flushDirs(); this.slowT = 0; this.slowK = 1;   // a skipped scene's slow motion ends with it
       if (this.result) this.endT = Math.min(this.endT, 0.6); this.event('cutSkip', {}); }
   }
+  // a scene the level marks noSkip (story.js: 'in', 'out' or 'scene') cannot be skipped on a first play of the level
+  noSkipNow() { return !!(this.firstPlay && this.mission.noSkip && this.mission.noSkip === this.sceneWhich); }
+  // "press one": any player in the squad may press, so nobody waits on someone who has left. A press a moment early
+  // (that screen's clock runs slightly ahead of the host's) is kept and used as the line arrives.
+  pressOne(p) {
+    const P = this.press; if (!P || !p || p.bot || !p.squad || P.i >= P.at.length) return;
+    if (!P.wait) { if (P.clock >= P.at[P.i] - 1.5) P.early = true; return; }
+    P.wait = false; P.early = false; this.event('pressed', { i: P.idx[P.i], by: p.id }); P.i++; this.push(true);
+  }
+  // a player opened or closed the pause menu. While EVERY player in the game has it open a scene stands still (a solo
+  // player loses nothing by pausing); with anyone still watching it runs on, as a live match does.
+  hold(p, on) { if (!p || p.bot) return; if (on) this.pausedIds.add(p.id); else this.pausedIds.delete(p.id); }
+  sceneHeld() { if (!this.pausedIds.size || !(this.cutT > 0 || this.sceneT > 0 || (this.result && this.phase !== 'done'))) return false; const hs = [...this.players.values()].filter((q) => q.squad && !q.bot); return hs.length > 0 && hs.every((q) => this.pausedIds.has(q.id)); }
   // where a story place name lands on this map: a named zone (hashed, so the same name always means the same place)
   zonePt(name, salt = 0) {
     const zs = this.W.B.zones.length ? this.W.B.zones : [['all', 2, 2, this.W.w - 2, this.W.d - 2]];
@@ -280,6 +301,9 @@ export class StoryMatch extends Match {
     if (p.squad && p.bot && this.state && this.state.kind === 'revive' && this.state.who !== p.id) { const v = this.players.get(this.state.who); if (v && v.alive && !H1(this, v)) return Math.hypot(v.x - p.x, v.z - p.z) > 1.2 ? [v.x, v.z] : 'hold'; }
     if (p.team === 'T' && p.passive && p.guard) return 'hold';
     if (p.team === 'T' && p.guard) return Math.hypot(p.x - p.guard[0], p.z - p.guard[1]) > 3 ? p.guard : 'hold';
+    if (p.squad && p.bot && this.mission.together && this.state && this.state.kind === 'carry' && !p.carrying) {   // four handles: each AI squadmate keeps to a corner of the pot
+      const c = this.players.get(this.state.who); if (c && c.alive) { const k = hash(p.id) % 4, tx = c.x + [0.9, -0.9, 0.9, -0.9][k], tz = c.z + [0.9, 0.9, -0.9, -0.9][k]; return Math.hypot(tx - p.x, tz - p.z) > 0.7 ? [tx, tz] : 'hold'; }
+    }
     if (p.squad && p.bot) {
       const lead = this.nearestHuman(p); if (!lead) return null;
       if (Math.hypot(lead.x - p.x, lead.z - p.z) > 6) return [lead.x + Math.sin(hash(p.id)) * 2, lead.z + Math.cos(hash(p.id)) * 2];
@@ -352,7 +376,8 @@ export class StoryMatch extends Match {
         (o.options || []).forEach((lab, k) => { const p2 = this.reach([q[0] + (k - (o.options.length - 1) / 2) * 1.6, q[1]]); this.markers.push({ id: 'i' + k, x: p2[0], z: p2[1], kind: 'terminal', label: lab, opt: lab, prog: 0 }); });
         const n = o.guards | 0, H = this.humans();
         for (let k = 0; k < n; k++) { let g = null; for (let j = 0; j < 10 && (!g || H.some((h) => Math.hypot(h.x - g[0], h.z - g[1]) < 12)); j++) g = this.reach(this.W.randomIn([q[0] - 12, q[1] - 12, q[0] + 12, q[1] + 12])); const e = this.enemy(g, { guard: g, look: o.look || this.mission.enemyLook }); e.passive = true; e.yaw = this.rng() * 6.28; st.guards = (st.guards || []).concat(e.id); }
-        st.spotted = false; st.lookT = 0; st.sight = o.sight || this.mission.sight || 16; break;
+        st.spotted = false; st.lookT = 0; st.sight = o.sight || this.mission.sight || 16;
+        st.from = {}; for (const h of H) st.from[h.id] = [h.x, h.z]; for (const id of st.guards || []) { const e = this.players.get(id); if (e) e.post = e.guard; } break;   // (where each player stood as the goal began, and each guard's post: a friendly level walks them back there)
       }
       case 'ability': {   // the tutorial: use it for real, on people who need it
         st.need = 1; st.who = o.who; this.healed = 0;
@@ -398,6 +423,7 @@ export class StoryMatch extends Match {
   complete() {
     if (this.result) return;
     this.result = { win: true }; this.phase = 'end';
+    if (this.mission.endClear) { for (const id of this.enemies) this.players.delete(id); this.enemies.clear(); this.effects = this.effects.filter((e) => e.type !== 'poison'); this.send('fx', this.effects); this.onLocal('fx', this.effects); this.broadcastRoster(); }   // the closing scene has nobody left shooting in it
     const t = this.cut('out');
     this.endT = t + 3;
     if (!this.mission.somber) this.event('banner', { text: 'MISSION COMPLETE', sub: this.mission.name });
@@ -450,8 +476,32 @@ export class StoryMatch extends Match {
     this.push(true);
   }
   // stealth blown: every guard wakes up and a few more come running (the objective carries on)
-  alarm2() { const st = this.state; if (!st || st.spotted) return; st.spotted = true; this.event('banner', { text: 'SPOTTED', sub: 'they know you\'re here' }); for (const id of st.guards || []) { const e = this.players.get(id); if (e) { e.passive = false; e.guard = null; } } this.spawnWave(2); this.push(true); }
-  bark(p, what) { const l = (BARKS[p.char] || {})[what]; if (l && l.length) this.event('bark', { who: p.char, name: CHARACTERS[p.char].short, text: l[Math.floor(this.rng() * l.length)] }); }
+  alarm2() { const st = this.state; if (!st || st.spotted) return;
+    if (this.mission.friendly) {   // the guards are his friends: they shout his name and walk him back to where this goal began. Nobody wakes, nobody runs in.
+      if ((this.clock || 0) < (st.backAt || 0)) return; st.backAt = (this.clock || 0) + 3; this.event('banner', { text: 'GARY!', sub: 'they walk you back' }); for (const m of this.markers) if (!m.done) m.prog = 0;
+      for (const h of this.humans()) { const at = (st.from || {})[h.id]; if (!at) continue; h.x = at[0]; h.z = at[1]; h.y = this.W.groundAt(at[0], at[1], 10); h.vx = h.vz = 0; h.tpAt = [h.x, h.z, this.clock || 0]; const m = { x: h.x, y: h.y, z: h.z, yaw: null }; if (h.local) this.onLocal('tp', m); else this.send('tp', m, h.id); }
+      for (const id of st.guards || []) { const e = this.players.get(id); if (e) { e.sus = false; if (e.post) { e.guard = e.post; e.passive = true; } } }
+      this.push(true); return;
+    } st.spotted = true; this.event('banner', { text: 'SPOTTED', sub: 'they know you\'re here' }); for (const id of st.guards || []) { const e = this.players.get(id); if (e) { e.passive = false; e.guard = null; } } this.spawnWave(2); this.push(true); }
+  bossBark(k) { const l = (BOSS.barks || {})[k]; if (l && l.length) this.event('bark', { who: 'boss', name: 'Ballin', text: l[Math.floor(this.rng() * l.length)] }); }   // one of his lines for that move, at random (story_words.js, Ballin' Arena)
+  hushed() { const st = this.state; return !!(st && st.hushed && (this.clock || 0) < st.hushUntil); }
+  // the held silence: how long nobody speaks once this goal's fight is over (0: it was no fight, or nothing is said next)
+  hushFor(o, nx) {
+    const t = +BEATS.silence || 0, st = this.state; if (!(t > 0) || this.mission.melee || this.calm(o) || !st || !st.fight) return 0;
+    const fight = FIGHT.has(o.kind) || (o.kind === 'boss' && !o.boss) || st.spotted;   // (the father and Death end in their own scenes)
+    const said = (o.done && o.done.length) || (o.sceneAfter && Array.isArray(o.scene)) || (nx ? (Array.isArray(nx.scene) && nx.scene.length) || (nx.say && nx.say.length) : ((this.mission.cut || {}).out || []).length);
+    return fight && said ? t : 0;
+  }
+  // a squadmate shouts at a player who has just dropped under 25 health: the nearest one, one of their three lines, not
+  // more often than every 12 s, and never over a scene, a scripted line or the held silence (numbers: story_words.js beats)
+  lowShout(v) {
+    const L = BEATS.lowHealth || {}, now = this.clock || 0;
+    if (this.mission.melee || now < this.lowAt || this.sceneT > 0 || this.cutT > 0 || (this.talkEnd || 0) > now || this.hushed() || this.result) return;
+    let best = null, bd = L.reach || 30; for (const q of this.players.values()) if (q !== v && q.squad && q.alive && !q.downed && !q.spectator && LOW_HEALTH[q.char]) { const d = Math.hypot(q.x - v.x, q.z - v.z); if (d < bd) { bd = d; best = q; } }
+    if (!best) return; const l = LOW_HEALTH[best.char];
+    this.lowAt = now + (L.every || 12); this.event('bark', { who: best.char, name: CHARACTERS[best.char].short, text: l[Math.floor(this.rng() * l.length)], say: true, low: v.id });
+  }
+  bark(p, what) { if (this.hushed()) return; const l = (BARKS[p.char] || {})[what]; if (l && l.length) this.event('bark', { who: p.char, name: CHARACTERS[p.char].short, text: l[Math.floor(this.rng() * l.length)] }); }
   detonate(n) {
     if (n.poison) {   // Captain Cancer's canister: a green cloud that hurts and slows the Brotherhood only
       const e = { type: 'poison', x: n.x, y: n.y, z: n.z, r: n.poison.radius, t: n.poison.dur, dps: n.poison.dps, owner: n.owner };
@@ -461,6 +511,7 @@ export class StoryMatch extends Match {
   }
   // ---- damage: difficulty scales what the Brotherhood deals; real players take softer headshots ----
   damage(v, by, amount, weapon, group, wallbang, silent) {
+    if (this.mission.friendly && v.team === 'T' && by && by.squad) { this.alarm2(); return; }   // (his friends: a shot at one is a walk back, and it does not land)
     if (v.team === 'T' && v.guard && by && by.team !== 'T') { v.guard = null; if (v.passive) this.alarm2(); }   // shot at: leave the post and hunt
     if (v.squad || v === this.npc) {
       if (by && by.team === 'T') amount *= this.diff.enemyDmg;
@@ -476,7 +527,10 @@ export class StoryMatch extends Match {
       else if (v.bossKey === 'reaper' && v.fell && v.hp - amount <= 0) { amount = 0; this.reaperEnd(); }
     }
     if (v.squad && v.downed && this.sceneT > 0) return;   // nobody dies during a scene
+    const hp0 = v.hp, under = (BEATS.lowHealth || {}).under || 25;
     super.damage(v, by, amount, weapon, group, wallbang, silent);
+    if (this.state && by && amount > 0 && ((by.team === 'T' && v.squad) || (v.team === 'T' && by.squad))) this.state.fight = true;   // shots were traded on this goal
+    if (v.squad && !v.bot && v.alive && v.hp > 0 && hp0 >= under && v.hp < under && by && by.team === 'T') this.lowShout(v);
     if (v.hp <= 0 && v.team === 'T') this.kills++;
   }
   kill(v, by, weapon, head, wallbang) {
@@ -486,6 +540,8 @@ export class StoryMatch extends Match {
     if (v === this.npc) { this.event('banner', { text: 'ESCORT DOWN', sub: 'back to the last checkpoint…' }); this.failT = 3; }
     if (this.state && this.state.who === v.id && (v.carrying || v.downed) && this.phase === 'live') { this.event('banner', { text: `${(CHARACTERS[v.char] || {}).short || 'They'} went down`, sub: 'back to the last checkpoint…' }); this.failT = 3; }
     if (by && by.squad && !by.bot && !this.featured && this.rng() < 0.18) this.bark(by, 'kill');
+    if (this.state && v.team === 'T' && by && by.squad) this.state.fight = true;
+    const FK = BEATS.firstKill; if (FK && !this.fkDone && this.mission.id === FK.mission && v.team === 'T' && by && by.squad && by.char === FK.who) { this.fkDone = true; this.fkAt = (this.clock || 0) + (FK.after || 1.5); }   // Wiener's first kill: his one line follows (see the tick)
     if (v === this.boss) { this.boss = null; this.tele = []; this.event('boss', null); if (this.state) this.state.have = 1; const B = BOSSES[v.bossKey]; if (B && B.after) this.scene(B.after); }
   }
   // ---- the boss: Osama bin Ballin ----
@@ -507,6 +563,7 @@ export class StoryMatch extends Match {
     if (b.bossKey === 'father') return this.fatherTick(b, dt);
     if (b.bossKey === 'reaper') return this.reaperTick(b, dt);
     const frac = b.hp / b.maxHp, ph = BOSS.phases.filter((p) => frac <= p.at).pop() || BOSS.phases[0], A = BOSS.attacks, speed = ph.speed || 1;
+    const pi = BOSS.phases.indexOf(ph); if (pi !== (b.phaseI | 0)) { b.phaseI = pi; const l = (BOSS.barks || {})['phase' + (pi + 1)]; if (l && l.length) this.talk(cast(l, 'boss')); }   // a line as each phase starts
     for (const k of Object.keys(b.cd)) b.cd[k] -= dt * speed;
     const targets = this.humans().concat([...this.players.values()].filter((p) => p.squad && p.bot && p.alive)); if (!targets.length) return;
     const far = targets.slice().sort((a, c) => Math.hypot(c.x - b.x, c.z - b.z) - Math.hypot(a.x - b.x, a.z - b.z))[0];
@@ -531,16 +588,16 @@ export class StoryMatch extends Match {
       b.yaw = Math.atan2(-(far.x - b.x), -(far.z - b.z));
       this.event('bark', { who: 'boss', name: 'Ballin', text: 'Feel the GOY-BEAM!' }); this.push(true); return;
     }
-    if (ph.attacks.includes('minions') && b.cd.minions <= 0) { b.cd.minions = A.minions.cd; this.spawnWave(Math.round(A.minions.count * this.diff.minions)); this.event('bark', { who: 'boss', name: 'Ballin', text: 'Get off the bench, boys!' }); }
+    if (ph.attacks.includes('minions') && b.cd.minions <= 0) { b.cd.minions = A.minions.cd; this.spawnWave(Math.round(A.minions.count * this.diff.minions)); this.bossBark('minions'); }
     if (ph.attacks.includes('dunk') && b.cd.dunk <= 0) {   // leap at the furthest player: a shockwave ring (jump it)
       b.cd.dunk = A.dunk.cd; const tx = far.x, tz = far.z; b.x = tx + 1.5; b.z = tz + 1.5; b.y = this.W.groundAt(b.x, b.z, 20);
       for (const p of this.players.values()) if (p.alive && p.team !== 'T' && Math.hypot(p.x - b.x, p.z - b.z) < A.dunk.radius && p.onGround !== false && p.vy <= 0.5) this.damage(p, b, A.dunk.dmg, 'dunk', 'legs', false);
-      this.event('explode', { x: b.x, y: b.y, z: b.z, r: A.dunk.radius, quake: true });
+      this.event('explode', { x: b.x, y: b.y, z: b.z, r: A.dunk.radius, quake: true }); this.bossBark('dunk');
     }
     const ball = (aim, spread = 0) => { const dx = aim.x - b.x + spread, dz = aim.z - b.z, d = Math.hypot(dx, dz) || 1, v = Math.min(18, 6 + d * 0.6); this.balls.push({ x: b.x, y: b.y + 3.2, z: b.z, vx: dx / d * v, vy: 7, vz: dz / d * v, bounces: 0, age: 0, dmg: A.rocket_ball.dmg, r: A.rocket_ball.radius }); };
     if (ph.attacks.includes('triple_ball') && b.cd.triple_ball <= 0) { b.cd.triple_ball = A.triple_ball.cd; for (const s of [-4, 0, 4]) ball(far, s); }
     else if (ph.attacks.includes('rocket_ball') && b.cd.rocket_ball <= 0) { b.cd.rocket_ball = A.rocket_ball.cd; ball(far); }
-    if (ph.attacks.includes('fart_bomb') && b.cd.fart_bomb <= 0) { b.cd.fart_bomb = A.fart_bomb.cd; this.effects.push({ type: 'poison', x: b.x, y: b.y, z: b.z, r: A.fart_bomb.radius, t: A.fart_bomb.dur, dps: A.fart_bomb.dps, owner: b.id, hurtsSquad: true }); this.send('fx', this.effects); this.onLocal('fx', this.effects); this.event('bark', { who: 'boss', name: 'Ballin', text: 'Gas station is OPEN.' }); }
+    if (ph.attacks.includes('fart_bomb') && b.cd.fart_bomb <= 0) { b.cd.fart_bomb = A.fart_bomb.cd; this.effects.push({ type: 'poison', x: b.x, y: b.y, z: b.z, r: A.fart_bomb.radius, t: A.fart_bomb.dur, dps: A.fart_bomb.dps, owner: b.id, hurtsSquad: true }); this.send('fx', this.effects); this.onLocal('fx', this.effects); this.bossBark('gas'); }
   }
   // a rescued squadmate is back: a real player gets their character and control back where the cell was; otherwise the AI one
   freeChar(c, at) {
@@ -577,7 +634,7 @@ export class StoryMatch extends Match {
   fatherTick(b, dt) {
     const B = BOSSES.father, foe = this.bossFoe(b); if (!foe) return;
     const frac = b.hp / b.maxHp, ph = frac < 0.3 ? 2 : frac < 0.65 ? 1 : 0, sp = [1, 1.18, 1.32][ph];
-    if (ph !== b.phase) { b.phase = ph; const l = B.phaseLines[ph]; if (l) this.talk([l]); }
+    if (ph !== b.phase) { b.phase = ph; const l = B.phaseLines[ph]; if (l) this.talk(l); }
     b.vuln = Math.max(0, b.vuln - dt); b.cdT -= dt * sp;
     const d = Math.hypot(foe.x - b.x, foe.z - b.z), dx = (foe.x - b.x) / (d || 1), dz = (foe.z - b.z) / (d || 1);
     const a = b.act;
@@ -648,6 +705,14 @@ export class StoryMatch extends Match {
   }
   // ---- per tick ----
   tick(dt) {
+    // a scene stands still while every player has the pause menu open, and while it waits for "press one"
+    if (this.sceneHeld()) { if (!this.frz) { this.frz = true; this.event('sceneHold', { on: true }); } return; }
+    if (this.frz) { this.frz = false; this.event('sceneHold', { on: false }); }
+    const P = this.press;
+    if (P && P.i < P.at.length) {
+      if (!P.wait) { P.clock += dt; if (P.clock >= P.at[P.i]) { P.wait = true; this.event('pressWait', { i: P.idx[P.i] }); if (P.early) { const h = [...this.players.values()].find((q) => q.squad && !q.bot); if (h) this.pressOne(h); } } }
+      if (P.wait) { this.paused = true; for (const p of this.players.values()) if (p.bot && !p.walkTo) { p.vx = p.vz = 0; } return; }
+    }
     this.clock = (this.clock || 0) + dt;
     if (this.cutT > 0) { this.cutT -= dt; if (this.cutT <= 0 && this.phase === 'freeze') { this.phase = 'live'; this.timer = 99999; this.event('round', { n: 1, phase: 'live', score: this.score }); this.begin(this.startObj); } }
     if (this.phase === 'freeze' && this.cutT <= 0 && this.obj < 0) { this.phase = 'live'; this.timer = 99999; this.event('round', { n: 1, phase: 'live', score: this.score }); this.begin(this.startObj); }
@@ -685,8 +750,9 @@ export class StoryMatch extends Match {
     const H = this.humans(), near = (m, r) => H.find((h) => Math.hypot(h.x - m.x, h.z - m.z) < r);
     // holding USE works the one terminal nearest you (never two at once: a neighbour would set off the wrong-order alarm)
     const using = (r) => { const on = new Set(); for (const h of H) { if (!h.defusing) continue; let best = null, bd = r; for (const m of this.markers) { if (m.done || m.kind !== 'terminal') continue; const d = Math.hypot(h.x - m.x, h.z - m.z); if (d < bd) { bd = d; best = m; } } if (best) on.add(best); } return on; };
-    let done = !!st.heldDone && this.clock >= st.holdUntil;
-    if (st.heldDone && !done) { if (this.clock - this.lastSend > 0.5) this.push(); return; }   // finished, and letting the squad finish talking
+    if (this.fkAt && this.clock >= this.fkAt && (this.talkEnd || 0) <= this.clock && !this.hushed()) { this.fkAt = 0; this.talk([FIRST_KILL]); }   // once nobody else is talking (a scene never reaches here)
+    let done = st.hushed ? this.clock >= st.hushUntil : !!st.heldDone && this.clock >= st.holdUntil;
+    if ((st.heldDone || st.hushed) && !done) { if (this.clock - this.lastSend > 0.5) this.push(); return; }   // finished, and letting the squad finish talking, or holding the silence after a fight
     if (!done) switch (o.kind) {
       case 'reach': done = !!near(this.markers[0], 4); break;
       case 'clear': {
@@ -789,7 +855,7 @@ export class StoryMatch extends Match {
         const c = this.players.get(st.who), m = this.markers[1];
         if (!c || !c.alive) break;   // kill() sends everyone back to the checkpoint
         m.x = c.x; m.z = c.z;
-        this.waveT -= dt; if (this.waveT <= 0) { this.waveT = Math.max(8, 14 - this.mission.tier); if (this.enemies.size < 14) this.spawnWave(3); }
+        this.waveT -= dt; if (this.waveT <= 0 && !this.calm(o)) { this.waveT = Math.max(8, 14 - this.mission.tier); if (this.enemies.size < 14) this.spawnWave(3); }   // (a calm carry: thirty steps and nobody shooting)
         this.push(); done = Math.hypot(c.x - st.pt[0], c.z - st.pt[1]) < 4;
         if (done) { c.carrying = false; c.passive = false; }
         break;
@@ -805,6 +871,11 @@ export class StoryMatch extends Match {
         st.heldDone = true; st.holdUntil = this.clock + Math.min(this.talkEnd - this.clock, o.hear ? 150 : 20);
         this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint }); this.event('hold', { t: st.holdUntil - this.clock }); this.push(true); return;
       }
+      // The held silence. A firefight has just ended and somebody is about to speak: nobody does, for a few seconds. They
+      // are the same seconds the score drops for after the last one falls (hurt.js kill.quietT), started by the same
+      // moment, so there is one quiet and not two.
+      const hush = st.hushed || this.replay ? 0 : this.hushFor(o, nx0);
+      if (hush > 0) { st.hushed = true; st.hushUntil = this.clock + Math.min(20, Math.max(0, (this.talkEnd || 0) - this.clock)) + hush; this.event('hush', { t: st.hushUntil - this.clock }); this.push(true); return; }   // (lines still being said over the fight finish first)
       if (o.give) { const q = [...this.players.values()].find((p) => p.squad && p.alive && p.char === o.give[0]); this.give2(q, o.give[1]); }
       if (!st.heldDone) this.event('banner', { text: 'OBJECTIVE COMPLETE', sub: o.hint });
       // The lines that answer a finished objective. When the next objective opens with a scene, or the level's closing
@@ -836,7 +907,7 @@ export class StoryMatch extends Match {
       boss: b ? { id: b.id, hp: Math.max(0, Math.round(b.hp)), max: b.maxHp, name: b.bossKey && BOSSES[b.bossKey] ? BOSSES[b.bossKey].name : BOSS.name } : null,
       beam: bm ? { x: bm.x, z: bm.z, dx: bm.dx, dz: bm.dz, len: BOSS.attacks.goy_beam.length, w: BOSS.attacks.goy_beam.width, warn: !!bm.charge, t: +bm.t.toFixed(2) } : null,
       balls: this.balls.map((n) => [+n.x.toFixed(1), +n.y.toFixed(1), +n.z.toFixed(1)]),
-      chars: [...this.players.values()].filter((p) => p.squad && !p.spectator).map((p) => ({ id: p.id, char: p.char, hp: Math.round(p.hp), max: p.maxHp, alive: p.alive, bot: p.bot, cd: Math.max(0, Math.round((this.abilityT.get(p.id) || 0) - (this.clock || 0))), nade: !this.nadeUsed.has(p.id + '|' + this.obj) || (this.state && this.state.kind === 'boss'), lock: !this.unlocked(p.char), speed: p.speedMul || 1, scale: p.scale || 1, down: !!p.downed })),
+      chars: [...this.players.values()].filter((p) => p.squad && !p.spectator).map((p) => ({ id: p.id, char: p.char, name: (this.mission.names || {})[p.char] || undefined, hp: Math.round(p.hp), max: p.maxHp, alive: p.alive, bot: p.bot, cd: Math.max(0, Math.round((this.abilityT.get(p.id) || 0) - (this.clock || 0))), nade: !this.nadeUsed.has(p.id + '|' + this.obj) || (this.state && this.state.kind === 'boss'), lock: !this.unlocked(p.char), speed: p.speedMul || 1, scale: p.scale || 1, down: !!p.downed })),
       featured: this.featured ? { char: this.featured, id: this.featuredId } : null, actors: [...this.players.values()].filter((p) => p.actorId).map((p) => ({ id: p.id, who: p.actorId })), vision: this.vision, music: this.music,
       tele: this.tele.map((t) => ({ k: t.k, x: +t.x.toFixed(2), z: +t.z.toFixed(2), r: t.r, a: t.a || 0, w: t.w || 0, dx: t.dx || 0, dz: t.dz || 0, t: +(t.t || 0).toFixed(2), warn: !!t.warn })), vuln: this.boss ? this.boss.vuln > 0 : false,
       result: this.result,
