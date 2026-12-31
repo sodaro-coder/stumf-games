@@ -38,6 +38,7 @@ import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded } from './glb.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
+import { HURT, EV as HEV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hurtShot, hurtKill, hurtTick, hurtSounds, comfortOf, painVoice, shakeOf, voiceOf } from './hurt.js';
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
 import { createGunFx, portOf } from './gunfx.js';
 import { budgetCache } from './lru.js';
@@ -64,7 +65,7 @@ function dressScene(sc, B, shadows, clouds = true, skySize = 2048) {
   return { sun, sky, dir: d };
 }
 const TOUCH_DEG = 0.15;   // phone look speed at sensitivity 1 (degrees per pixel of finger travel)
-const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, padDeadOut: 0.02, padSensX: 1, padSensY: 1, padCurve: 1.7, padTrigFire: 0.15, padTrigAim: 0.15, padVibe: 1, tvSafe: -1, tvText: -1, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1 };
+const DEF_SET = { gore: 2,  vmX: 0, vmY: 0, vmZ: 0, vmFov: 60, xStyle: 'classic', voicePack: 'classic', crouchKey: 'ctrl', voice: 1, sens: 1.6, fov: 90, vol: 0.6, xSize: 5, xGap: 0, xThick: 2, xOutline: 0.6, xColor: '#55ff55', xDyn: 0, xDot: 0, quality: 0, fps: 0, hand: 1, recoilHelp: 0, touchSens: 1, bright: 1, killcam: 1, replay: 0, padLayout: 'default', padInvert: 0, padDead: 0.16, padDeadOut: 0.02, padSensX: 1, padSensY: 1, padCurve: 1.7, padTrigFire: 0.15, padTrigAim: 0.15, padVibe: 1, tvSafe: -1, tvText: -1, gShadows: -1, gTex: -1, gPost: -1, gAO: -1, gRefl: -1, gAA: -1, gScale: 0, gDraw: -1, gCap: -1, fxDensity: 1, decalLife: 30, gyro: 0, gyroSens: 1, gyroInv: 0, tSize: 1, tAlpha: 1, tLefty: 0, haptics: 1, hitFx: 2 };
 // what the page has downloaded so far (the performance box shows it): added up as files arrive, where the browser
 // reports resource sizes. A file from another site without timing permission counts as a file of 0 bytes.
 const assetStat = { bytes: 0, files: 0 };
@@ -112,9 +113,9 @@ const STEP_SND = { metal: [1800, 0.07, 'clank'], cred: [1500, 0.06, 'clank'], cb
   sand: [900, 0.07, 'soft'], dirt: [700, 0.07, 'soft'], grass: [800, 0.08, 'soft'], carpet: [500, 0.05, 'soft'] };
 const MAX_LIVE = 48, VO_KEEP = 150;   // most recorded sounds at once; seconds of decoded speech kept (about 29 MB at 48 kHz, estimated)
 function makeAudio(getVol) {
-  let ctx = null, master = null, verb = null, mlp = null, occl = null, voOut = null, live = 0;
+  let ctx = null, master = null, verb = null, mlp = null, occl = null, voOut = null, live = 0, thinF = null, ringO = null, ringG = null, ringV = 0, ringIdle = 0, mufK = 0, hurtK = 0, thinK = 0;
   const ensure = () => {
-    if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); master = ctx.createGain(); mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 20000; master.connect(mlp);   // mlp: the world goes muffled (dying, memories)
+    if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ctx = new A(); master = ctx.createGain(); mlp = ctx.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 20000; thinF = ctx.createBiquadFilter(); thinF.type = 'highpass'; thinF.frequency.value = 10; thinF.Q.value = 0.5; master.connect(thinF); thinF.connect(mlp);   // thinF: the world loses its body for a moment after a kill up close (hurt.js); at 10 Hz it passes everything   // mlp: the world goes muffled (dying, memories)
       // everything ends in a limiter: a full firefight plus a grenade used to add up past full scale and crackle
       let end = ctx.destination; if (ctx.createDynamicsCompressor) { const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 9; lim.ratio.value = 14; lim.attack.value = 0.003; lim.release.value = 0.18; lim.connect(ctx.destination); end = lim; }
       mlp.connect(end); voOut = ctx.createGain(); voOut.connect(end);   // voOut: recorded speech follows the volume setting but skips the muffle, so story lines stay clear in those scenes
@@ -242,6 +243,8 @@ function makeAudio(getVol) {
     ricochet: (v, p) => { tone('sine', 3400 + Math.random() * 800, 1400, 0.28, v * 0.16, p, 0, 0, 18); burst(0.04, 5000, v * 0.2, p, 2, 'highpass'); },
     shimmer: (v, p) => { [880, 1320, 1760, 2640, 1980].forEach((f, k) => tone('sine', f, f * 1.01, 0.9 - k * 0.1, v * 0.16, p, k * 0.07)); tone('sine', 110, 55, 1.2, v * 0.35, p); burst(0.6, 6000, v * 0.12, p, 1, 'highpass', 0.05); },
   };
+  Object.assign(SND, hurtSounds({ ctx: () => ctx, noise, out, vox }));   // breath, the voice of someone hit (hurt.js)
+  const setMuf = (tc) => mlp.frequency.setTargetAtTime(20000 * Math.pow(0.012, Math.max(mufK, hurtK)), ctx.currentTime, tc);   // the story's mood and a hit's dulled hearing share the one filter: the duller of the two
   // the announcer and radio voice: the browser's own text-to-speech (works offline with system voices)
   // Each speaker keeps one English system voice (picked by name, so the squad sound different from each other and from
   // the announcer). A story line ('scene') cuts off whatever was playing; the announcer and radio only speak when no
@@ -301,7 +304,17 @@ function makeAudio(getVol) {
     warm(text, who) { const id = VO && VO[(who || 'announcer:classic') + '|' + text]; if (id && ctx) voGet(id); },   // download and decode ahead of time
     occlude(fn) { occl = fn; },   // (x, y, z, listener) -> true when the listener can see the spot
     ctx: () => ensure(), bus: () => (ensure(), master),
-    muffle(k) { if (!ensure()) return; mlp.frequency.setTargetAtTime(20000 * Math.pow(0.012, Math.max(0, Math.min(1, k))), ctx.currentTime, 0.35); },   // 0 clear .. 1 underwater
+    muffle(k) { if (!ensure()) return; mufK = Math.max(0, Math.min(1, k)); setMuf(0.35); },   // 0 clear .. 1 underwater
+    // hit and kill (hurt.js, every frame; never starts the sound engine by itself): hearing dulled 0..1, the ringing tone's
+    // gain (capped here whatever is asked; it follows the volume setting and skips the muffle), the world thinned 0..1
+    hurt(muf, ring, thin) { if (!ctx || !mlp) return; muf = Math.max(0, Math.min(1, muf || 0)); ring = Math.max(0, Math.min(RING_CAP, ring || 0)); thin = Math.max(0, Math.min(1, thin || 0));
+      try {
+        if (Math.abs(muf - hurtK) > 0.01 || (muf === 0 && hurtK !== 0)) { hurtK = muf; setMuf(0.06); }
+        if (Math.abs(thin - thinK) > 0.01 || (thin === 0 && thinK !== 0)) { thinK = thin; thinF.frequency.setTargetAtTime(10 + 890 * thin * thin, ctx.currentTime, 0.08); }
+        if (ring > 0.0004 && !ringO) { ringO = ctx.createOscillator(); ringG = ctx.createGain(); ringO.type = 'sine'; ringO.frequency.value = 3950; ringG.gain.value = 0; ringO.connect(ringG); ringG.connect(voOut); ringO.start(); ringV = 0; }
+        if (ringG && (Math.abs(ring - ringV) > 0.0004 || (ring === 0 && ringV !== 0))) { ringV = ring; ringG.gain.setTargetAtTime(ring, ctx.currentTime, 0.05); }
+        if (ringO) { ringIdle = ring > 0 ? 0 : ringIdle + 1; if (ringIdle > 600) { ringO.stop(); ringG.disconnect(); ringO = ringG = null; ringIdle = 0; } }   // silent for ten seconds: the tone's oscillator is let go
+      } catch (e) { /* audio busy */ } },
     selfTest() { if (!ensure()) return ['no audio']; const bad = []; for (const [k, f] of Object.entries(SND)) { try { f(0.001, 0, 'metal'); } catch (e) { bad.push(k + ': ' + e.message); } } for (const [k, r] of Object.entries(GUN_SND)) if (r) { try { gun(r, 0.001, 0); } catch (e) { bad.push(k + ': ' + e.message); } } return bad; },
   };
 }
@@ -462,7 +475,7 @@ export default function start({ cfg, E, N, smoke }) {
     // contrast/colour grade (cool shadows, warm highlights), a vignette and fine film grain. Low and Potato skip it and
     // draw straight to the screen with no post-processing at all.
     const post = { rt: null, w: 0, h: 0 };
-    const POST_FS = `uniform sampler2D tex; uniform sampler2D vmTex; uniform sampler2D depthTex; uniform vec2 res; uniform float time; uniform float exposure; uniform float ads; uniform vec3 camNF; uniform float cine; uniform float focusZ; uniform float aperture; varying vec2 vUv;
+    const POST_FS = `uniform sampler2D tex; uniform sampler2D vmTex; uniform sampler2D depthTex; uniform vec2 res; uniform float time; uniform float exposure; uniform float ads; uniform vec3 camNF; uniform float cine; uniform float focusZ; uniform float aperture; uniform float hurtV; uniform float hurtS; varying vec2 vUv;
         vec3 comp(vec2 p) { vec4 v = texture2D(vmTex, p); return texture2D(tex, p).rgb * (1.0 - v.a) + v.rgb; }   // world + the gun layer (premultiplied)
         vec3 aces(vec3 c) { const mat3 i = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
           const mat3 o = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
@@ -621,10 +634,15 @@ export default function start({ cfg, E, N, smoke }) {
             film += (fract(sin(dot(vUv * res + time * 47.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.014;
             c = mix(c, film, cine);
           }
+          if (hurtV + hurtS > 0.002) {   // badly hurt (hurt.js): the edges close in and the colour drains; the middle of the view stays clear, nothing flashes
+            float hr = length((vUv - 0.5) * vec2(1.15, 1.0)) * 1.42, hl = dot(c, vec3(0.2126, 0.7152, 0.0722));   // hr: 0 in the middle .. 1.08 in the corners
+            c = mix(c, vec3(hl), hurtS * (0.55 + 0.45 * smoothstep(0.1, 0.9, hr)));
+            c *= 1.0 - hurtV * smoothstep(1.0 - 0.75 * hurtV, 1.15, hr);
+          }
           gl_FragColor = vec4(srgb(clamp(c, 0.0, 1.0)), 1.0);
         }`;
     post.mat = new THREE.ShaderMaterial({
-      uniforms: { tex: { value: null }, vmTex: { value: null }, depthTex: { value: null }, bloomTex: { value: null }, res: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, exposure: { value: 1.08 }, ads: { value: 0 }, cine: { value: 0 }, focusZ: { value: 3 }, aperture: { value: 1 }, camNF: { value: new THREE.Vector3(0.05, 400, 1) }, ssrK: { value: 1 }, upV: { value: new THREE.Vector3(0, 1, 0) } },
+      uniforms: { tex: { value: null }, vmTex: { value: null }, depthTex: { value: null }, bloomTex: { value: null }, res: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, exposure: { value: 1.08 }, ads: { value: 0 }, cine: { value: 0 }, hurtV: { value: 0 }, hurtS: { value: 0 }, focusZ: { value: 3 }, aperture: { value: 1 }, camNF: { value: new THREE.Vector3(0.05, 400, 1) }, ssrK: { value: 1 }, upV: { value: new THREE.Vector3(0, 1, 0) } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: POST_FS, defines: gfx.postDefines(), depthTest: false, depthWrite: false,
     });
@@ -748,8 +766,8 @@ export default function start({ cfg, E, N, smoke }) {
     // level's line while it loads behind it -> gameplay starts when every player has loaded (or after 25 s). The last
     // level of a chapter ends on the chapter hub: the same party picks characters and loadouts and readies up; the host
     // starts the next chapter. Every checkpoint is saved on the host, so a crash or a quit resumes from there.
-    let SC = null;
-    const storyUI = () => { if (!SC) { hud.el.classList.add('story'); SC = storyClient({ scene, myId, audio, isHost, onSkip: () => toHost('skipVote', 1), canvas: renderer.domElement, music: makeMusic(audio), onDirect: storyDirect }); SC.setCamera(cam); if (W) SC.setWorld(W); } return SC; };
+    let SC = null, storyMusic = null;
+    const storyUI = () => { if (!SC) { hud.el.classList.add('story'); SC = storyClient({ scene, myId, audio, isHost, onSkip: () => toHost('skipVote', 1), canvas: renderer.domElement, music: (storyMusic = makeMusic(audio)), onDirect: storyDirect }); SC.setCamera(cam); if (W) SC.setWorld(W); } return SC; };
     // a scene's staging for this player's own character (the host moves the AI ones): stand here, walk there, slow down
     let slowT = 0, slowK = 1;
     function storyDirect(o, zoneAt) {
@@ -1003,6 +1021,10 @@ export default function start({ cfg, E, N, smoke }) {
     // Auto on the console builds the next map with smaller textures; nothing is rebuilt mid-round.
     const memCheck = () => { try { lastMem = memEstimate(scene, vmScene); if (gfx.overBudget(lastMem) && gfx.trimTextures()) toast('Graphics: smaller textures from the next map on (memory)'); } catch (e) { lastMem = null; } };
 
+    // ---- being shot, and shooting someone (hurt.js): the story leans on the player, an online match gets the short mild
+    // table; the club level is left as it was
+    const hurtFx = makeHurt(), HT = () => (mode === 'story' ? HURT.story : HURT.online), hurtOn = () => mapId !== 'club', hShake = () => (hurtOn() ? shakeOf(S) : 1);
+    let hurtO = hurtFx.out, tunEl = null, tunV = 0;   // tunEl: the narrowed view on tiers with no composite pass (a dark edge only: no colour change there)
     // ---- remote players (rigs) ----
     const rigs = new Map();
     // a soft dark patch under each player (contact shadow), cheap on every setting
@@ -1599,11 +1621,12 @@ export default function start({ cfg, E, N, smoke }) {
       if (p.acN >= 12 && !p.kicked) { p.kicked = true; send('toast', 'Removed by anti-cheat: ' + why, peer); toast(`${p.name} was removed by anti-cheat (${why})`); match.remove(p.id); }
     }
     function onTp(m) { if (!m || ![m.x, m.y, m.z].every(Number.isFinite)) return; me.x = m.x; me.y = m.y; me.z = m.z; me.vx = me.vy = me.vz = 0; me.walkTo = null; if (Number.isFinite(m.yaw)) { me.yaw = m.yaw; me.pitch = 0; } }   // a story scene puts this player somewhere
-    function onSpawn(m) { kc = null; dmgFrom.clear(); dmgTo.clear(); me.x = m.x; me.y = m.y; me.z = m.z; me.yaw = m.yaw; me.pitch = 0; me.vx = me.vy = me.vz = 0; me.alive = true; me.hp = 100; me.flash = 0; me.spray = 0; me.scoped = 0; specTarget = null; me.respawned = true; me.drawn = null; }
+    function onSpawn(m) { kc = null; dmgFrom.clear(); dmgTo.clear(); me.x = m.x; me.y = m.y; me.z = m.z; me.yaw = m.yaw; me.pitch = 0; me.vx = me.vy = me.vz = 0; me.alive = true; me.hp = 100; me.flash = 0; me.spray = 0; me.scoped = 0; specTarget = null; me.respawned = true; me.drawn = null; hurtReset(hurtFx); }
     function onHurt(m) {
       me.hp = m.hp; me.armor = m.armor; audio.play('hurt'); if ((S.gore ?? 2) >= 0) hud.bloodScreen(m.dmg, S.gore ?? 2); if (mob) mob.buzz(Math.min(60, 12 + (m.dmg | 0))); if (m.by) dmgFrom.set(m.by, (dmgFrom.get(m.by) || 0) + (m.dmg | 0));
       const ang = m.from ? angDiff(me.yaw, Math.atan2(-(m.from[0] - me.x), -(m.from[1] - me.z))) : null;
-      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130)); padBuzz('hit', (m.dmg | 0) / 60);
+      hud.hurt(ang != null ? -ang : null); me.punch += Math.min(0.12, 0.015 + (m.dmg | 0) * 0.0012) * hShake(); camShake = Math.max(camShake, Math.min(0.45, (m.dmg | 0) / 130)); padBuzz('hit', (m.dmg | 0) / 60 * (m.group === 'head' ? 1.3 : 1));
+      if (hurtOn()) hurtHit(hurtFx, HT(), m.dmg | 0, m.group, ang);   // the jolt away from the shot, unsteady hands, dulled hearing: by how hard and where (hurt.js)
       // a round checks your stride: the harder the hit the more, a leg hit most (the view used to nod the same 2 degrees for a pistol or a sniper round, and you ran on untouched)
       if (!/^(molotov|incendiary|lava|fall)$/.test(String(m.w || '')) && m.dmg > 0) { const slow = Math.min(0.55, (m.dmg | 0) / 90 * (m.group === 'legs' ? 1.5 : 1)); me.vx *= 1 - slow; me.vz *= 1 - slow; }
       if (m.hp <= 0) me.alive = false;
@@ -1825,7 +1848,7 @@ export default function start({ cfg, E, N, smoke }) {
         me.flash = Math.max(me.flash, d < R * 1.5 ? 1.2 : d < R * 4 ? 0.4 * (1 - (d - R * 1.5) / (R * 2.5)) : 0); camShake = Math.max(camShake, 1.2 * Math.max(0.12, 1 - d / (R * 5))); if (d < R * 5) padBuzz('blast', 1 - d / (R * 5));
         for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, R, 14);
         for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < R * 1.6) soldierShove(rg2, bx || 0.01, bz, 2.4 * (1 - bd / (R * 1.6))); }
-        if (me.alive && d < R * 1.6) blastPush(me, data, d, R * 1.6, W.los({ x: data.x, y: data.y + 0.5, z: data.z }, { x: me.x, y: me.y + 1, z: me.z }) ? 1.4 : 0.5);
+        if (me.alive && d < R * 1.6) { const open = W.los({ x: data.x, y: data.y + 0.5, z: data.z }, { x: me.x, y: me.y + 1, z: me.z }); blastPush(me, data, d, R * 1.6, open ? 1.4 : 0.5); if (hurtOn()) hurtBlast(hurtFx, HT(), (1 - d / (R * 1.6)) * (open ? 1 : 0.4)); }
         if (cfx) { cfx.he(data.x, data.y, data.z); for (let k = 0; k < 5; k++) setTimeout(() => { if (!ended && cfx) cfx.he(data.x + Math.cos(k * 1.26) * R * 0.3, data.y, data.z + Math.sin(k * 1.26) * R * 0.3); }, 70 + k * 60); }
       }
       if (type === 'hit' && data.by !== myId && data.id !== myId) {   // someone else's round landing on someone else: the same stagger you see from your own
@@ -1838,7 +1861,7 @@ export default function start({ cfg, E, N, smoke }) {
         audio.at(data.type === 'he' ? 'he' : data.type === 'flash' ? 'flash' : data.type === 'smoke' ? 'smoke' : data.type === 'decoy' ? 'bounce' : 'fire', data.x, data.y, data.z, cam, 120);
         if (data.type === 'he') { puff(data.x, data.y + 0.3, data.z, '#ffaa33'); if (cfx) cfx.he(data.x, data.y, data.z);
           { const G = G_BY_ID.he, dm = Math.hypot(me.x - data.x, me.y + 1 - data.y, me.z - data.z); camShake = Math.max(camShake, 0.9 * Math.max(0, 1 - dm / 22) ** 2); if (dm < 22) padBuzz('blast', 1 - dm / 22);   // the ground shakes less the further off it went (it was the same everywhere)
-            if (me.alive) { const seen = blastSeen(W, data, me); if (seen.dist < G.radius && seen.k > 0) { blastPush(me, data, seen.dist, G.radius, seen.k); me.punch += 0.1 * (1 - seen.dist / G.radius) * seen.k; } } }
+            if (me.alive) { const seen = blastSeen(W, data, me); if (seen.dist < G.radius && seen.k > 0) { blastPush(me, data, seen.dist, G.radius, seen.k); me.punch += 0.1 * (1 - seen.dist / G.radius) * seen.k * hShake(); if (hurtOn()) hurtBlast(hurtFx, HT(), (1 - seen.dist / G.radius) * seen.k); } } }
           for (const [pid, rg2] of rigs) { const q = st.players.get(pid); if (!q || !q.alive || !rg2.soldier) continue; const bx = q.x - data.x, bz = q.z - data.z, bd = Math.hypot(bx, bz); if (bd < 8 && Math.abs(q.y - data.y) < 4) soldierShove(rg2, bx || 0.01, bz, 1.9 * (1 - bd / 8)); }   // the blast wave: everyone standing within 8 m is rocked away from it
           // the blast moves what lies loose: bodies already down (their ragdoll wakes) and spent cases on the floor
           for (const r of rigs.values()) if (r.rd) ragdollPush(r, data.x, data.y, data.z, 5, 6);
@@ -2031,13 +2054,13 @@ export default function start({ cfg, E, N, smoke }) {
       me.shotK = 1; me.shotRoll = Math.random() - 0.5; vmRec.kick(handlingOf(w), me.ads);
       if (w.cat !== 'knife' && w.cat !== 'zeus') { const fx2 = -Math.sin(me.yaw), fz2 = -Math.cos(me.yaw), cal = calOf(w.id), pumped = w.shellReload && !w.auto; const ej = () => ejectFP(w, cal); if (pumped || w.cat === 'sniper' && w.rpm < 60) setTimeout(ej, pumped ? 300 : 520); else ej(); }   // a pump gun throws its hull when it is racked, a bolt-action when the bolt comes back
       if (parts && w.cat !== 'knife' && w.cat !== 'zeus' && Math.random() < 0.5 * Math.min(1, fxD())) { const fx2 = -Math.sin(me.yaw) * Math.cos(me.pitch), fy2 = Math.sin(me.pitch), fz2 = -Math.cos(me.yaw) * Math.cos(me.pitch); parts.smoke(eye.x + fx2 * 1.0 + Math.cos(me.yaw) * 0.12 * S.hand, eye.y + fy2 * 1.0 - 0.08, eye.z + fz2 * 1.0 - Math.sin(me.yaw) * 0.12 * S.hand, { size: 0.12, life: 0.8, alpha: 0.3 }); }   // a wisp of muzzle smoke
-      me.spray++; me.sprayT = 0.4 + 60 / w.rpm; me.lastGun = w.id; me.lastShotAt = performance.now(); me.lastScoped = me.scoped > 0;
+      me.spray++; hurtShot(hurtFx); me.sprayT = 0.4 + 60 / w.rpm; me.lastGun = w.id; me.lastShotAt = performance.now(); me.lastScoped = me.scoped > 0;
       if (w.zoom && me.scoped && w.cat === 'sniper') me.unscopeAfterShot = true;
       const players = shotTargets();
       const hits = []; let end = null;
       for (let k = 0; k < (w.pellets || 1); k++) {
         const r1 = (Math.random() - 0.5) * 2, r2 = (Math.random() - 0.5) * 2, spr = sp + (w.spread || 0) * (w.pellets > 1 ? 1 : 0);
-        const d = aimDir(me.yaw + rc.side + r1 * spr, me.pitch + rc.up + r2 * spr, SHOT_DIR);
+        const d = aimDir(me.yaw + hurtO.swayX + rc.side + r1 * (spr + hurtO.spread), me.pitch + hurtO.swayY + rc.up + r2 * (spr + hurtO.spread), SHOT_DIR);   // just hit: the hands are not steady (hurt.js; the view sways with it, so rounds still go where the crosshair is)
         const tr = traceShot(W, players, myId, eye, d, w);   // pooled result: keep copies of what outlives this pellet
         for (const h of tr.hits) hits.push({ id: h.id, group: h.group, dist: h.dist, pen: h.pen });
         if (!end && tr.end) end = { x: tr.end.x, y: tr.end.y, z: tr.end.z };
@@ -2353,8 +2376,13 @@ export default function start({ cfg, E, N, smoke }) {
         rpFr = poseAt(mRec, rp.t, rp.die);
         if ((rp.uiT -= dt) <= 0 && rp.ui) { rp.uiT = 0.2; rp.ui(rp.t - rp.t0, rp.t1 - rp.t0, rp.play, rp.follow); }
       }
+      // ---- hit and kill, felt (hurt.js): one tick, then the sounds it says are due. Nothing plays over a cutscene's lines
+      hurtO = hurtTick(hurtFx, HT(), dt, me.hp, me.alive, comfortOf(S)); audio.hurt(hurtO.muffle, hurtO.ring, hurtO.thin); if (storyMusic) storyMusic.duck(hurtO.duck);
+      if (hurtFx.ev) { const e = hurtFx.ev, ok = !(SC && SC.cutscene); hurtFx.ev = 0;
+        if (ok && e & HEV.BEAT && hurtO.beatV > 0.01) audio.play('heartbeat', hurtO.beatV); if (ok && e & HEV.IN && hurtO.breathV > 0.01) audio.play('breathin', hurtO.breathV); if (ok && e & HEV.OUT && hurtO.breathV > 0.01) audio.play('breathout', hurtO.breathV);
+        if (ok && e & HEV.PAIN && painVoice(S) && hurtO.voiceV > 0.01) audio.play('pain', hurtO.voiceV); if (ok && e & HEV.SIGH && hurtO.sighV > 0.01) audio.play('sigh', hurtO.sighV); }
       // ---- camera: own eyes, or spectate a teammate ----
-      const lo = leanOff(me); let viewYaw = me.yaw, viewPitch = me.pitch + me.punch * 0.35 + camKick, ex = me.x + lo.x, ey = me.y + eyeHeight(me) * (mineStory().scale || 1) - Math.abs(me.lean) * 0.05, ez = me.z + lo.z, viewRoll = -me.lean * 0.2;
+      const lo = leanOff(me); let viewYaw = me.yaw + hurtO.yaw + hurtO.swayX, viewPitch = me.pitch + me.punch * 0.35 + camKick + hurtO.pitch + hurtO.swayY, ex = me.x + lo.x, ey = me.y + eyeHeight(me) * (mineStory().scale || 1) - Math.abs(me.lean) * 0.05, ez = me.z + lo.z, viewRoll = -me.lean * 0.2 + hurtO.roll;
       let spectating = null;
       if (!me.alive && (st.phase !== 'warmup')) {
         const mates = [...st.players.values()].filter((p) => p.alive && p.team === me.team && !String(p.id).startsWith('actor_'));   // not the story's bystanders
@@ -2381,8 +2409,8 @@ export default function start({ cfg, E, N, smoke }) {
         viewYaw = specYaw; viewPitch = specPitch + specKick; viewRoll = -(kcP.lean || 0) * 0.2;
       }
       viewY += (ey - viewY) * Math.min(1, dt * 18); if (Math.abs(ey - viewY) > 1.5) viewY = ey;
-      const shake = camShake > 0 ? (Math.random() - 0.5) * camShake * 0.05 : 0; camShake = Math.max(0, camShake - dt * 2);
-      cam.position.set(ex, viewY + (spectating ? 0 : Math.sin(bob * 2) * 0.012), ez); cam.rotation.set(viewPitch + shake, viewYaw + shake, viewRoll);
+      const shake = camShake > 0 ? (Math.random() - 0.5) * camShake * 0.05 * hShake() : 0;   // hits and blasts shake the view as far as the Hit effects setting allows camShake = Math.max(0, camShake - dt * 2);
+      cam.position.set(ex, viewY + (spectating ? 0 : Math.sin(bob * 2) * 0.012 - hurtO.dip), ez); cam.rotation.set(viewPitch + shake, viewYaw + shake, viewRoll);
       if (!spectating) { specId = null; if (svm) svm.visible = false; }
       else {   // the spectated player's viewmodel
         specViewModel(spectating);
@@ -2599,6 +2627,7 @@ export default function start({ cfg, E, N, smoke }) {
           const arc = Math.sin(k * Math.PI);   // R6-style: the gun rolls in and dips slightly on its way up to the eye, then settles dead level
           vm.rotation.z += arc * 0.16 * S.hand; vm.position.y -= arc * 0.014; vm.position.x += arc * 0.01 * S.hand;
         }
+        vm.rotation.x += hurtO.handY; vm.rotation.y += hurtO.handX; vm.rotation.z += hurtO.handR;   // after a fight or a hit the hands shake (hurt.js): the gun's picture only, the aim is not touched here
         if (vm.userData.flash && vm.visible && gunFx.heatOf(myId) > 0.25) { fpWorld(vm.userData.flash.position); gunFx.muzzleAt(myId, _fpv.x, _fpv.y, _fpv.z); }   // a hot barrel smokes from where the muzzle is now
         if (vmArms) { const hold = vmOld && vmOld.visible ? vmOld : vm; vmArms.root.visible = hold.visible; if (hold.visible) poseArms(vmArms, hold, hold === vm ? vmKind : vmOldKind); }   // the hands onto the gun as it now sits (or the one being put away)
         else if (!armsLate && P.hqModels && armsReady()) { armsLate = true; vmKey = ''; setViewModel(); }   // the arms file arrived after the gun was made: once, again with them
@@ -2638,8 +2667,10 @@ export default function start({ cfg, E, N, smoke }) {
         if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) drawVm();
         renderer.setClearColor(cc, ca);
         if (post.bt) { post.bmat.uniforms.tex.value = rt.texture; post.bmat.uniforms.vmTex.value = post.vt.texture; renderer.setRenderTarget(post.bt); renderer.render(post.bscene, post.cam); }
-        renderer.setRenderTarget(null); post.mat.uniforms.tex.value = rt.texture; post.mat.uniforms.vmTex.value = post.vt.texture; post.mat.uniforms.ads.value = vm && vm.visible ? me.ads : 0; post.cineK = (post.cineK || 0) + ((SC && SC.cutscene ? 1 : 0) - (post.cineK || 0)) * Math.min(1, dt * 2.5); post.mat.uniforms.cine.value = post.cineK; post.mat.uniforms.focusZ.value = post.focus || 3; post.mat.uniforms.aperture.value = post.aperture || 1; post.mat.uniforms.time.value = (post.mat.uniforms.time.value + dt) % 100; renderer.render(post.scene, post.cam);
+        renderer.setRenderTarget(null); post.mat.uniforms.tex.value = rt.texture; post.mat.uniforms.vmTex.value = post.vt.texture; post.mat.uniforms.ads.value = vm && vm.visible ? me.ads : 0; post.cineK = (post.cineK || 0) + ((SC && SC.cutscene ? 1 : 0) - (post.cineK || 0)) * Math.min(1, dt * 2.5); post.mat.uniforms.cine.value = post.cineK; { const hk = spectating || (SC && SC.cutscene) ? 0 : 1; post.mat.uniforms.hurtV.value = hurtO.tunnel * hk; post.mat.uniforms.hurtS.value = hurtO.desat * hk; } post.mat.uniforms.focusZ.value = post.focus || 3; post.mat.uniforms.aperture.value = post.aperture || 1; post.mat.uniforms.time.value = (post.mat.uniforms.time.value + dt) % 100; renderer.render(post.scene, post.cam);
       } else { renderer.toneMappingExposure = 1.08 * (S.bright || 1); renderer.clear(); renderer.render(scene, cam); renderer.clearDepth(); if ((vm && vm.visible) || (svm && svm.visible) || (vmOld && vmOld.visible)) drawVm(); }
+      { const tv = postOn() || spectating || (SC && SC.cutscene) ? 0 : hurtO.tunnel;   // no composite pass on this tier: the narrowed view is a dark edge laid over the picture
+        if (Math.abs(tv - tunV) > 0.01 || (tv === 0 && tunV !== 0)) { tunV = tv; if (!tunEl) { tunEl = document.createElement('div'); tunEl.style.cssText = 'position:fixed;inset:0;z-index:17;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 38%,#000 125%)'; document.body.appendChild(tunEl); } tunEl.style.opacity = tv.toFixed(2); } }
       // ---- HUD (throttled) ----
       hudT += dt; radarT += dt;
       hud.flashAmt(me.flash > 1.5 ? 1 : me.flash / 1.5);
@@ -2739,7 +2770,7 @@ export default function start({ cfg, E, N, smoke }) {
       document.removeEventListener('pointerlockchange', onLock);
       if (session) session.leave(); if (lobby) lobby.close();
       if (lobbyPanel) { clearInterval(lobbyPanel.iv); lobbyPanel.remove(); lobbyPanel = null; }
-      if (SC) { SC.dispose(); SC = null; }
+      if (SC) { SC.dispose(); SC = null; } storyMusic = null; if (tunEl) { tunEl.remove(); tunEl = null; tunV = 0; } audio.hurt(0, 0, 0);
       for (const off of offs.splice(0)) { try { off(); } catch (e) { /* already gone */ } }   // page listeners, timers, the FPS box (the context-lost listener goes first, so freeing the context below is not read as a crash)
       replayOn(false); hud.replayBar(false); removeEventListener('devicemotion', onMotion); hud.destroy(); renderer.dispose();
       try { renderer.forceContextLoss(); } catch (e) { /* no such extension */ }   // hand the GPU memory back now, not when the browser gets round to it

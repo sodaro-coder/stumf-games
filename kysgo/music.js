@@ -22,7 +22,7 @@ const MOODS = {
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 export function makeMusic(audio) {
-  let cur = '', bus = null, next = 0, step = 0, timer = 0, chord = 0;
+  let cur = '', bus = null, next = 0, step = 0, timer = 0, chord = 0, duckG = null, duckK = 0;
   const ctx = () => audio.ctx && audio.ctx();
   function stopBus(b) { if (!b) return; const c = ctx(); try { b.gain.cancelScheduledValues(c.currentTime); b.gain.setTargetAtTime(0, c.currentTime, 0.6); setTimeout(() => { try { b.disconnect(); } catch (e) { /* gone */ } }, 3000); } catch (e) { /* closed */ } }
   function voice(c, out, type, f, t, dur, vol, attack = 0.005) {
@@ -60,10 +60,13 @@ export function makeMusic(audio) {
       if (mood === cur) return;
       const c = ctx(); stopBus(bus); bus = null; cur = mood;
       if (!mood || !c) { if (timer) { clearInterval(timer); timer = 0; } return; }   // silence: no timer left ticking
-      bus = c.createGain(); bus.gain.value = 0.0001; bus.connect(audio.bus()); bus.gain.setTargetAtTime(0.55, c.currentTime, 0.8);
+      if (!duckG) { duckG = c.createGain(); duckG.gain.value = 1 - duckK; duckG.connect(audio.bus()); }
+      bus = c.createGain(); bus.gain.value = 0.0001; bus.connect(duckG); bus.gain.setTargetAtTime(0.55, c.currentTime, 0.8);
       next = c.currentTime + 0.05; step = 0; chord = 0;
       if (!timer) timer = setInterval(tick, 90);
     },
+    // the score drops for a moment (a kill up close, the quiet after the last one falls: hurt.js) and comes back by itself: k 0 full .. 1 silent
+    duck(k) { k = Math.max(0, Math.min(0.9, +k || 0)); if (Math.abs(k - duckK) < 0.01 && !(k === 0 && duckK !== 0)) return; duckK = k; const c = ctx(); if (c && duckG) { try { duckG.gain.setTargetAtTime(1 - k, c.currentTime, 0.12); } catch (e) { /* closed */ } } },
     stop() { stopBus(bus); bus = null; cur = ''; if (timer) { clearInterval(timer); timer = 0; } },
   };
 }
