@@ -30,7 +30,7 @@ export const CHARACTERS = {
   },
   ricky: {
     name: 'Recruit Ricky', short: 'Ricky', role: 'Rifleman',
-    look: { person: { n: 'ricky', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#e8e8e8', hair: '#141010', beard: '#1a1412', brows: '#141010' } }, face: { hair: 'short', hairColor: '#141010', beard: 'goatee', beardColor: '#1a1412' }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'cap', hatColor: '#e8c020', capTurn: 1.2, chains: true },   // skinny, middle-aged; loud rapper fit and jewellery
+    look: { person: { n: 'ricky', goatee: 1, tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#e8e8e8', hair: '#141010', beard: '#1a1412', brows: '#141010' } }, face: { hair: 'short', hairColor: '#141010', beard: 'goatee', beardColor: '#1a1412' }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'cap', hatColor: '#e8c020', capTurn: 1.2, chains: true },   // skinny, middle-aged; loud rapper fit and jewellery
     bio: 'Skinny, middle-aged, dressed like he is about to drop a mixtape: purple fit, gold chains, cap sideways. Confident about everything, right about nothing. Wiener and Cancer correct him constantly.',
     guns: { cats: ['rifle'], ids: [], noZoom: true },   // assault rifles; his sidearm is fixed (below)
     sidearm: { id: 'glock', name: 'Glock-18C "Switch"', auto: true, laser: true, mag: 50, note: 'Full-auto switch, laser, drum mag. His only secondary, always.' },
