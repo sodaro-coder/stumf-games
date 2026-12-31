@@ -3,15 +3,15 @@
 // tests/kysgo/hurt.test.mjs runs it in node: game.js feeds events in and reads h.out every frame, and nothing here
 // allocates after makeHurt(). The second half poses a body that was hit (chars.js calls woundPose once, after its own posing).
 // Two tables. The story may lean on the player; an online match has to stay fair, so everything there is shorter and
-// smaller. The one part that changes where rounds go (aim loss) is the SAME at every comfort level: the Hit effects
-// setting only decides whether you see it as the view swaying or get the same angle as spread, so turning effects off
-// is never an advantage. The jolt, roll and dip move the picture only: rounds still leave along the real aim.
+// smaller. The one part that changes where rounds go (aim loss) is, ONLINE, the same at every comfort level: there the Hit
+// effects setting only decides whether you see it as the view swaying or get the same angle as spread, so turning effects
+// off is never an advantage. In the story the setting softens the aim loss itself (half at Reduced, none at Off). The jolt, roll and dip move the picture only: rounds still leave along the real aim.
 import * as THREE from '../sdk/three.module.min.js';
 
 export const RING_CAP = 0.045;   // the ringing tone's gain before the volume setting, whatever asks: a tone that is there, never one that hurts
 // angles in radians, lengths in metres, times in seconds, gains 0..1 before the volume setting
 export const HURT = {
-  story: { jolt: 0.035, roll: 0.07, dip: 0.07,       // the most one hit turns (2.0 deg), rolls (4.0 deg) and drops the view
+  story: { soft: true, jolt: 0.035, roll: 0.07, dip: 0.07,       // the most one hit turns (2.0 deg), rolls (4.0 deg) and drops the view
     aim: 0.016, aimT: 1.8,                           // unsteady hands: up to 0.92 deg of aim loss, gone 1.8 s after the worst hit
     heavy: 40, muffle: 0.6, ring: 0.045, earT: 2.6,   // a hit of 40+ or to the head dulls the hearing: gone within 2.6 s
     lowHp: 45, calmT: 14, heart: 0.35, breath: 0.22, voice: 0.5, wind: 0.6,   // under 45 health the heart and the breath are heard; 14 s without a hit and they have calmed
@@ -91,7 +91,9 @@ export function hurtTick(h, T, dt, hp = 100, alive = true, comfort = 2) {
   h.yaw = clamp(h.yaw, -T.jolt, T.jolt); h.pitch = clamp(h.pitch, -T.jolt, T.jolt); h.roll = clamp(h.roll, -T.roll, T.roll); h.dip = clamp(h.dip, -T.dip * 0.3, T.dip);   // a burst cannot stack past one hit's worst
   const sh = C_SHAKE[c]; o.yaw = h.yaw * sh; o.pitch = h.pitch * sh; o.roll = h.roll * sh; o.dip = h.dip * sh;
   // aim loss: seen as sway (two slow sines an axis, never a jitter) or, where the setting hides the sway, the same angle as spread
-  h.aim = ease(h.aim, alive ? dt : dt * 4, T.aimT); const a = T.aim * h.aim, vs = C_VIEW[c], t = h.t;
+  // In the story (T.soft: you against the game's enemies) the Hit effects setting softens the aim loss itself: half at
+  // Reduced, none at Off. Online it is the same angle for everyone whatever they set, so switching it off is never an edge.
+  h.aim = ease(h.aim, alive ? dt : dt * 4, T.aimT); const a = T.aim * h.aim * (T.soft ? C_VIEW[c] : 1), vs = T.soft ? 1 : C_VIEW[c], t = h.t;
   o.swayX = a * vs * (Math.sin(t * 8.2 + 0.7) * 0.6 + Math.sin(t * 19.5 + 1.9) * 0.4); o.swayY = a * vs * (Math.sin(t * 10.7 + 2.1) * 0.6 + Math.sin(t * 16.3 + 4) * 0.4); o.spread = a * (1 - vs);
   // hearing: dull at once (0.1 s, no click), clear again within earT
   h.ear = ease(h.ear, alive ? dt : dt * 4, T.earT); h.earA = h.ear < h.earA ? h.ear : h.earA + (h.ear - h.earA) * Math.min(1, dt * 10);
