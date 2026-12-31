@@ -68,9 +68,11 @@ MakeHuman project and its community asset packs, all released CC0 (public domain
     teeth_base, tongue01, male_elegantsuit01, male_worksuit01, male_casualsuit02 and male_casualsuit04 (their chest logo
     painted out of the texture), male_casualsuit01 (the shirt), male_casualsuit05 (the field jacket), shoes02, shoes04), hair01
     (cortu_short_messy_hair, Cortu Johnstone; culturalibre_hair_05, culturalibre; toigo_inverted_bob, MRT: Karen's bob), underwear04 (joepal_crude_low_socks, Joel Palmius), shirts01
-    (toigo_basic_tucked_t-shirt, toigo_fisherman_sweater), pants01 (cortu_jeans_shorts,
-    toigo_wool_pants), shoes01 (toigo_ankle_boots_male, toigo_ankle_boots_female), gloves01 (toigo_gloves_short),
-    dress01 (toigo_dress_with_tiered_skirt)
+    (toigo_basic_tucked_t-shirt, toigo_fisherman_sweater, elvs_crude_t-shirt_male: the zombies' frayed tees), pants01 (cortu_jeans_shorts,
+    toigo_wool_pants, cortu_cargo_pants), shoes01 (toigo_ankle_boots_male, toigo_ankle_boots_female), gloves01 (toigo_gloves_short),
+    dress01 (toigo_dress_with_tiered_skirt), suits02 (donitz_monk_robe and donitz_monk_robe_hood, donitz: Death's robe and hood, dyed black)
+  The zombies' pale skin is a pack skin drained of colour by the game (people.js pallor); no pack zombie skin is used.
+  The story's two children are drawn by the game itself (figure.js): no outside asset.
   Made by the tool from the body's own surface, no outside asset: the story squad's beards and stubble (their strands picture,
     beard_strands.webp, is drawn by the tool), the hot dog suit's hood, the boxer shorts and trunks; a bald head's skin
     (*_bald.webp) is a pack skin with the painted hair taken off its scalp. A gown is a pack tee with its hem brought down.
