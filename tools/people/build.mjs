@@ -158,7 +158,7 @@ function zones(size = 512) {
     const lip = sm(0.32, 0.22, ax) * sm(0.115, 0.07, Math.abs(y - my) * (1 + ax * 1.2)) * sm(nt[2] - 0.42, nt[2] - 0.3, z + ax * 0.7);
     val[i * 3] = oil; val[i * 3 + 1] = thin; val[i * 3 + 2] = lip;
     const yTop = ax < 0.3 ? my + 0.17 : my + 0.1 + Math.min(1, (ax - 0.3) / 0.45) * (ey - 0.55 - my - 0.1);   // under the nose, then rising across the cheek to the ear
-    bv[i] = sm(yTop + 0.06, yTop - 0.05, y) * sm(my - 1.2, my - 0.75, y) * sm(ez - 1.3, ez - 0.95, z) * (1 - lip) * (1 - 0.5 * sm(0.5, 0.25, ax) * sm(0.2, 0.08, Math.abs(y - my + 0.2))); }   // (thinner just under the lower lip)
+    bv[i] = sm(yTop + 0.1, yTop - 0.22, y) * sm(my - 1.2, my - 0.75, y) * sm(ez - 1.3, ez - 0.95, z) * (1 - lip) * (1 - 0.5 * sm(0.5, 0.25, ax) * sm(0.2, 0.08, Math.abs(y - my + 0.2))); }   // (thinner just under the lower lip)
   const px = new Float32Array(size * size * 3), hit = new Uint8Array(size * size), bd = new Float32Array(size * size);
   for (const f of base.faces) { if (f.g !== 'body') continue; for (let k = 1; k + 1 < f.c.length; k++) { const T = [f.c[0], f.c[k], f.c[k + 1]]; if (T.some((c) => c[1] < 0)) continue;
     const P = T.map((c) => [base.vt[c[1] * 2] * size, (1 - base.vt[c[1] * 2 + 1]) * size]), x0 = Math.max(0, Math.floor(Math.min(P[0][0], P[1][0], P[2][0]))), x1 = Math.min(size - 1, Math.ceil(Math.max(P[0][0], P[1][0], P[2][0]))), y0 = Math.max(0, Math.floor(Math.min(P[0][1], P[1][1], P[2][1]))), y1 = Math.min(size - 1, Math.ceil(Math.max(P[0][1], P[1][1], P[2][1])));

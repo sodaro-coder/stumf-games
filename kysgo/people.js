@@ -124,10 +124,10 @@ function geometry(P, lv, part) {
   P.geo.set(key, g); return g;
 }
 // look: { stubble: 0..1 a day's beard growth on the skin (top tiers), skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour }, pattern: { top: 'stripes' | 'bands' } }
-function material(P, part, hq, look, fringe = false) {
+function material(P, part, hq, look, fringe = false, far = false) {   // far: the lowest level of detail (its coarse face cannot carry stubble: the map smears over it)
   const pat = (look && look.pattern && part.kind === 'cloth' && look.pattern[part.name]) || '', fab = part.kind === 'cloth' ? FAB[part.fab] || FAB.cotton : null;   // fringe: the second, blended pass of a head of hair (its feathered ends over what is behind them)
   const dye = look && look.tint && look.tint[part.dye || part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : part.kind === 'eye' ? TIER.eye : TIER.cloth;
-  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat + (part.kind === 'skin' && look && look.stubble ? '|b' + look.stubble : ''); let m = MATS.get(key); if (m) return m;
+  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat + (part.kind === 'skin' && look && look.stubble && !far ? '|b' + look.stubble : ''); let m = MATS.get(key); if (m) return m;
   const o = { map: skin ? tex(skin + '.webp', part.tw, want) : part.tex ? tex(part.tex, part.tw, want) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
   if (part.soft) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.03; }   // brows and lashes: fine hairs blended over the skin (cut out, they break into dots at any distance)
   else if (fringe) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.02; }
@@ -140,8 +140,8 @@ function material(P, part, hq, look, fringe = false) {
   if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(64, 64); m.normalMap = n; m.normalScale = new THREE.Vector2(0.17, 0.17); }
   if (fab && hq) { m.roughness = fab.rough; if (fab.env) m.envMapIntensity = fab.env; if (lv > 1 && fab.weave) { m.normalMap = weave(fab.weave, fab.rep); m.normalScale = new THREE.Vector2(fab.nrm, fab.nrm); } }
   if (part.name === 'lashes') { m.color.multiply(new THREE.Color(0x5a4a44)); m.opacity = 0.9; }
-  if (part.kind === 'teeth') m.color.multiplyScalar(part.name === 'teeth' ? 0.62 : 0.5);   // inside the mouth: little light gets in
-  const stub = part.kind === 'skin' && look && look.stubble ? +look.stubble : 0;
+  if (part.kind === 'teeth') m.color.multiplyScalar(part.name === 'teeth' ? 0.26 : 0.3);   // inside a closed mouth hardly any light gets in (there is no jaw bone yet: at 0.62 the teeth showed between the lips as a white mark when he walked)
+  const stub = part.kind === 'skin' && look && look.stubble && !far ? +look.stubble : 0;
   shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, key: (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
   MATS.set(key, m); return m;
 }
@@ -189,7 +189,7 @@ export function personMeshes(name, bones, { hq = true, skip = null, look = null,
   const L = P.meta.lod ? P.meta.lod[lv] : P.meta; bones = personRig(P, bones);
   const inv = new Float32Array(P.bins[lv], L.inv, bones.length * 16), inverses = bones.map((_, i) => new THREE.Matrix4().fromArray(inv, i * 16)), skel = new THREE.Skeleton(bones, inverses), out = [];
   for (const part of L.parts) { if (skip && skip(part.dye === 'hair' ? { ...part, name: 'hair' } : part)) continue;   // (a second piece of hair goes when the hair goes)
-    const sm = new THREE.SkinnedMesh(geometry(P, lv, part), material(P, part, hq, look)); sm.name = 'person_' + part.name; sm.frustumCulled = false; sm.userData.part = part; sm.userData.lod = lv; sm.bind(skel, new THREE.Matrix4()); out.push(sm);
+    const sm = new THREE.SkinnedMesh(geometry(P, lv, part), material(P, part, hq, look, false, lv > 1)); sm.name = 'person_' + part.name; sm.frustumCulled = false; sm.userData.part = part; sm.userData.lod = lv; sm.bind(skel, new THREE.Matrix4()); out.push(sm);
     if (hq && lv < 2 && part.kind === 'hair' && part.alpha && !part.soft) {   // hair is drawn twice (not at the far level): its solid middle cut out and written to depth, then its feathered ends blended over the skin and the scene (no hard paper edge at the hairline, no dots)
       const fr = new THREE.SkinnedMesh(sm.geometry, material(P, part, hq, look, true)); fr.name = sm.name + '_ends'; fr.frustumCulled = false; fr.userData.part = part; fr.userData.lod = lv; fr.userData.ends = true; fr.renderOrder = 2; fr.layers.enable = () => {}; /* never a shadow caster: its solid twin casts */ fr.bind(skel, new THREE.Matrix4()); out.push(fr); } }
   return out;

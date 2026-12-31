@@ -1007,7 +1007,7 @@ const CAL = new Map();
 // head, collar bone and back go to the stock; ride: the pocket's share of the shoulder's shrug; toe: a high-sighted gun mounts by the toe of its plate;
 // r*: the firing palm on the grip (right, up, forward of the socket; its line; wrist give; elbow flare); l*: the support hand (palm's angle round the
 // handguard, sideways wrist bend, elbow, knuckle's place, reach as a share of the arm, how much a short reach turns the body); cup: a holding knuckle's least bend
-export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.5, clav: 0.2, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.55, lsig: 0, ldev: 0.75, lpx: -0.1, lk: 0.26, iter: 6, lreach: 0.95, lblade: 1.3, cup: 0.25 };
+export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.5, clav: 0.2, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.55, lsig: 0, ldev: 0.75, lpx: -0.1, lk: 0.26, iter: 6, lreach: 0.95, lblade: 1.3, cup: 0.25, hipUp: 0.14 };
 function bodyCal(r) {
   let key = '', first = null; r.root.traverse((o) => { if (o.isSkinnedMesh && o.geometry.attributes.skinIndex && !first) { first = o; key = o.geometry.uuid; } });
   let c = CAL.get(key); if (c) return c;
@@ -1158,7 +1158,7 @@ function legs(r, rt, rest, crouched, moving) {
   // move). The feet still go to the floor, but the hips only come down as far as the legs need to reach their stride,
   // plus 2 cm of give in the knees.
   const give = still ? 0 : r._gap > 0 ? 0.02 : 0;
-  const drop = Math.min(still ? 0.1 : 0.3, still && !crouched ? Math.max(hard, soft / n) + (rest ? 0 : 0.02) : Math.max(0, hard) + give) + (r.dipY || 0);   // + a landing / leg-hit dip (armed and still, the knees a little softer)
+  const drop = Math.min(still ? 0.1 : 0.3, still && !crouched ? Math.max(hard, soft / n) + (rest ? 0 : 0.02) : Math.max(crouched ? 0 : -HT.hipUp, hard) + give) + (r.dipY || 0);   // + a landing / leg-hit dip (armed and still, the knees a little softer)
   // crouching: the hips go to a height of their own, eased down and up over 0.28 s whatever the clips do: 0.555 m in a
   // moving crouch, 0.57 m down on one knee. With the back as the stance has it that puts the eyes at 1.15 to 1.17 m, the
   // sim's crouched eye height (1.168), and the head inside the crouched head box (1.08 to 1.34): the squat it replaces
