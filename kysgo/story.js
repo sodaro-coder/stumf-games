@@ -119,8 +119,11 @@ export const BOSS_LOOK = { person: { n: 'boss', skinTint: '#c9a27e', stubble: 0.
 BOSS.barks = WORDS.missions.m25.boss;   // what he shouts: beam, beamCancel, dunk, minions, gas (one at random), and a line as each phase starts (phase2, phase3)
 // people only the story needs (looks for the character models: same fields as the agents' looks)
 export const STORY_LOOKS = {
-  wiener_young: { body: '#d0583a', legs: '#e8b868', head: '#d0583a', hat: 'bun', hatColor: '#ecc070' },
-  wiener_little: { body: '#e06a48', legs: '#f0c47a', head: '#e06a48', hat: 'bun', hatColor: '#f2cc84' },
+  // the two children (w4: Frank at eleven, his little brother Danny) are stylised figures, never a person body made small and never a realistic
+  // child's body (figure.js, the party children's style): a big round head, two dark eyes, short limbs, plain clothes in the Wieners' red and bun
+  // yellow, the family's brown hair (the plain colours are for the moment before the character file is in)
+  wiener_young: { figure: { child: true, top: '#c8442e', legs: '#d8b26a', skin: '#e2b896', hair: '#4a2e1a', shoes: '#3a3028' }, body: '#c8442e', legs: '#d8b26a', head: '#e2b896', hat: 'none' },
+  wiener_little: { figure: { child: true, top: '#e06a48', legs: '#f0c47a', skin: '#e6bc9a', hair: '#5a3820', shoes: '#e8e8e4', head: 0.17 }, body: '#e06a48', legs: '#f0c47a', head: '#e6bc9a', hat: 'none' },
   // Frank's father (w4): his own body, Wiener's face a generation on, a few days' growth; a plain dark red long-sleeved top, brown wool trousers (he wore the family's bun as a hat when he was a cartoon)
   father: { person: { n: 'father', stubble: 1.0, tint: { top: '#7a2a22', legs: '#4a3c30', shoes: '#2a2420', hair: '#5a4a3e', brows: '#4a3a2e' } }, body: '#7a2a22', legs: '#4a3c30', head: '#d0a080', hat: 'none', shoes: '#2a2420', belly: true, face: { hair: 'short', hairColor: '#5a4a3e', beard: 'stubble', beardColor: '#5a4a3e' } },
   // Death (o1): very tall, a black hooded robe to the floor, black gloves; the face stays in the hood's dark (people.js: look.veil)
