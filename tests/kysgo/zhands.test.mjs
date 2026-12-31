@@ -29,8 +29,10 @@ export default async function () {
       const g = p.grasp || {}, R = g.Right, L = g.Left, H = gm.userData.hand, s = gm.scale.x, mk = gm.worldToLocal(W(p.bones.RightHandMiddle1)), ix = gm.worldToLocal(W(p.bones.RightHandIndex1));
       const kn = L && !H.vert && H.fore ? ['Index1', 'Middle1', 'Ring1', 'Pinky1'].map((b) => G.gunGap(gm, W(p.bones['LeftHand' + b]))) : null;
       const sl = H.fore && !H.vert && /rifle|smg|heavy|sniper/.test(w.cat) ? supportLook(THREE, G, p, gm) : null;   // (what the eye sees of the other hand on a handguard: gripmeasure.mjs)
-      rows.push({ sl, id: w.id, cat: w.cat, wrist: !!H.wrist, R, L, wrapL: !!L, below: (H.trig[0] - mk.y) * s, idxUp: (ix.y - mk.y) * s, hold: p.holdErr, miss: R && R.trg ? R.trg.miss : 9, vert: !!H.vert, vertHeld: p.vertGap !== undefined && !!H.vert, knSpread: kn ? Math.max(...kn) - Math.min(...kn) : 0 });
+      rows.push({ sl, id: w.id, cat: w.cat, wrist: !!H.wrist, R, L, wrapL: !!L, below: (H.trig[0] - mk.y) * s, idxUp: (ix.y - mk.y) * s, hold: p.holdErr, miss: R && R.trg ? R.trg.miss : 9, vert: !!H.vert, vertHeld: p.vertGap !== undefined && !!H.vert, shortL: H.fore && !H.vert ? p.shortL || 0 : 0, knSpread: kn ? Math.max(...kn) - Math.min(...kn) : 0 });
       sc.remove(p.g); }
+    { const off = rows.filter((r) => r.shortL > 0.015).map((r) => r.id + ' ' + (r.shortL * 100).toFixed(1) + ' cm'), m4 = rows.find((r) => r.id === 'm4a1s');
+      check('the other hand stays on the handguard: never pushed more than 1.5 cm back past where the handguard starts onto the receiver (the M4A1-S held up at the eye put it 4.1 cm onto the magazine well, the MP5 5.8: the support side now reaches on, chars.js reachX)', !off.length && m4 && m4.shortL < 0.015, off.length ? 'off: ' + off.join(', ') : 'M4A1-S ' + (m4 ? (m4.shortL * 100).toFixed(1) : '-') + ' cm'); }
     check('every real gun loads here and both hands are folded on its surface', !noModel.length && rows.every((r) => r.R && r.L), noModel.length ? 'not loaded: ' + noModel.join(' ') : `${rows.length} guns`);
     const worst = (f) => { let b = null; for (const r of rows) { const v = f(r); if (v !== null && (!b || v > b.v)) b = { v, id: r.id }; } return b || { v: 0, id: '-' }; }, fmt = (b) => `${mm(b.v)} mm (${b.id})`;
     // ---- nothing through the gun

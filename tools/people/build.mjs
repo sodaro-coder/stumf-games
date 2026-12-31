@@ -382,6 +382,16 @@ async function build(spec) {
           for (let dx = -kr; dx <= kr; dx++) for (let dy = -kr; dy <= kr; dy++) for (let dz = -kr; dz <= kr; dz++) { const l = grid.get(ck(x + dx * cell, y + dy * cell, z + dz * cell)); if (l) for (const i of l) { const d = (p[i * 3] - x) ** 2 + (p[i * 3 + 1] - y) ** 2 + (p[i * 3 + 2] - z) ** 2; if (d < cell * cell) hit = true; if (rim.has(i) && d < dr) dr = d; } }
           if (hit) hid.add(bvI); dr = Math.sqrt(dr); if (dr < keep && hid.has(bvI)) { hid.delete(bvI); tuck[bvI] = Math.max(tuck[bvI], Math.min(1.5, Math.max(0, dr * 10 - 0.6) * 0.62)); } } }
       for (const h of hid) hide.add(h); }
+    // pit: a top's weights round each armpit spread along the cloth itself (several passes over its own neighbours, full within 7 cm of the shoulder joint's
+    // underside, none past 15 cm). The cloth stands off the skin, so where the body pinches under a raised or forward arm the cloth pinched further and folded
+    // over itself: dark slits under the arm with the inside of the tee showing, worst with a rifle shouldered. Spread, the cloth stretches across instead
+    if (it.pit) { const nc = p.length / 3, nbP = Array.from({ length: nc }, () => new Set()); for (const f of obj.faces) for (let k = 0; k < f.c.length; k++) { const a = f.c[k][0], b = f.c[(k + 1) % f.c.length][0]; nbP[a].add(b); nbP[b].add(a); }
+      const isTop = (vi) => !pieceOf || pieceOf(vi) === 'top', fall = new Float32Array(nc), cache = new Map(), skin1 = skin;
+      for (const sd of ['Left', 'Right']) { const c = J[sd + 'Arm'].head, q = [c[0], c[1], c[2] - 4];   // (4 cm under the joint: the hollow of the armpit)
+        for (let i = 0; i < nc; i++) if (isTop(i)) { const d = Math.hypot(gp[i * 3] - q[0], gp[i * 3 + 1] - q[1], gp[i * 3 + 2] - q[2]), t = Math.max(0, Math.min(1, ((it.pit.r ?? 15) - d) / 8)), up = Math.max(0, Math.min(1, (c[2] + (it.pit.up ?? 3) - gp[i * 3 + 2]) / 4)); fall[i] = Math.max(fall[i], t * t * (3 - 2 * t) * up); } }
+      let cur = new Map(); for (let i = 0; i < nc; i++) if (fall[i] > 0) cur.set(i, skin1(i)); const get = (j) => cur.get(j) || skin1(j);
+      for (let pass = 0; pass < (it.pit.passes ?? 8); pass++) { const next = new Map(); for (const [i, m0] of cur) { const nb = [...nbP[i]].filter(isTop); if (!nb.length) { next.set(i, m0); continue; } const k = 0.5 * fall[i], m = new Map(); for (const [b, w] of m0) m.set(b, w * (1 - k)); for (const j of nb) for (const [b, w] of get(j)) m.set(b, (m.get(b) || 0) + w * k / nb.length); next.set(i, m); } cur = next; }
+      skin = (vi) => cur.get(vi) || skin1(vi); }
     const mat = loadMhmat(it.material ? find(it.material, true) : clo.material);
     if (it.split) {   // a one-piece outfit (a tee and jeans in one file): its separate pieces are worn as a top and as trousers, each dyed by itself
       for (const as of ['top', 'legs']) if (!it.only || it.only === as) worn.push({ it: { ...it, as, puff: it.puff ?? (as === 'top' ? 0.5 : 0.4) }, clo, obj, gp, gp0, skin, mat, only: (f) => pieceOf(f.c[0][0]) === as }); }

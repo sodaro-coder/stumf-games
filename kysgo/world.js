@@ -524,9 +524,11 @@ float dynShadowD() {
 	float ndl = dot(n, dsSun); if (ndl <= 0.02) return 1.0;
 	vec4 c = dsMat0 * vec4(vWP + n * dsDyn.x * (2.0 - ndl), 1.0); vec3 q = c.xyz * 0.5 + 0.5;
 	if (q.x <= 0.0 || q.y <= 0.0 || q.x >= 1.0 || q.y >= 1.0 || q.z >= 1.0) return 1.0;
-	float z = q.z - dsDyn.y, tx = dsInfo.y, s;
-	if (dsInfo.w > 4.5) { s = 0.0; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += dsTapD(dsTex0, q.xy + vec2(float(i), float(j)) * tx * 1.2, z); s /= 9.0; }
-	else if (dsInfo.w > 1.5) s = (dsTapD(dsTex0, q.xy + vec2(-0.5, -0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(0.5, -0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(-0.5, 0.5) * tx, z) + dsTapD(dsTex0, q.xy + vec2(0.5, 0.5) * tx, z)) * 0.25;
+	float z = q.z - dsDyn.y, tx = dsInfo.y, s = 0.0;
+	// a box filter 4 texels wide on Ultra (2.7 cm), 2 on the 4-tap tiers, read texel by texel with the box's fractional cover at its two edges: the
+	// shadow fades continuously across its edge. The old taps (9 or 4 hard comparisons) gave a brim or a nose 10 or 5 flat steps on the face below it
+	if (dsInfo.w > 4.5) { vec2 c = q.xy / tx, b = floor(c), f = c - b; for (int i = -2; i <= 2; i++) { float wx = i == -2 ? 1.0 - f.x : i == 2 ? f.x : 1.0; for (int j = -2; j <= 2; j++) { float wy = j == -2 ? 1.0 - f.y : j == 2 ? f.y : 1.0; s += wx * wy * dsTapD(dsTex0, (b + vec2(float(i), float(j)) + 0.5) * tx, z); } } s /= 16.0; }
+	else if (dsInfo.w > 1.5) { vec2 c = q.xy / tx, b = floor(c), f = c - b; for (int i = -1; i <= 1; i++) { float wx = i == -1 ? 1.0 - f.x : i == 1 ? f.x : 1.0; for (int j = -1; j <= 1; j++) { float wy = j == -1 ? 1.0 - f.y : j == 1 ? f.y : 1.0; s += wx * wy * dsTapD(dsTex0, (b + vec2(float(i), float(j)) + 0.5) * tx, z); } } s /= 4.0; }
 	else s = dsTapD(dsTex0, q.xy, z);
 	vec2 e = min(q.xy, 1.0 - q.xy); return mix(1.0, s, smoothstep(0.0, 0.08, min(e.x, e.y)) * smoothstep(0.02, 0.2, ndl));
 }`;

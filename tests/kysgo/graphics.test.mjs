@@ -106,7 +106,9 @@ export async function lit() {
     check(name + ': the bake is looked up ' + (kind === 'prop' ? 'just outside the surface' : 'at its own position'), f.includes(kind === 'prop' ? '(vWP.xz + vWN.xz * 0.3) * shInfo.xy' : '(vWP.xz + vec2(0.0)) * shInfo.xy'));
   }
   const taps = (compile(new THREE.MeshStandardMaterial(), 'dyn').fragmentShader.match(/dsTapD\(dsTex0/g) || []).length;
-  check('the filter follows the tier: 1, 4 or 9 taps (6 tap calls in the source, the 9 in a loop)', taps === 6, String(taps));
+  const dynF = compile(new THREE.MeshStandardMaterial(), 'dyn').fragmentShader;
+  check('the filter follows the tier: one hard tap, a 2-texel box (3x3 texels) or a 4-texel box (5x5) read in loops (3 tap calls in the source)', taps === 3 && /for \(int i = -2; i <= 2; i\+\+\)/.test(dynF) && /for \(int i = -1; i <= 1; i\+\+\)/.test(dynF), String(taps));
+  check('the box weights its edge texels by the fraction it covers and divides by its area (16 and 4): a shadow edge fades without steps', /i == -2 \? 1\.0 - f\.x : i == 2 \? f\.x : 1\.0/.test(dynF) && /s \/= 16\.0;/.test(dynF) && /s \/= 4\.0;/.test(dynF));
   const P = G.PROFILES, near = (a, b) => Math.abs(a - b) < 1e-9;
   new G.DynamicShadows(P.ultra.shadows, { lo: P.ultra.shadowLo }); const u = LIGHT.dsDyn.value.clone();
   new G.DynamicShadows(P.high.shadows, { lo: P.high.shadowLo }); const h = LIGHT.dsDyn.value.clone();
