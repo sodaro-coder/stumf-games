@@ -23,14 +23,14 @@ export const CHARACTERS = {
   },
   cancer: {
     name: 'Captain Cancer', short: 'Cancer', role: 'Close quarters · area denial',
-    look: { person: { n: 'dale', pattern: { top: 'gown' }, tint: { top: '#d8e2e8', legs: '#eef0f0', shoes: '#e8e8e4', beard: '#8a8580', brows: '#8a8078' } }, face: { hair: 'none', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' }, body: '#d8e2e8', legs: '#d8e2e8', head: '#5a3a26', hat: 'none', gown: true },   // bald, in a hospital gown; his son's skin tone (Ricky's head colour)
+    look: { person: { n: 'dale', pattern: { top: 'gown' }, stubble: 1.3, stubbleColor: '#b4b0a8', shaved: 0.6, tint: { top: '#d8e2e8', legs: '#eef0f0', shoes: '#e8e8e4', beard: '#8a8580', brows: '#8a8078' } }, face: { hair: 'none', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' }, body: '#d8e2e8', legs: '#d8e2e8', head: '#5a3a26', hat: 'none', gown: true },   // bald, in a hospital gown; his son's skin tone (Ricky's head colour)
     bio: 'Bald, in a hospital gown, IV pole long since traded for an SMG. Has nothing to lose and says so constantly. Dark jokes, short temper, never misses a chance to correct Ricky.',
     guns: { cats: ['smg'], ids: [] },   // SMGs only
     ability: { id: 'cancer_nade', unlock: { mission: 'o1', obj: 3 }, name: 'Cancer Nade', desc: 'One per mission: a canister of hospital-grade nasty. A lingering poison cloud that hurts and slows anyone standing in it.', perLevel: 1, dps: 9, radius: 4.5, dur: 9, slow: 0.6 },
   },
   ricky: {
     name: 'Recruit Ricky', short: 'Ricky', role: 'Rifleman',
-    look: { person: { n: 'ricky', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#e8e8e8', hair: '#141010', beard: '#1a1412', brows: '#141010' } }, face: { hair: 'short', hairColor: '#141010', beard: 'goatee', beardColor: '#1a1412' }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'cap', hatColor: '#e8c020', capTurn: 1.2, chains: true },   // skinny, middle-aged; loud rapper fit and jewellery
+    look: { person: { n: 'ricky', goatee: 1, tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#e8e8e8', hair: '#141010', beard: '#1a1412', brows: '#141010' } }, face: { hair: 'short', hairColor: '#141010', beard: 'goatee', beardColor: '#1a1412' }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'cap', hatColor: '#e8c020', capTurn: 1.2, chains: true },   // skinny, middle-aged; loud rapper fit and jewellery
     bio: 'Skinny, middle-aged, dressed like he is about to drop a mixtape: purple fit, gold chains, cap sideways. Confident about everything, right about nothing. Wiener and Cancer correct him constantly.',
     guns: { cats: ['rifle'], ids: [], noZoom: true },   // assault rifles; his sidearm is fixed (below)
     sidearm: { id: 'glock', name: 'Glock-18C "Switch"', auto: true, laser: true, mag: 50, note: 'Full-auto switch, laser, drum mag. His only secondary, always.' },
@@ -129,7 +129,7 @@ export const STORY_LOOKS = {
   winter_a: { body: '#d6dad6', legs: '#c4c8c4', head: '#d8b896', hat: 'helmet', hatColor: '#dcdedc' },
   winter_b: { body: '#c8d0c4', legs: '#b6beb2', head: '#caa486', hat: 'helmet', hatColor: '#a8b2a2' },
   // Two O'Clock, a year on: Dale has hair and wears Ricky's purple, Wiener is out of the suit, Pudding is in his own clothes
-  dale_later: { person: { n: 'dale_later', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#2a2622', hair: '#8a8580', beard: '#8a8580', brows: '#8a8078' } }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'none', shoes: '#2a2622', face: { hair: 'short', hairColor: '#8a8580', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' } },
+  dale_later: { person: { n: 'dale_later', stubble: 1.3, stubbleColor: '#b4b0a8', tint: { top: '#7a3cc8', legs: '#1a1a1a', shoes: '#2a2622', hair: '#8a8580', beard: '#8a8580', brows: '#8a8078' } }, body: '#7a3cc8', legs: '#1a1a1a', head: '#5a3a26', hat: 'none', shoes: '#2a2622', face: { hair: 'short', hairColor: '#8a8580', beard: 'stubble', beardColor: '#8a8580', browColor: '#8a8078' } },
   wiener_off: { person: { n: 'wiener_off', stubble: 0.3, tint: { top: '#e8e2d0', legs: '#5a4a3a', shoes: '#3a3028', hair: '#3a2618', beard: '#4a2e1a', brows: '#3a2618' } }, body: '#e8e2d0', legs: '#5a4a3a', head: '#d39b7a', hat: 'none', short: true, shoes: '#3a3028', face: { hair: 'buzz', hairColor: '#3a2618', beard: 'mustache', beardColor: '#4a2e1a' } },
   pudding_home: { person: { n: 'pudding', tint: { top: '#6a8a9a', legs: '#3a4458', shoes: '#e4e4e0', hair: '#c8a060', brows: '#9a7a48' } }, body: '#6a8a9a', legs: '#3a4458', head: '#d8a882', hat: 'none', shoes: '#e4e4e0', face: { hair: 'short', hairColor: '#c8a060', beard: 'none', browColor: '#9a7a48' } },
   // Take Fourteen's Brotherhood wear the squad's own cap (Ricky's, the same model and colour): "Huh. That's one of our hats." (the merch comes from the same people)
