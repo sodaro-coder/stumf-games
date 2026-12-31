@@ -41,14 +41,15 @@ const WEAVE = { plain: (x, y, n) => { const k = 16, u = x / n * k, v = y / n * k
   knit: (x, y, n) => { const k = 10, u = x / n * k, v = y / n * k, fu = u - Math.floor(u), fv = v - Math.floor(v), d = Math.abs(fv - (0.25 + 0.5 * Math.abs(fu - 0.5) * 2)); return Math.max(0, 1 - d * 3.2) * (0.6 + 0.4 * Math.sin(Math.PI * fu)); } };
 const weave = (kind, rep) => { const base = kind === 'grain' ? pores() : dataTex('#w' + kind, 128, (d, n) => bumps(d, n, WEAVE[kind], 1.6)), key = '#w' + kind + rep; let t = TEX.get(key); if (!t) { t = base.clone(); t.repeat.set(rep, rep); t.needsUpdate = true; TEX.set(key, t); } return t; };   // (clones share the one image)
 // what cloth is made of. rough: how matte; weave + rep: the detail normal and how many times it repeats across the garment's uv; nrm: its strength; sheen: the soft glow fibres give at grazing angles (wool most, leather none)
-const FAB = { cotton: { rough: 0.94, weave: 'plain', rep: 120, nrm: 0.35, sheen: 0.3 }, knit: { rough: 0.95, weave: 'knit', rep: 44, nrm: 0.5, sheen: 0.35 }, canvas: { rough: 0.9, weave: 'plain', rep: 40, nrm: 0.7, sheen: 0.15 }, denim: { rough: 0.88, weave: 'twill', rep: 48, nrm: 0.7, sheen: 0.12 },
-  wool: { rough: 0.98, weave: 'knit', rep: 26, nrm: 0.6, sheen: 0.6 }, leather: { rough: 0.52, weave: 'grain', rep: 14, nrm: 0.35, sheen: 0, env: 0.7 }, rubber: { rough: 0.7, weave: null, sheen: 0 }, lycra: { rough: 0.6, weave: 'plain', rep: 90, nrm: 0.25, sheen: 0.2 } };
+// fade: how much lighter than the cloth its palest places may be (a tee's stitched hems hardly at all, worn denim's knees and thighs a good deal)
+const FAB = { cotton: { rough: 0.94, weave: 'plain', rep: 120, nrm: 0.35, sheen: 0.14, fade: 0.1 }, knit: { rough: 0.95, weave: 'knit', rep: 44, nrm: 0.5, sheen: 0.2 }, canvas: { rough: 0.9, weave: 'plain', rep: 40, nrm: 0.7, sheen: 0.1 }, denim: { rough: 0.88, weave: 'twill', rep: 48, nrm: 0.7, sheen: 0.07, fade: 0.55 },
+  wool: { rough: 0.98, weave: 'knit', rep: 26, nrm: 0.6, sheen: 0.4 }, leather: { rough: 0.52, weave: 'grain', rep: 14, nrm: 0.35, sheen: 0, env: 0.7 }, rubber: { rough: 0.7, weave: null, sheen: 0 }, lycra: { rough: 0.6, weave: 'plain', rep: 90, nrm: 0.25, sheen: 0.2 } };
 // a pattern laid over a dyed garment (look.pattern = { top: 'stripes' }), drawn from where the cloth is on the body at
 // rest (cm: x across, z up), so it needs no texture and no uv layout: 'stripes' = a mime's black hoops round the chest and
 // the arms; 'bands' = two reflective grey bands round a hi-vis top
 const PATTERN = { stripes: 'float ps = vRest.z - max(abs(vRest.x) - 21.0, 0.0); float pk = smoothstep(0.2, 0.3, abs(fract(ps / 6.4) - 0.5)); diffuseColor.rgb *= mix(vec3(0.035), vec3(1.0), pk);',
   bands: 'float pb = max(1.0 - smoothstep(2.0, 2.5, abs(vRest.z - 117.0)), 1.0 - smoothstep(2.0, 2.5, abs(vRest.z - 127.5))) * (1.0 - smoothstep(22.0, 23.0, abs(vRest.x))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.63) * sampledDiffuseColor.g, pb);' };
-const KIND = { skin: { roughness: 0.6 }, eye: { roughness: 0.1 }, teeth: { roughness: 0.45, envMapIntensity: 0.3 }, hair: { roughness: 0.85, envMapIntensity: 0.4 }, cloth: { roughness: 0.9 } };
+const KIND = { skin: { roughness: 0.62 }, eye: { roughness: 0.1 }, teeth: { roughness: 0.45, envMapIntensity: 0.3 }, hair: { roughness: 0.95, envMapIntensity: 0.12 }, cloth: { roughness: 0.9 } };
 // ---- the people's own shading, added to the lit material (world.js litPatch 'dyn') at the points three's shader offers.
 // Everything runs inside the one lit pass; the sun's term sits in three's directional-light loop, after litPatch has put
 // the baked shade and the players' shadow map into the light's colour, so nothing here lights a body in the shade.
@@ -57,20 +58,22 @@ const SKIN_LIGHT = (lv) => `
 void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
 	float nl = dot(N, L.direction);
 	// light scattered under the skin comes back out past the terminator: red travels furthest, blue hardly at all
-	vec3 w = vec3(0.3, 0.16, 0.1)${lv > 1 ? ' * (1.0 + 0.8 * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
-	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(0.9, 0.78, 0.72);
+	vec3 w = vec3(0.2, 0.1, 0.06)${lv > 1 ? ' * (1.0 + 1.5 * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(0.85, 0.66, 0.58);
 	${lv > 1 ? `// thin parts (ears, nostril wings) glow when the light is behind them
-	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.35 + 0.65 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.12 - nl, 0.0, 1.0) * 1.1);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.04 + 0.96 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.12 - nl, 0.0, 1.0) * 0.8);   // (only seen against the light: lit from the front, a nose's shaded side is not red)
 	// the oil on the surface: a second, tighter highlight over the broad one
 	PhysicalMaterial m2 = mat; m2.roughness = max(0.2, mat.roughness * 0.55);
-	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.1 + 0.32 * pz.r);` : ''}
+	rl.directSpecular += L.color * clamp(nl, 0.0, 1.0) * BRDF_GGX(L.direction, V, N, m2) * (0.07 + 0.28 * pz.r);` : ''}
 }`;
 function shade(m, kind, lv, o = {}) {
   litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
-  const std = !!m.isMeshStandardMaterial && lv > 0; if (!std && !o.pattern) return m;
+  const std = !!m.isMeshStandardMaterial && lv > 0, lev = kind === 'cloth' && o.med ? o : null; if (!std && !o.pattern && !lev) return m;
   const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', vert = null;
   if (!std) kind = '';   // Performance tiers (Lambert): only a pattern is added
-  if (kind === 'skin') { if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r, 0.3, 1.0), 0.3, pz.b);'; }
+  if (kind === 'skin') { if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r + (texture2D(normalMap, vMapUv * 3.0).a - 0.6) * 0.22 + 0.14 * pst, 0.3, 1.0), 0.3, pz.b);';   // oilier down the middle of the face, and never even: patches a centimetre or two across are a little duller or shinier than their neighbours
+      pars += 'float pst = 0.0;'; if (o.stubble) { U.pStub = { value: tex('skin_stubble.webp') }; pars += '\nuniform sampler2D pStub;';   // a day's growth where a beard grows: fine dark points that merge into a shadow at a distance
+        map += 'pst = texture2D(pStub, vMapUv).g * ' + o.stubble.toFixed(2) + '; if (pst > 0.004) { float pd = texture2D(normalMap, vMapUv * 170.0).a; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.46, 0.47, 0.52), pst * (0.45 + 0.55 * smoothstep(0.8, 0.35, pd))); }'; } }
     pars += SKIN_LIGHT(lv); light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);'; }
   if (kind === 'eye' && o.iris) {   // the dark ring where the cornea meets the white, the lids' shade over the white, and a small bright point of sky on the wet cornea so the eye is alive in shade too
     U.pIris = { value: new THREE.Vector4(...o.iris) }; pars += 'uniform vec4 pIris;\nfloat pEd = 1.0;';
@@ -83,19 +86,20 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
 	float nl = dot(N, L.direction), wr = clamp((nl + 0.45) / 1.45, 0.0, 1.0);
 	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0));
 	${lv > 1 ? `vec3 H = normalize(L.direction + V);
-	rl.directSpecular += L.color * wr * (vec3(0.04) * pKK(normalize(pT + N * (0.1 + pS)), H, 80.0) + (mat.diffuseColor * 0.3 + 0.006) * pKK(normalize(pT + N * (pS - 0.3)), H, 26.0));   // (not divided by pi like the diffuse term: these weights are small on purpose)` : ''}
+	rl.directSpecular += L.color * wr * (vec3(0.014) * pKK(normalize(pT + N * (0.1 + pS)), H, 80.0) + (mat.diffuseColor * 0.16 + 0.003) * pKK(normalize(pT + N * (pS - 0.3)), H, 26.0));   // (not divided by pi like the diffuse term: these weights are small on purpose)` : ''}
 }`;
     light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);';
     if (lv > 1) { map += '{ vec3 nW = normalize(vWN); vec3 d = normalize(vec3(nW.x * 0.35 + 0.001, -1.0, nW.z * 0.35)); pT = normalize((viewMatrix * vec4(normalize(d - nW * dot(d, nW)), 0.0)).xyz); pS = (sampledDiffuseColor.g - 0.55) * 0.55; diffuseColor.rgb += vec3(0.03, 0.026, 0.022) * pow(sampledDiffuseColor.g, 3.0); }';   // strands run down and out from the crown, along the surface; each strand's own shade shifts its highlight
-      out += '{ vec3 pI = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(0.03)), pH = normalize(normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + geometryViewDir); outgoingLight += pI * (vec3(0.1) * pKK(normalize(pT + normal * (0.1 + pS)), pH, 40.0) + (material.diffuseColor * 1.2 + 0.03) * pKK(normalize(pT + normal * (pS - 0.3)), pH, 10.0)); }'; }
+      out += '{ vec3 pI = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(0.03)), pH = normalize(normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + geometryViewDir); outgoingLight += pI * (vec3(0.03) * pKK(normalize(pT + normal * (0.1 + pS)), pH, 40.0) + (material.diffuseColor * 0.45 + 0.008) * pKK(normalize(pT + normal * (pS - 0.3)), pH, 10.0)); }'; }
     if (o.fringe) map += 'diffuseColor.a = clamp(diffuseColor.a * 2.0, 0.0, 1.0);'; }
+  if (lev) map += '{ float pr = sampledDiffuseColor.g / ' + lev.med.toFixed(4) + ', po = pr < 1.0 ? pow(pr, 0.85) : 1.0 + ' + (lev.fade ?? 0.15).toFixed(2) + ' * (1.0 - exp(-(pr - 1.0) * 2.5)); diffuseColor.rgb *= 0.8 * po / max(sampledDiffuseColor.g, 0.02); }';   // a dyed garment: the dye, shaded by the texture relative to the cloth's own middle grey (folds and creases darker; a white-stitched hem or a faded knee only as much lighter as the fabric allows: multiplied straight, a tee's seams glowed three times as bright as its cloth)
   if (kind === 'cloth' && lv > 1 && o.sheen) {   // fibres standing off the cloth catch light at grazing angles: a soft pale rim under the sun and the sky
     pars += `void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
 	float nl = dot(N, L.direction), rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
-	rl.directDiffuse += L.color * (mat.diffuseColor * 0.5 + 0.06) * (rim * clamp(nl * 0.7 + 0.3, 0.0, 1.0) * ${(o.sheen * 0.32).toFixed(3)});
+	rl.directDiffuse += L.color * (mat.diffuseColor * 0.5 + 0.012) * (rim * clamp(nl * 0.7 + 0.3, 0.0, 1.0) * ${(o.sheen * 0.32).toFixed(3)});
 }`;
     light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);';
-    out += '{ vec3 pI = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(0.03)); outgoingLight += pI * (material.diffuseColor * 0.5 + 0.06) * (pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 4.0) * ' + o.sheen.toFixed(3) + '); }'; }
+    out += '{ vec3 pI = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(0.03)); outgoingLight += pI * (material.diffuseColor * 0.5 + 0.012) * (pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 4.0) * ' + o.sheen.toFixed(3) + '); }'; }
   if (o.pattern && PATTERN[o.pattern]) { pars += 'varying vec3 vRest;'; map += PATTERN[o.pattern]; if (std && o.pattern === 'bands') rough += 'roughnessFactor = mix(roughnessFactor, 0.38, pb);';
     vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;'); }
   if (o.soft) map += 'diffuseColor.a = clamp(diffuseColor.a * ' + o.soft.toFixed(1) + ', 0.0, 1.0);';   // a brow hair is a few faint texels: full strength at its middle
@@ -119,23 +123,26 @@ function geometry(P, lv, part) {
   g.setIndex(new THREE.BufferAttribute(part.i32 ? new Uint32Array(b, part.idx, part.tris * 3) : new Uint16Array(b, part.idx, part.tris * 3), 1));
   P.geo.set(key, g); return g;
 }
-// look: { skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour }, pattern: { top: 'stripes' | 'bands' } }
+// look: { stubble: 0..1 a day's beard growth on the skin (top tiers), skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour }, pattern: { top: 'stripes' | 'bands' } }
 function material(P, part, hq, look, fringe = false) {
   const pat = (look && look.pattern && part.kind === 'cloth' && look.pattern[part.name]) || '', fab = part.kind === 'cloth' ? FAB[part.fab] || FAB.cotton : null;   // fringe: the second, blended pass of a head of hair (its feathered ends over what is behind them)
   const dye = look && look.tint && look.tint[part.dye || part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : part.kind === 'eye' ? TIER.eye : TIER.cloth;
-  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat; let m = MATS.get(key); if (m) return m;
+  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat + (part.kind === 'skin' && look && look.stubble ? '|b' + look.stubble : ''); let m = MATS.get(key); if (m) return m;
   const o = { map: skin ? tex(skin + '.webp', part.tw, want) : part.tex ? tex(part.tex, part.tw, want) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
   if (part.soft) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.03; }   // brows and lashes: fine hairs blended over the skin (cut out, they break into dots at any distance)
   else if (fringe) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.02; }
   else if (part.alpha) { o.alphaTest = part.kind === 'hair' ? (lv ? 0.5 : 0.3) : 0.5; o.transparent = false; } if (part.two) o.side = THREE.DoubleSide;
   m = hq ? new THREE.MeshStandardMaterial({ ...o, metalness: 0, ...(KIND[part.kind] || KIND.cloth) }) : new THREE.MeshLambertMaterial(o);
-  if (dye) { m.color.multiply(new THREE.Color(dye)); if (part.kind === 'hair' && !part.soft && lv) { m.color.multiplyScalar(0.85); m.color.r += 0.024; m.color.g += 0.02; m.color.b += 0.017; } }   // the darkest dyes are nearly black in linear light: real dark hair still reflects a few per cent
+  if (dye) { const dc = new THREE.Color(dye); if (part.kind === 'cloth') { const mx = Math.max(dc.r, dc.g, dc.b); if (mx < 0.034) dc.addScalar(0.034 - mx); }   // black cloth still gives back three or four per cent of the light: under that its folds, seams and weave cannot be seen at all
+    m.color.multiply(dc); if (part.kind === 'hair' && !part.soft && lv) { m.color.multiplyScalar(0.85); m.color.r += 0.024; m.color.g += 0.02; m.color.b += 0.017; } }   // the darkest dyes are nearly black in linear light: real dark hair still reflects a few per cent
   if (st) m.color.multiply(new THREE.Color(st));
-  if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(44, 44); m.normalMap = n; m.normalScale = new THREE.Vector2(0.2, 0.2); }
+  if (part.kind === 'skin') m.color.multiplyScalar(0.8);   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
+  if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(64, 64); m.normalMap = n; m.normalScale = new THREE.Vector2(0.17, 0.17); }
   if (fab && hq) { m.roughness = fab.rough; if (fab.env) m.envMapIntensity = fab.env; if (lv > 1 && fab.weave) { m.normalMap = weave(fab.weave, fab.rep); m.normalScale = new THREE.Vector2(fab.nrm, fab.nrm); } }
   if (part.name === 'lashes') { m.color.multiply(new THREE.Color(0x5a4a44)); m.opacity = 0.9; }
   if (part.kind === 'teeth') m.color.multiplyScalar(part.name === 'teeth' ? 0.62 : 0.5);   // inside the mouth: little light gets in
-  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, key: (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen : '') + pat });
+  const stub = part.kind === 'skin' && look && look.stubble ? +look.stubble : 0;
+  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, key: (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
   MATS.set(key, m); return m;
 }
 // ---- a person's own skeleton ----------------------------------------------------------------------------------------

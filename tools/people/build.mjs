@@ -136,8 +136,13 @@ async function texture(src, key, size, neutral = false, patch = null, opaque = f
   // the full size, and each smaller power of two down to 512 for the tiers that load less (people.js texFile)
   const save = (file, k2) => { const W2 = Math.round(w * k2), H2 = Math.round(h * k2), c2 = createCanvas(W2, H2), g2 = c2.getContext('2d'); if (!alpha) { g2.fillStyle = '#808080'; g2.fillRect(0, 0, W2, H2); } g2.drawImage(c, 0, 0, W2, H2); writeFileSync(join(OUT, file), c2.toBuffer('image/webp', alpha ? 88 : 84)); };
   save(name, 1); for (let sz = 1024; sz >= 512; sz /= 2) if (sz < big) save(key + '.s' + sz + '.webp', sz / big);
+  { const L = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) L[i] = d[i * 4 + 1]; texLum.set(name, { w, h, L }); }   // (kept for the parts' own grey level: medOf)
   const r = [name, alpha, big]; texDone.set(key, r); return r;
 }
+// a dyed garment's own middle grey (linear, 0..1): the median of its texture where its triangles' corners lie. The game shades the dye by the
+// texture relative to this, so a pale seam or a faded knee is a little lighter than the cloth and not three times as bright (people.js)
+const texLum = new Map();
+function medOf(tex, U) { const T = texLum.get(tex); if (!T || !U.length) return 0; const v = []; for (let i = 0; i < U.length; i += 2) { const x = Math.min(T.w - 1, Math.max(0, Math.floor(U[i] * T.w))), y = Math.min(T.h - 1, Math.max(0, Math.floor((1 - U[i + 1]) * T.h))), c = T.L[y * T.w + x] / 255; v.push(c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); } v.sort((a, b) => a - b); return +v[v.length >> 1].toFixed(4); }
 
 // ---- the skin's zones, one small texture every skin shares (they share the body's uv layout): red = where skin is
 // oilier (forehead, nose, chin, a little on the cheeks), green = where it is thin enough for light to come through (ears,
@@ -146,21 +151,26 @@ function zones(size = 512) {
   const v = base.v, gs = (dx, dy, dz, sx, sy, sz) => Math.exp(-0.5 * ((dx / sx) ** 2 + (dy / sy) ** 2 + (dz / sz) ** 2)), sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const E = mean(v, groupVerts['joint-l-eye']), ey = E[1], ez = E[2]; let nt = [0, 0, -9]; for (const i of groupVerts.body) { const x = v[i * 3], y = v[i * 3 + 1], z = v[i * 3 + 2]; if (Math.abs(x) < 0.03 && y > ey - 0.6 && y < ey && z > nt[2]) nt = [x, y, z]; }
   const my = nt[1] - 0.245, neck = mean(v, groupVerts['joint-neck'])[1];   // the line between the lips, below the nose tip
-  const val = new Float32Array(NV * 3);
+  const val = new Float32Array(NV * 3), bv = new Float32Array(NV);
   for (const i of groupVerts.body) { const x = v[i * 3], ax = Math.abs(x), y = v[i * 3 + 1], z = v[i * 3 + 2]; if (y < neck) continue; const front = sm(ez - 0.75, ez - 0.25, z);
     const oil = Math.max(gs(x, y - (ey + 0.6), 0, 0.5, 0.28, 1) * front, gs(x, y - (nt[1] + 0.12), z - nt[2] + 0.1, 0.17, 0.3, 0.3), 0.8 * gs(x, y - (my - 0.32), z - (nt[2] - 0.22), 0.22, 0.17, 0.3), 0.4 * gs(ax - 0.45, y - (nt[1] + 0.05), z - (ez + 0.05), 0.24, 0.22, 0.3));
     const thin = Math.max(sm(0.74, 0.82, ax) * sm(ey - 0.6, ey - 0.45, y) * sm(ey + 0.45, ey + 0.3, y), 0.7 * gs(ax - 0.14, y - nt[1], z - (nt[2] - 0.13), 0.07, 0.07, 0.1));
     const lip = sm(0.32, 0.22, ax) * sm(0.115, 0.07, Math.abs(y - my) * (1 + ax * 1.2)) * sm(nt[2] - 0.42, nt[2] - 0.3, z + ax * 0.7);
-    val[i * 3] = oil; val[i * 3 + 1] = thin; val[i * 3 + 2] = lip; }
-  const px = new Float32Array(size * size * 3), hit = new Uint8Array(size * size);
+    val[i * 3] = oil; val[i * 3 + 1] = thin; val[i * 3 + 2] = lip;
+    const yTop = ax < 0.3 ? my + 0.17 : my + 0.1 + Math.min(1, (ax - 0.3) / 0.45) * (ey - 0.55 - my - 0.1);   // under the nose, then rising across the cheek to the ear
+    bv[i] = sm(yTop + 0.06, yTop - 0.05, y) * sm(my - 1.2, my - 0.75, y) * sm(ez - 1.3, ez - 0.95, z) * (1 - lip) * (1 - 0.5 * sm(0.5, 0.25, ax) * sm(0.2, 0.08, Math.abs(y - my + 0.2))); }   // (thinner just under the lower lip)
+  const px = new Float32Array(size * size * 3), hit = new Uint8Array(size * size), bd = new Float32Array(size * size);
   for (const f of base.faces) { if (f.g !== 'body') continue; for (let k = 1; k + 1 < f.c.length; k++) { const T = [f.c[0], f.c[k], f.c[k + 1]]; if (T.some((c) => c[1] < 0)) continue;
     const P = T.map((c) => [base.vt[c[1] * 2] * size, (1 - base.vt[c[1] * 2 + 1]) * size]), x0 = Math.max(0, Math.floor(Math.min(P[0][0], P[1][0], P[2][0]))), x1 = Math.min(size - 1, Math.ceil(Math.max(P[0][0], P[1][0], P[2][0]))), y0 = Math.max(0, Math.floor(Math.min(P[0][1], P[1][1], P[2][1]))), y1 = Math.min(size - 1, Math.ceil(Math.max(P[0][1], P[1][1], P[2][1])));
     const den = (P[1][1] - P[2][1]) * (P[0][0] - P[2][0]) + (P[2][0] - P[1][0]) * (P[0][1] - P[2][1]); if (Math.abs(den) < 1e-9) continue;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const a = ((P[1][1] - P[2][1]) * (x + 0.5 - P[2][0]) + (P[2][0] - P[1][0]) * (y + 0.5 - P[2][1])) / den, b = ((P[2][1] - P[0][1]) * (x + 0.5 - P[2][0]) + (P[0][0] - P[2][0]) * (y + 0.5 - P[2][1])) / den, c = 1 - a - b; if (a < -0.02 || b < -0.02 || c < -0.02) continue;
-      const o = (y * size + x) * 3; for (let q = 0; q < 3; q++) px[o + q] = a * val[T[0][0] * 3 + q] + b * val[T[1][0] * 3 + q] + c * val[T[2][0] * 3 + q]; hit[y * size + x] = 1; } } }
+      const o = (y * size + x) * 3; for (let q = 0; q < 3; q++) px[o + q] = a * val[T[0][0] * 3 + q] + b * val[T[1][0] * 3 + q] + c * val[T[2][0] * 3 + q]; bd[y * size + x] = a * bv[T[0][0]] + b * bv[T[1][0]] + c * bv[T[2][0]]; hit[y * size + x] = 1; } } }
   for (let pass = 0; pass < 6; pass++) { const h2 = Uint8Array.from(hit); for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { if (hit[y * size + x]) continue; let n = 0, s = [0, 0, 0]; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= size || Y >= size || !hit[Y * size + X]) continue; n++; for (let q = 0; q < 3; q++) s[q] += px[(Y * size + X) * 3 + q]; } if (n) { for (let q = 0; q < 3; q++) px[(y * size + x) * 3 + q] = s[q] / n; h2[y * size + x] = 1; } } hit.set(h2); }   // spread past the uv islands' edges: no seam when filtered
   const c = createCanvas(size, size), g = c.getContext('2d'), id = g.createImageData(size, size); for (let i = 0; i < size * size; i++) { for (let q = 0; q < 3; q++) id.data[i * 4 + q] = Math.round(255 * Math.max(0, Math.min(1, px[i * 3 + q]))); id.data[i * 4 + 3] = 255; } g.putImageData(id, 0, 0);
   writeFileSync(join(OUT, 'skin_zones.webp'), c.toBuffer('image/webp', 90));
+  // where a man's beard grows (its own small grey picture: people.js draws a day's stubble there on a look that asks for it): the upper lip, the chin,
+  // the jaw up to the ears and a little way under it, not the lips
+  { const c2 = createCanvas(size, size), g2 = c2.getContext('2d'), id2 = g2.createImageData(size, size); for (let i = 0; i < size * size; i++) { id2.data[i * 4] = id2.data[i * 4 + 1] = id2.data[i * 4 + 2] = Math.round(255 * Math.max(0, Math.min(1, bd[i]))); id2.data[i * 4 + 3] = 255; } g2.putImageData(id2, 0, 0); writeFileSync(join(OUT, 'skin_stubble.webp'), c2.toBuffer('image/webp', 90)); }
 }
 
 // ---- a mesh part: split at uv seams, triangulated, smooth normals, skin weights ----
@@ -282,8 +292,9 @@ async function build(spec) {
     let iris; if (o.kind === 'eye') { const fr = [-1e9, -1e9], acc = [[0, 0, 0], [0, 0, 0]], ov = obj.v; for (let i = 0; i < ov.length; i += 3) { const k = ov[i] < 0 ? 0 : 1; fr[k] = Math.max(fr[k], ov[i + 2]); }   // (the mesh as modelled: z forward)
       for (const f of obj.faces) for (const [vi, ti] of f.c) { const k = ov[vi * 3] < 0 ? 0 : 1; if (ti >= 0 && ov[vi * 3 + 2] > fr[k] - 0.003) { acc[k][0] += obj.vt[ti * 2]; acc[k][1] += obj.vt[ti * 2 + 1]; acc[k][2]++; } }
       iris = [acc[0][0] / acc[0][2], acc[0][1] / acc[0][2], acc[1][0] / acc[1][2], acc[1][1] / acc[1][2]].map((x) => +x.toFixed(4)); }   // where each pupil is in the eye texture (the middle of each ball's front ring)
+    const med = tex && o.neutral && (o.kind || 'cloth') === 'cloth' ? medOf(tex, g.U) : 0;
     for (let lv = 0; lv < 3; lv++) { const all = g.I.length / 3, want = lv ? budget(name, o.kind || 'cloth', lv)(all) : Math.min(all, (process.env.FULLTEETH ? 0 : FULL[name]) || all); if (want < 12) continue; const d = lv || want < all ? decimate(lv === 2 ? gLow : g, want) : g, { put } = LV[lv];
-      LV[lv].parts.push({ name, tex, tw, alpha, ...(iris ? { iris } : {}), ...(o.dye ? { dye: o.dye } : {}), ...(o.fab ? { fab: o.fab } : {}), ...(o.soft ? { soft: true } : {}), two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
+      LV[lv].parts.push({ name, tex, tw, alpha, ...(iris ? { iris } : {}), ...(o.dye ? { dye: o.dye } : {}), ...(o.fab ? { fab: o.fab } : {}), ...(o.soft ? { soft: true } : {}), ...(med ? { med } : {}), two: !!o.two || alpha || (o.kind || 'cloth') === 'cloth',   // cloth from both sides: the skin under it is not drawn, so a collar or a cuff shows the cloth's inside
         color: tex ? null : (mat.color || [0.6, 0.6, 0.6]), kind: o.kind || 'cloth', n: d.n, tris: d.I.length / 3, i32: d.I.BYTES_PER_ELEMENT === 4, pos: put(d.P), nrm: put(d.N), uv: put(d.U), si: put(d.SI), sw: put(d.SW), idx: put(d.I) }); } };
   await add('body', base, gv, (vi) => SKIN[vi], bodyFaces, skinMat, { size: spec.skinSize || 2048, kind: 'skin', low: (f) => bodyFaces(f) && !f.c.every((c) => tuck[c[0]] >= (+process.env.LOWTUCK || 0.2)) });   // (the low level keeps only the first centimetre of skin inside an opening: its coarse cloth would let deeper skin through)
   for (const it of spec.wear) if (it.make === 'briefs') {   // trunks: the body's own surface from the hips to the top of the thighs, lifted 4 mm off the skin (no pack has men's swimwear)

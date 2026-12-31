@@ -573,7 +573,7 @@ export function makeSoldier(look, team, hq = true) {
   if (!human) hat(head, L);
   else if (person && L.person.noHat) { /* their hair is their own now (the mullet and the bob were hats) */ }
   else if ((hatOn || person) && !HUMAN_HATS.has(L.hat)) {   // the hats were modelled for the small built head, whose middle is 5 cm above the head bone; the human skull's middle is 17 cm above it and 3 cm further back (measured on the rest pose), so their own hat is lifted to sit on the skull, not over the eyes
-    const hg = new THREE.Group(); if (person) { const f = PHAT[L.hat] || PHAT0; hg.position.set(0, f[0], f[1]); hg.scale.set(f[2], f[3] ?? f[2], f[4] ?? f[2]); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true);
+    const hg = new THREE.Group(); if (person) { const f = (L.hat === 'headset' ? PHAT0 : PHAT[L.hat]) || PHAT0; hg.position.set(0, f[0], f[1]); hg.scale.set(f[2], f[3] ?? f[2], f[4] ?? f[2]); } else { hg.position.set(0, HAT_UP, HAT_BACK); hg.scale.setScalar(HAT_FIT); } head.add(hg); hat(hg, L, true, !!person);
   }   // the human's headgear is fitted to its head (charbuild.py); a story character's own hat sits on the bare head
   // the gear you bought, worn on top of the uniform: a plate carrier with its pouches, a ballistic helmet
   const chest = new THREE.Group(); chest.visible = false; g.add(chest);
@@ -1765,7 +1765,7 @@ function logBody(B, hq) {
 
 // joke agents keep their signature headgear, worn over the soldier's helmet (local origin = the head bone)
 let hatMat = null;
-function hat(head, L, onHead = false) {   // onHead: on a bare human head (the face must stay open), not over the soldier's helmet
+function hat(head, L, onHead = false, personHead = false) {   // onHead: on a bare human head (the face must stay open), not over the soldier's helmet
   if (!hatMat) hatMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'dyn');
   const c = L.hatColor || '#333', parts = [];
   const add = (geo, col, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
@@ -1780,7 +1780,22 @@ function hat(head, L, onHead = false) {   // onHead: on a bare human head (the f
     case 'beak': add(new THREE.ConeGeometry(0.045, 0.16, 8), c, 0, 0.13, -0.17, -Math.PI / 2); break;
     case 'stem': add(new THREE.CylinderGeometry(0.016, 0.022, 0.12, 6), c, 0.01, 0.33, 0, 0, 0, -0.2); break;
     case 'mullet': add(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, onHead ? 0.25 : 0.2, 0.01, 0, 0, 0, onHead ? 0.9 : 1, onHead ? 0.8 : 1, 1); add(new THREE.BoxGeometry(0.2, 0.2, 0.06), c, 0, 0.05, 0.12); break;   // business up front, party in the back
-    case 'headset': add(new THREE.TorusGeometry(0.135, 0.014, 6, 16, Math.PI), c, 0, 0.18, 0); for (const sd of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 12), c, sd * 0.135, 0.13, 0, 0, 0, Math.PI / 2); add(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), c, -0.11, 0.08, -0.08, 0.9, 0, 0); break;
+    case 'headset': if (personHead) {   // on a person's head, at its own measure (ears 9.9 cm out, 20.5 cm above this group's origin and 2 cm forward; hair to 35 cm): a padded band over the crown, two cups on the ears, a short boom to the mouth
+        const ex = 0.097, ey = 0.205, ez = -0.02, a = ex + 0.022, top = 0.35, b = top - (ey + 0.02), acc = L.body || '#3a8a2a', pad = '#' + new THREE.Color(c).lerp(new THREE.Color('#555'), 0.35).getHexString();
+        const at = (t) => [a * Math.cos(t), ey + 0.02 + b * Math.sin(t)], N = 14, t0 = 0.2;
+        for (let k = 0; k < N; k++) { const ta = t0 + (Math.PI - 2 * t0) * k / N, tb = t0 + (Math.PI - 2 * t0) * (k + 1) / N, A = at(ta), Bq = at(tb), len = Math.hypot(Bq[0] - A[0], Bq[1] - A[1]), ang = Math.atan2(Bq[1] - A[1], Bq[0] - A[0]), mid = Math.abs((ta + tb) / 2 - Math.PI / 2) < 0.62;
+          add(new THREE.BoxGeometry(len * 1.12, 0.006, 0.026), c, (A[0] + Bq[0]) / 2, (A[1] + Bq[1]) / 2, ez, 0, 0, ang);                                                                      // the band
+          if (mid) add(new THREE.BoxGeometry(len * 1.1, 0.009, 0.032), pad, (A[0] + Bq[0]) / 2 * 0.955, ey + 0.02 + ((A[1] + Bq[1]) / 2 - ey - 0.02) * 0.955, ez, 0, 0, ang); }   // its cushion, on the hair
+        for (const sd of [-1, 1]) {
+          add(new THREE.BoxGeometry(0.006, 0.06, 0.012), c, sd * (a + 0.001), ey + 0.03, ez);                                                 // the slider the cup hangs from
+          add(new THREE.CylinderGeometry(0.037, 0.043, 0.024, 18), c, sd * (ex + 0.022), ey, ez, 0, 0, sd * -Math.PI / 2, 1.14, 1, 1);        // the cup's shell, taller than wide
+          add(new THREE.CylinderGeometry(0.024, 0.026, 0.004, 16), acc, sd * (ex + 0.035), ey, ez, 0, 0, sd * -Math.PI / 2, 1.14, 1, 1);      // its cap, in the wearer's colour
+          add(new THREE.TorusGeometry(0.029, 0.012, 8, 18), pad, sd * (ex + 0.004), ey, ez, 0, Math.PI / 2, 0, 1, 1.14, 1); }                 // the ear cushion
+        { const A = new THREE.Vector3(-(ex + 0.02), ey - 0.03, ez - 0.03), Bq = new THREE.Vector3(-0.058, 0.146, -0.152), d = Bq.clone().sub(A), boom = new THREE.CylinderGeometry(0.0032, 0.0032, d.length(), 6);
+          boom.applyMatrix4(new THREE.Matrix4().compose(A.clone().add(Bq).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()), new THREE.Vector3(1, 1, 1))); add(boom, c, 0, 0, 0);
+          add(new THREE.SphereGeometry(0.0095, 10, 8), pad, Bq.x, Bq.y, Bq.z, 0, 0.5, 0, 1, 1, 1.5); }                                        // the microphone's foam, beside the mouth
+        break; }
+      add(new THREE.TorusGeometry(0.135, 0.014, 6, 16, Math.PI), c, 0, 0.18, 0); for (const sd of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 12), c, sd * 0.135, 0.13, 0, 0, 0, Math.PI / 2); add(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 6), c, -0.11, 0.08, -0.08, 0.9, 0, 0); break;
     case 'toque': if (L.ushanka && onHead) {   // a fur hat: a low crown, the flaps folded up all round and tied on top, a brass badge
         const fur = '#' + new THREE.Color(c).multiplyScalar(1.28).getHexString();
         add(new THREE.SphereGeometry(0.125, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.222, 0, 0, 0, 0, 0.97, 0.74, 1.1);

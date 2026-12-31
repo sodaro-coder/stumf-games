@@ -15,7 +15,7 @@ const OUTFIT = { item: 'male_casualsuit04', split: true, neutral: true, patch: [
 const LONG = { item: 'male_casualsuit02', split: true, only: 'top', neutral: true, patch: [[0.49, 0.09, 0.635, 0.245]] };
 export const SKINS = ['young_caucasian_male', 'young_caucasian_male2', 'middleage_caucasian_male', 'old_caucasian_male', 'young_african_male', 'middleage_african_male', 'old_african_male', 'young_asian_male', 'middleage_asian_male', 'young_caucasian_female', 'middleage_caucasian_female', 'old_caucasian_female', 'young_african_female', 'young_asian_female'];
 export const PEOPLE = [
-  { name: 'man_tee', shape: shape('male'), skin: 'young_caucasian_male', wear: [...face('brownlight'), hair('short02'), OUTFIT, shoes()] },
+  { name: 'man_tee', shape: shape('male'), skin: 'young_caucasian_male', wear: [...face('brownlight'), hair('short01'), OUTFIT, { item: 'shoes02', as: 'shoes' }] },   // (laced leather trainers with their own photo texture: the dyed ankle boots have a blank one and read as grey blobs)
   { name: 'man_gloves', shape: shape('male'), skin: 'young_caucasian_male', wear: [...face('brownlight'), hair('short04'), OUTFIT, shoes(), gloves()] },
   { name: 'man_polo', shape: shape('male', 'caucasian', 'young', 'max'), skin: 'middleage_caucasian_male', wear: [...face('blue', 'eyebrow002'), hair('short01'), LONG, legs('toigo_wool_pants'), shoes()] },
   { name: 'man_sweater', shape: shape('male', 'caucasian', 'old'), skin: 'old_caucasian_male', wear: [...face('grey', 'eyebrow006'), hair('short01'), top('toigo_fisherman_sweater'), legs('toigo_wool_pants'), shoes()] },
@@ -58,8 +58,8 @@ export const FACES = {
 // ---- hair: which style each body wears (in place of the one in its spec above). Styles with strands that show.
 const H = (item, o = {}) => ({ item, alpha: true, kind: 'hair', as: 'hair', neutral: true, ...o });
 export const HAIR = {
-  // the gamer: a full short cut with loose strands over it (the cap covers the scalp, the strand cards break its outline)
-  man_tee: [H('short02'), H('cortu_short_messy_hair', { as: 'hair_top', dye: 'hair' })],
+  // the gamer: a short crop close to the head (the loose strand cards laid over a fuller cut stood out sideways as spikes and hung over the aiming eye)
+  man_tee: [H('short01')],
   man_work: [H('afro01')],
   man_trunks: [H('short01')],
   man_sweater: [H('short04')], man_gloves: [H('short02')],
