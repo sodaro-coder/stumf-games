@@ -13,7 +13,7 @@ async function bodies() {
   const names = readdirSync(DIR).filter((n) => /^[a-z_]+\.json$/.test(n) && n !== 'used.json').map((n) => n.slice(0, -5)).sort();
   check('twelve people are built', names.length === 12, names.join(' '));
   let badSum = 0, badIdx = 0, badTri = 0, verts = 0, noLevels = [], noRig = [], sizes = [], over = [];
-  const BUDGET = [48000, 13500, 4200];   // triangles a person may cost at the full, mid and low level
+  const BUDGET = [48000, 14800, 5400];   // triangles a person may cost at the full, mid and low level
   for (const n of names) { const m = JSON.parse(readFileSync(new URL(n + '.json', DIR), 'utf8')), nb = m.bones.length + (m.helpers || []).length;
     if (!m.rest || m.rest.length !== m.bones.length * 3 || !m.helpers || m.helpers.length !== 24 || m.helpers.some((h) => h.q.length !== 4 || h.a.length !== 3 || !(h.of < m.bones.length) || !(h.p < m.bones.length))) noRig.push(n);
     if (!m.lod || m.lod.length !== 3) { noLevels.push(n); continue; }
@@ -28,11 +28,14 @@ async function bodies() {
   check('every person has three levels of detail, each file as long as its list says', noLevels.length === 0, noLevels.join(' '));
   check('the four weight bytes of every vertex of every level add up to exactly 255', badSum === 0 && verts > 300000, badSum + ' of ' + verts);
   check('no vertex is tied to a bone the skeleton lacks, no triangle to a vertex its part lacks', badIdx === 0 && badTri === 0, badIdx + ' ' + badTri);
-  check('triangle budgets: full <= 48,000, mid <= 13,500, low <= 4,200', over.length === 0, over.join(' '));
+  check('triangle budgets: full <= 48,000, mid <= 14,800, low <= 5,400 (the far levels were 13,500 and 4,200: the face, the eyes, the brows and the hair now keep theirs, the body gives its own up)', over.length === 0, over.join(' '));
   check('the mid level is under half of the full one and the low level under a sixth', sizes.length === 12 && sizes.every(([, a, b, c]) => b < a * 0.5 && c < a / 6), sizes.map((s) => s.join('/')).join(' '));
 
-  { let bad = ''; for (const n of names) { const m = JSON.parse(readFileSync(new URL(n + '.json', DIR), 'utf8')), t0 = m.lod[0].parts.find((p) => p.name === 'teeth'); if (!t0 || t0.tris > 2400 || m.lod[1].parts.some((p) => p.kind === 'teeth') || m.lod[2].parts.some((p) => p.kind === 'teeth' || p.name === 'lashes' || p.name === 'brows')) bad += n + ' '; }
-    check('teeth and tongue are only in the full level (teeth at most 2,400 triangles there); the low level has no brows or lashes either', !bad, bad); }
+  { let bad = ''; for (const n of names) { const m = JSON.parse(readFileSync(new URL(n + '.json', DIR), 'utf8')), t0 = m.lod[0].parts.find((p) => p.name === 'teeth'); if (!t0 || t0.tris > 2400 || m.lod[1].parts.some((p) => p.kind === 'teeth') || m.lod[2].parts.some((p) => p.kind === 'teeth' || p.name === 'lashes') || !m.lod[2].parts.some((p) => p.name === 'brows') || m.lod[2].parts.find((p) => p.kind === 'eye').tris !== m.lod[0].parts.find((p) => p.kind === 'eye').tris) bad += n + ' '; }
+    check('teeth and tongue are only in the full level (teeth at most 2,400 triangles there); the low level has no lashes, but keeps its brows and whole eyes (a face without them is a blank at 8 m)', !bad, bad); }
+  { let bad = ''; for (const n of names) { const m = JSON.parse(readFileSync(new URL(n + '.json', DIR), 'utf8')); for (const lv of [0, 1, 2]) { const b = m.lod[lv].parts.find((p) => p.kind === 'skin'), bin = readFileSync(new URL(m.lod[lv].bin, DIR)); if (b.sc === undefined) { bad += n + ':' + lv + ' '; continue; } let mx = 0, on = 0; for (let i = 0; i < b.n; i++) { const x = bin[b.sc + i]; if (x > mx) mx = x; if (x > 128) on++; } if (mx < 250 || on < b.n * 0.01 || on > b.n * 0.35) bad += n + ':' + lv + '=' + on + '/' + b.n + ' '; } }
+    const ps = readFileSync(new URL('people.js', K), 'utf8');
+    check('the skin under hair knows it (a value per point, in every level) and is drawn in the hair\'s colour: hair thinned for distance, or a gap between strands, shows hair and not a pale streak', !bad && /setAttribute\('scalp'/.test(ps) && /vScalp/.test(ps), bad); }
   { const src = readFileSync(new URL('chars.js', K), 'utf8'), m = /const PHAT = \{([^}]*)\}/.exec(src), fit = m ? Object.fromEntries([...m[1].matchAll(/(\w+): \[([^\]]*)\]/g)].map((x) => [x[1], x[2].split(',').map(Number)])) : {}, worn = (await import(new URL('skins.js', K))).AGENTS.filter((a) => a.look.person && !a.look.person.noHat && a.look.hat && a.look.hat !== 'none').map((a) => a.look.hat);
     check('every hat a person wears has its own fit on a person\'s head (the built head is smaller and sits lower)', worn.length >= 6 && worn.every((h) => fit[h] && fit[h].length >= 3 && fit[h].every(Number.isFinite)) && /const f = \(L\.hat === 'headset' \? PHAT0 : PHAT\[L\.hat\]\) \|\| PHAT0/.test(src), worn.filter((h) => !fit[h]).join(' ')); }
   // one person on the game's skeleton
@@ -49,7 +52,7 @@ async function bodies() {
   const drawn = (r) => { let t = 0; r.g.traverse((o) => { if (o.isSkinnedMesh && o.name.startsWith('person_') && !o.userData.ends) t += o.geometry.index.count / 3; }); return t; };   // (hair's blended second pass draws the same triangles again: not counted)
   const r0 = C.makeSoldier({ ...look, lod: 0 }, 'T', true), r1 = C.makeSoldier({ ...look, lod: 1 }, 'T', true), r2 = C.makeSoldier({ ...look }, 'T', false);
   check('look.lod picks the level; a built-quality (weak tier) soldier takes the low one', drawn(r0) === meta.lod[0].tris && drawn(r1) === meta.lod[1].tris && drawn(r2) === meta.lod[2].tris, [drawn(r0), drawn(r1), drawn(r2)].join(' '));
-  check('a far soldier costs under 4,200 triangles of body', drawn(r2) <= 4200, String(drawn(r2)));
+  check('a far soldier costs under 5,400 triangles of body', drawn(r2) <= 5400, String(drawn(r2)));
   const sm = []; r0.g.traverse((o) => { if (o.isSkinnedMesh && o.name.startsWith('person_')) sm.push(o); }); const skel = sm[0].skeleton, B = Object.fromEntries(skel.bones.map((b) => [b.name.replace('mixamorig', ''), b]));
   check('the skeleton is the rig\'s 49 bones and the helpers, one shared by every part', skel.bones.length === 73 && sm.every((m) => m.skeleton.bones.length === 73) && ['LeftArmHalf', 'LeftArmTw0', 'LeftArmTw2', 'RightForeArmHalf', 'RightForeArmTwist2', 'LeftUpLegHalf', 'RightUpLegTw1', 'RightLegHalf'].every((n) => B[n] && B[n].isBone));
   // at rest: as tall as the game's human, soles on the ground, a person's proportions

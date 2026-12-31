@@ -74,6 +74,8 @@ function shade(m, kind, lv, o = {}) {
   if (kind === 'skin') { if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r + (texture2D(normalMap, vMapUv * 3.0).a - 0.6) * 0.22 + 0.14 * pst, 0.3, 1.0), 0.3, pz.b);';   // oilier down the middle of the face, and never even: patches a centimetre or two across are a little duller or shinier than their neighbours
       pars += 'float pst = 0.0;'; if (o.stubble) { U.pStub = { value: tex('skin_stubble.webp') }; pars += '\nuniform sampler2D pStub;';   // a day's growth where a beard grows: fine dark points that merge into a shadow at a distance
         map += 'pst = texture2D(pStub, vMapUv).g * ' + o.stubble.toFixed(2) + '; if (pst > 0.004) { float pd = texture2D(normalMap, vMapUv * 170.0).a; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.46, 0.47, 0.52), pst * (0.45 + 0.55 * smoothstep(0.8, 0.35, pd))); }'; } }
+    if (o.scalp) { pars += '\nvarying float vScalp;'; map += 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(' + o.scalp.map((x) => x.toFixed(4)).join(', ') + '), vScalp * 0.88);';   // skin under hair is seen as hair: a gap between strands, or hair thinned for distance, shows the hair's colour and not a pale streak
+      vert = (v) => v.replace('#include <common>', '#include <common>\nattribute float scalp;\nvarying float vScalp;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvScalp = scalp;'); }
     pars += SKIN_LIGHT(lv); light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);'; }
   if (kind === 'eye' && o.iris) {   // the dark ring where the cornea meets the white, the lids' shade over the white, and a small bright point of sky on the wet cornea so the eye is alive in shade too
     U.pIris = { value: new THREE.Vector4(...o.iris) }; pars += 'uniform vec4 pIris;\nfloat pEd = 1.0;';
@@ -119,6 +121,7 @@ function geometry(P, lv, part) {
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(b, part.nrm, part.n * 3), 3));
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(b, part.uv, part.n * 2), 2));
   g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(b, part.si, part.n * 4), 4));
+  if (part.sc !== undefined) g.setAttribute('scalp', new THREE.BufferAttribute(new Uint8Array(b, part.sc, part.n), 1, true));   // how thickly hair stands over each point of the skin
   g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(b, part.sw, part.n * 4), 4, true));
   g.setIndex(new THREE.BufferAttribute(part.i32 ? new Uint32Array(b, part.idx, part.tris * 3) : new Uint16Array(b, part.idx, part.tris * 3), 1));
   P.geo.set(key, g); return g;
@@ -127,7 +130,7 @@ function geometry(P, lv, part) {
 function material(P, part, hq, look, fringe = false, far = false) {   // far: the lowest level of detail (its coarse face cannot carry stubble: the map smears over it)
   const pat = (look && look.pattern && part.kind === 'cloth' && look.pattern[part.name]) || '', fab = part.kind === 'cloth' ? FAB[part.fab] || FAB.cotton : null;   // fringe: the second, blended pass of a head of hair (its feathered ends over what is behind them)
   const dye = look && look.tint && look.tint[part.dye || part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : part.kind === 'eye' ? TIER.eye : TIER.cloth;
-  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat + (part.kind === 'skin' && look && look.stubble && !far ? '|b' + look.stubble : ''); let m = MATS.get(key); if (m) return m;
+  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat + (part.kind === 'skin' && look && look.stubble && !far ? '|b' + look.stubble : '') + (part.kind === 'skin' && look && look.tint && look.tint.hair ? '|h' + look.tint.hair : ''); let m = MATS.get(key); if (m) return m;
   const o = { map: skin ? tex(skin + '.webp', part.tw, want) : part.tex ? tex(part.tex, part.tw, want) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
   if (part.soft) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.03; }   // brows and lashes: fine hairs blended over the skin (cut out, they break into dots at any distance)
   else if (fringe) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.02; }
@@ -142,7 +145,8 @@ function material(P, part, hq, look, fringe = false, far = false) {   // far: th
   if (part.name === 'lashes') { m.color.multiply(new THREE.Color(0x5a4a44)); m.opacity = 0.9; }
   if (part.kind === 'teeth') m.color.multiplyScalar(part.name === 'teeth' ? 0.26 : 0.3);   // inside a closed mouth hardly any light gets in (there is no jaw bone yet: at 0.62 the teeth showed between the lips as a white mark when he walked)
   const stub = part.kind === 'skin' && look && look.stubble && !far ? +look.stubble : 0;
-  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, key: (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
+  let scalp = null; if (part.kind === 'skin' && part.sc !== undefined && hq) { const hp = P.meta.parts.find((q) => q.kind === 'hair' && !q.soft), hd = hp && look && look.tint && look.tint[hp.dye || hp.name], c = new THREE.Color(hd || 0x3a3028).multiplyScalar(0.42); scalp = [c.r + 0.012, c.g + 0.01, c.b + 0.009]; }
+  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, scalp, key: (scalp ? 'h' + scalp.map((x) => x.toFixed(3)).join() : '') + (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
   MATS.set(key, m); return m;
 }
 // ---- a person's own skeleton ----------------------------------------------------------------------------------------
