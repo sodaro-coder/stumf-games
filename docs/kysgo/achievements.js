@@ -17,5 +17,7 @@ export const ACHIEVEMENTS = [
   { id: 'kz_done', name: 'Parkour!', desc: 'Finish the Climb course', pay: 300, test: (s) => (s.kz || 0) >= 1 },
   { id: 'retake_5', name: 'Retake Merchant', desc: 'Win 5 Retakes matches', pay: 250, test: (s) => (s.retakeWins || 0) >= 5 },
   { id: 'ranked_5', name: 'Placed', desc: 'Finish your 5 ranked placement matches', pay: 300, test: (s) => (s.ranked || 0) >= 5 },
+  // hidden: shown as ??? until it is yours. No coins (the server pays only the ones it knows; this one is for the finding)
+  { id: 'hideout', name: 'We Got Him', desc: 'Find who is hiding under Ballin\' Arena', pay: 0, hidden: true, test: (s) => (s.hideout || 0) >= 1 },
 ];
 export const LOGIN_PAY = [100, 150, 200, 250, 300, 400, 750];

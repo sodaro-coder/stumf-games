@@ -784,7 +784,9 @@ export default function start({ cfg, E, N, smoke }) {
     // level of a chapter ends on the chapter hub: the same party picks characters and loadouts and readies up; the host
     // starts the next chapter. Every checkpoint is saved on the host, so a crash or a quit resumes from there.
     let SC = null, storyMusic = null;
-    const storyUI = () => { if (!SC) { hud.el.classList.add('story'); SC = storyClient({ scene, myId, audio, isHost, onSkip: () => toHost('skipVote', 1), canvas: renderer.domElement, music: (storyMusic = makeMusic(audio)), onDirect: storyDirect, onPress: (i) => toHost('storyPress', i), onPause: () => { if (!uiOpen && !ended) openPause(); }, inputKind: () => (pad.active ? 'pad' : mob ? 'touch' : 'keys') }); SC.setCamera(cam); if (W) SC.setWorld(W); } return SC; };
+    // the hidden achievement for finding who is down the arena's hole: marked in the profile the moment the host says so, no coins
+    const foundHideout = () => { const a = profile.d.ach || (profile.d.ach = { got: [] }); if (a.hideout) return; a.hideout = 1; profile.achievements({}).then((l) => { for (const x of l) toast(`🏅 Achievement: ${x.name}${x.paid ? ' · +' + x.paid + ' coins' : ''}`); }).catch(() => {}); };
+    const storyUI = () => { if (!SC) { hud.el.classList.add('story'); SC = storyClient({ scene, myId, audio, isHost, onSkip: () => toHost('skipVote', 1), canvas: renderer.domElement, music: (storyMusic = makeMusic(audio)), onDirect: storyDirect, onPress: (i) => toHost('storyPress', i), onPause: () => { if (!uiOpen && !ended) openPause(); }, inputKind: () => (pad.active ? 'pad' : mob ? 'touch' : 'keys'), onFound: foundHideout }); SC.setCamera(cam); if (W) SC.setWorld(W); } return SC; };
     // a scene's staging for this player's own character (the host moves the AI ones): stand here, walk there, slow down
     let slowT = 0, slowK = 1;
     function storyDirect(o, zoneAt) {
@@ -1920,6 +1922,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (type === 'matchEnd') finish(data);
       if (['cut', 'cutSkip', 'skipVotes', 'talk', 'story', 'obj', 'bark', 'focus', 'hold', 'hush', 'pressWait', 'pressed', 'sceneHold', 'skipNo'].includes(type)) storyUI().onEvent(type, data);
       if (type === 'hush' && hurtOn()) { hurtFx.duckK = Math.max(hurtFx.duckK, HT().kill.quiet); hurtFx.duckT = Math.max(hurtFx.duckT, Math.min(8, +data.t || 0)); }   // the story's held silence after a firefight: the score stays down for it on every screen (the same quiet hurtKill starts for whoever dropped the last one: joined, not added)
+      if (type === 'hideout') storyUI().onEvent(type, data);   // the arena's hidden hole (story_sim.js holeTick)
       if (type === 'storyEnd') levelEnd(data);
       if (type === 'checkpoint' && isHost) saveCamp(data.mission, data.obj);
       if (['heal', 'unlock'].includes(type)) storyUI().onEvent(type, data);

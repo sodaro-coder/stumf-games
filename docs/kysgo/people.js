@@ -69,11 +69,16 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
 function shade(m, kind, lv, o = {}) {
   litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
   const std = !!m.isMeshStandardMaterial && lv > 0, lev = kind === 'cloth' && o.med ? o : null; if (!std && !o.pattern && !lev) return m;
-  const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', vert = null;
+  const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', nrm = '', vert = null;
   if (!std) kind = '';   // Performance tiers (Lambert): only a pattern is added
-  if (kind === 'skin') { if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r + (texture2D(normalMap, vMapUv * 3.0).a - 0.6) * 0.22 + 0.14 * pst, 0.3, 1.0), 0.3, pz.b);';   // oilier down the middle of the face, and never even: patches a centimetre or two across are a little duller or shinier than their neighbours
-      pars += 'float pst = 0.0;'; if (o.stubble) { U.pStub = { value: tex('skin_stubble.webp') }; pars += '\nuniform sampler2D pStub;';   // a day's growth where a beard grows: fine dark points that merge into a shadow at a distance
-        map += 'pst = texture2D(pStub, vMapUv).g * ' + o.stubble.toFixed(2) + '; if (pst > 0.004) { float pd = texture2D(normalMap, vMapUv * 170.0).a; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.46, 0.47, 0.52), pst * (0.45 + 0.55 * smoothstep(0.8, 0.35, pd))); }'; } }
+  if (kind === 'skin') { U.pTone = { value: tex('skin_tone.webp') }; pars += 'uniform sampler2D pTone;\n';   // skin is not one colour: blood shows at the cheeks, the end of the nose, the ears, the knuckles (redder, a little darker); the forehead is paler
+    map += '{ vec2 pt2 = texture2D(pTone, vMapUv).rg; diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.86, 0.84), pt2.r) * mix(vec3(1.0), vec3(1.0, 1.035, 1.03), pt2.g * 0.8); }';
+    if (lv > 1) map += '{ float pn = texture2D(normalMap, vMapUv * 3.0).a, pq = texture2D(normalMap, vMapUv * 7.3 + 0.37).a, pp = texture2D(normalMap, vMapUv * 64.0).a; diffuseColor.rgb *= (1.0 + (pn + pq - 1.25) * vec3(-0.03, 0.1, 0.12)) * (0.9 + 0.1 * smoothstep(0.2, 0.75, pp)); }';   // and never even: blotches a centimetre or two across a little redder or paler than their neighbours, each pore a darker point
+    if (lv > 1) { U.pZone = { value: tex('skin_zones.webp') }; pars += 'uniform sampler2D pZone;\nvec3 pz = vec3(0.0);'; map += 'pz = texture2D(pZone, vMapUv).rgb;'; rough += 'roughnessFactor = mix(clamp(roughnessFactor - 0.2 * pz.r + (texture2D(normalMap, vMapUv * 3.0).a - 0.6) * 0.22 + 0.14 * pst, 0.3, 1.0), 0.3, pz.b);';   // oilier down the middle of the face, and never even: patches a centimetre or two across are a little duller or shinier than their neighbours
+      pars += 'float pst = 0.0;'; if (o.stubble) { U.pStub = { value: tex('skin_stubble.webp') }; pars += '\nuniform sampler2D pStub;\nvarying vec3 vRest;'; vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;');   // (the body as it was modelled, in centimetres: the points keep their places on the skin as it moves)   // a day's growth where a beard grows: fine dark points that merge into a shadow at a distance
+        map += 'pst = texture2D(pStub, vMapUv).g * ' + o.stubble.toFixed(2) + '; if (pst > 0.004) { vec3 sg = vRest * 9.0, si = floor(sg), sf = fract(sg); float sh = fract(sin(dot(si, vec3(127.1, 311.7, 74.7))) * 43758.5453), sd = length(sf - (vec3(fract(sh * 13.7), fract(sh * 7.3), fract(sh * 23.1)) * 0.5 + 0.25)), sw = fwidth(sg.x) + fwidth(sg.y) + fwidth(sg.z); float sdot = mix((1.0 - smoothstep(0.17, 0.36, sd)) * step(0.12, sh), 0.2, smoothstep(0.5, 1.5, sw)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.34, 0.33, 0.36), min(1.0, pst * (0.3 + 2.4 * sdot))); }'; } }   // (each hair its own dark point about a millimetre from the next, placed in the body's own space so they are as dense on the lip as on the jaw; seen as points from a metre and as a shadow from further off. They were a third of a millimetre apart and never seen)
+    if (o.scalp) { pars += '\nvarying float vScalp;'; map += 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(' + o.scalp.map((x) => x.toFixed(4)).join(', ') + '), smoothstep(0.3, 0.8, vScalp) * 0.9);';   // skin under hair is seen as hair: a gap between strands, or hair thinned for distance, shows the hair's colour and not a pale streak
+      vert = (v) => v.replace('#include <common>', '#include <common>\nattribute float scalp;\nvarying float vScalp;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvScalp = scalp;'); }
     pars += SKIN_LIGHT(lv); light = 'pDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);'; }
   if (kind === 'eye' && o.iris) {   // the dark ring where the cornea meets the white, the lids' shade over the white, and a small bright point of sky on the wet cornea so the eye is alive in shade too
     U.pIris = { value: new THREE.Vector4(...o.iris) }; pars += 'uniform vec4 pIris;\nfloat pEd = 1.0;';
@@ -103,9 +108,22 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
   if (o.pattern && PATTERN[o.pattern]) { pars += 'varying vec3 vRest;'; map += PATTERN[o.pattern]; if (std && o.pattern === 'bands') rough += 'roughnessFactor = mix(roughnessFactor, 0.38, pb);';
     vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;'); }
   if (o.soft) map += 'diffuseColor.a = clamp(diffuseColor.a * ' + o.soft.toFixed(1) + ', 0.0, 1.0);';   // a brow hair is a few faint texels: full strength at its middle
+  if (kind === 'cloth' && o.fold) {   // a top hangs in folds: pulled in a fan from each armpit across the chest and the back, gathered in rolls at the waist, creased over the shoulder. A height in the garment's own space (centimetres), so the folds stay in the cloth as the body moves; it tips the shading and darkens the valleys
+    U.pFold = { value: new THREE.Vector4(...o.fold) }; pars += `uniform vec4 pFold; varying vec3 vRest; float pFh = 0.0;
+float pFoldH(vec3 p) {
+	float ax = abs(p.x); vec2 d = vec2(pFold.x - ax + 0.6 * abs(p.y), p.z - pFold.y); float r = length(d) + 0.001, ph = atan(d.y, d.x);
+	float h = sin(ph * 7.0 + 1.3 * sin(r * 0.35)) * exp(-r / 13.0) * smoothstep(1.5, 6.0, r) * 0.55;
+	h += sin(p.z * 1.05 + 2.4 * sin(p.x * 0.19 + p.y * 0.23 + 1.0)) * exp(-pow((p.z - pFold.z) / 8.0, 2.0)) * (0.35 + 0.65 * smoothstep(6.0, 15.0, ax)) * 0.45;
+	h += sin(p.z * 1.6 + ax * 1.1 - p.y * 0.5) * exp(-pow((p.z - (pFold.y + 11.0)) / 5.0, 2.0)) * smoothstep(pFold.x - 9.0, pFold.x - 2.0, ax) * 0.3;
+	return h * pFold.w;
+}
+`;
+    map += 'pFh = pFoldH(vRest); diffuseColor.rgb *= 1.0 - 0.2 * clamp(-pFh * 2.0, 0.0, 1.0);';
+    nrm += '{ vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), p1 = cross(py, normal), p2 = cross(normal, px); float pdet = dot(px, p1); vec2 pdh = vec2(dFdx(pFh), dFdy(pFh)) * 0.01; normal = normalize(abs(pdet) * normal - sign(pdet) * (pdh.x * p1 + pdh.y * p2)); }';
+    if (!o.pattern || !PATTERN[o.pattern]) vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;'); else pars = pars.replace(' varying vec3 vRest;', ''); }
   if (!pars && !out && !map) return m;
   m.onBeforeCompile = (sh, r) => { lit(sh, r); Object.assign(sh.uniforms, U); let f = sh.fragmentShader;
-    f = f.replace('void main() {', pars + '\nvoid main() {'); if (map) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\t' + map); if (rough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t' + rough);
+    f = f.replace('void main() {', pars + '\nvoid main() {'); if (map) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\t' + map); if (rough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t' + rough); if (nrm) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\t' + nrm);
     if (light) f = f.replace(HOOK, HOOK + '\n\t\t' + light); if (out) f = f.replace('#include <opaque_fragment>', out + '\n\t#include <opaque_fragment>');
     sh.fragmentShader = f; if (vert) sh.vertexShader = vert(sh.vertexShader); };
   const pk = key + '|p' + kind + lv + (o.key || ''); m.customProgramCacheKey = () => pk;
@@ -119,15 +137,25 @@ function geometry(P, lv, part) {
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(b, part.nrm, part.n * 3), 3));
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(b, part.uv, part.n * 2), 2));
   g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(b, part.si, part.n * 4), 4));
+  if (part.sc !== undefined) g.setAttribute('scalp', new THREE.BufferAttribute(new Uint8Array(b, part.sc, part.n), 1, true));   // how thickly hair stands over each point of the skin
   g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(b, part.sw, part.n * 4), 4, true));
   g.setIndex(new THREE.BufferAttribute(part.i32 ? new Uint32Array(b, part.idx, part.tris * 3) : new Uint16Array(b, part.idx, part.tris * 3), 1));
   P.geo.set(key, g); return g;
 }
 // look: { stubble: 0..1 a day's beard growth on the skin (top tiers), skin: a skin texture's name (any body can wear any skin), skinTint, tint: { top, legs, shoes, gloves, suit, dress, hair, brows: colour }, pattern: { top: 'stripes' | 'bands' } }
+// where a top's folds go, from the garment as it was modelled (centimetres, arms out): [the armpit's distance from the middle, its height, the waist's height, depth of fold]
+function foldOf(P, part) {
+  if (part._fold !== undefined) return part._fold; part._fold = null;
+  for (let lv = 0; lv < P.bins.length; lv++) { const b = P.bins[lv], q = b && (P.meta.lod ? P.meta.lod[lv].parts : P.meta.parts).find((x) => x.name === part.name); if (!q) continue;
+    const a = new Float32Array(b, q.pos, q.n * 3); let z0 = 1e9, z1 = -1e9; for (let i = 2; i < a.length; i += 3) { if (a[i] < z0) z0 = a[i]; if (a[i] > z1) z1 = a[i]; }
+    let wT = 0; for (let i = 0; i < a.length; i += 3) if (a[i + 2] < z0 + 0.4 * (z1 - z0)) wT = Math.max(wT, Math.abs(a[i])); let zA = 1e9; for (let i = 0; i < a.length; i += 3) { const ax = Math.abs(a[i]); if (ax > wT + 2 && ax < wT + 7 && a[i + 2] < zA) zA = a[i + 2]; }
+    if (zA > 1e8 || zA < z0 + 0.45 * (z1 - z0)) zA = z1 - 17; part._fold = [wT - 1, zA, z0 + Math.min(12, 0.22 * (z1 - z0)), 1]; break; }
+  return part._fold;
+}
 function material(P, part, hq, look, fringe = false, far = false) {   // far: the lowest level of detail (its coarse face cannot carry stubble: the map smears over it)
   const pat = (look && look.pattern && part.kind === 'cloth' && look.pattern[part.name]) || '', fab = part.kind === 'cloth' ? FAB[part.fab] || FAB.cotton : null;   // fringe: the second, blended pass of a head of hair (its feathered ends over what is behind them)
   const dye = look && look.tint && look.tint[part.dye || part.name], skin = part.kind === 'skin' && look ? look.skin : null, st = part.kind === 'skin' && look ? look.skinTint : null, lv = hq ? TIER.shade || 1 : 0, want = part.kind === 'skin' ? TIER.skin : part.kind === 'eye' ? TIER.eye : TIER.cloth;
-  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat + (part.kind === 'skin' && look && look.stubble && !far ? '|b' + look.stubble : ''); let m = MATS.get(key); if (m) return m;
+  const key = P.meta.name + '|' + part.name + '|' + lv + '|' + want + '|' + (dye || '') + '|' + (skin || '') + '|' + (st || '') + (fringe ? '|f' : '') + '|' + pat + (part.kind === 'skin' && look && look.stubble && !far ? '|b' + look.stubble : '') + (part.kind === 'skin' && far ? '|h' + ((look && look.tint && look.tint.hair) || '') : ''); let m = MATS.get(key); if (m) return m;
   const o = { map: skin ? tex(skin + '.webp', part.tw, want) : part.tex ? tex(part.tex, part.tw, want) : null, color: part.color ? new THREE.Color().setRGB(part.color[0], part.color[1], part.color[2]) : new THREE.Color(1, 1, 1) };
   if (part.soft) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.03; }   // brows and lashes: fine hairs blended over the skin (cut out, they break into dots at any distance)
   else if (fringe) { o.transparent = true; o.depthWrite = false; o.alphaTest = 0.02; }
@@ -136,13 +164,15 @@ function material(P, part, hq, look, fringe = false, far = false) {   // far: th
   if (dye) { const dc = new THREE.Color(dye); if (part.kind === 'cloth') { const mx = Math.max(dc.r, dc.g, dc.b); if (mx < 0.034) dc.addScalar(0.034 - mx); }   // black cloth still gives back three or four per cent of the light: under that its folds, seams and weave cannot be seen at all
     m.color.multiply(dc); if (part.kind === 'hair' && !part.soft && lv) { m.color.multiplyScalar(0.85); m.color.r += 0.024; m.color.g += 0.02; m.color.b += 0.017; } }   // the darkest dyes are nearly black in linear light: real dark hair still reflects a few per cent
   if (st) m.color.multiply(new THREE.Color(st));
-  if (part.kind === 'skin') m.color.multiplyScalar(0.8);   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
-  if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(64, 64); m.normalMap = n; m.normalScale = new THREE.Vector2(0.17, 0.17); }
+  if (part.kind === 'skin') m.color.multiplyScalar(0.76);   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
+  if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(64, 64); m.normalMap = n; m.normalScale = new THREE.Vector2(0.42, 0.42); }   // (at 0.17 no pore could be seen at any distance: plastic)
   if (fab && hq) { m.roughness = fab.rough; if (fab.env) m.envMapIntensity = fab.env; if (lv > 1 && fab.weave) { m.normalMap = weave(fab.weave, fab.rep); m.normalScale = new THREE.Vector2(fab.nrm, fab.nrm); } }
   if (part.name === 'lashes') { m.color.multiply(new THREE.Color(0x5a4a44)); m.opacity = 0.9; }
   if (part.kind === 'teeth') m.color.multiplyScalar(part.name === 'teeth' ? 0.26 : 0.3);   // inside a closed mouth hardly any light gets in (there is no jaw bone yet: at 0.62 the teeth showed between the lips as a white mark when he walked)
   const stub = part.kind === 'skin' && look && look.stubble && !far ? +look.stubble : 0;
-  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, key: (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
+  // (skin under hair drawn as hair: the lowest level only. Close up the hair is whole, and a value per point is too coarse for a hairline seen from a metre)
+  let scalp = null; if (part.kind === 'skin' && part.sc !== undefined && hq && far) { const hp = P.meta.parts.find((q) => q.kind === 'hair' && !q.soft), hd = hp && look && look.tint && look.tint[hp.dye || hp.name], c = new THREE.Color(hd || 0x3a3028).multiplyScalar(0.42); scalp = [c.r + 0.012, c.g + 0.01, c.b + 0.009]; }
+  shade(m, part.kind, lv, { iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, scalp, fold: fab && hq && part.name === 'top' ? foldOf(P, part) : null, key: (fab && hq && part.name === 'top' ? 'F' : '') + (scalp ? 'h' + scalp.map((x) => x.toFixed(3)).join() : '') + (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + 'm' + (part.med || 0) + 'f' + (fab.fade ?? '') : '') + pat + (stub ? 'b' + stub : '') });
   MATS.set(key, m); return m;
 }
 // ---- a person's own skeleton ----------------------------------------------------------------------------------------

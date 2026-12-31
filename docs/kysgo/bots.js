@@ -199,7 +199,7 @@ export class Bots {
         const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
         const off = Math.abs(angDiff(p.yaw, Math.atan2(-dx, -dz)));
         const fov = off < 1.15 || d < 4 || (b.heard && Math.hypot(b.heard.x - q.x, b.heard.z - q.z) < 6) || (b.hitBy && b.hitBy.id === q.id);
-        if (fov && d < (m.sightRange || 90) && d < bd && this.visible(p, q) && !q.spectator && !q.npc) { best = q; bd = d; b.bestOff = off; }
+        if (fov && d < (m.sightRange || 90) && d < bd && this.visible(p, q) && !q.spectator && !q.npc && !q.hid) { best = q; bd = d; b.bestOff = off; }   // (hid: down the arena's hidden hole, story_sim.js holeTick)
       }
       if (best && p.team === 'CT' && m.M.bomb) { const site = W.siteAt(best.x, best.z) || this.nearSite(best.x, best.z); if (site) this.intel = { site, t: performance.now() / 1000, x: best.x, z: best.z }; }
       if (best && (!b.target || b.target !== best.id)) {   // reacting takes longer for someone at the edge of your view
