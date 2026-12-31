@@ -212,7 +212,7 @@ export const SETS = {
   // Take Fourteen: the range is a film set
   m2: [{ k: 'camera', sp: [-4.6, -1.2], face: 'spawn' }, { k: 'lamp', sp: [-3.8, 3.4], face: 'spawn' }, { k: 'windmachine', sp: [-3.4, -4.2], face: 'spawn' }, { k: 'chair_dir', sp: [-6.2, 1.6], face: 'spawn' }],   // in front of where the squad starts (the scene films them there)
   // The House: two pairs of shoes by the front door, a big pair and a small pair
-  w4: [{ k: 'shoes', o: { big: true }, at: [29.1, 19.55], yaw: -Math.PI / 2 }, { k: 'shoes', at: [29.15, 20.25], yaw: -Math.PI / 2 }],
+  w4: [{ k: 'shoes', o: { big: true }, at: [28.35, 19.2], yaw: Math.PI }, { k: 'shoes', at: [27.72, 19.17], yaw: Math.PI + 0.06 }],   // inside the front door, against the hall's wall, toes to it
   // The Wrong House: the bag and the coins on Ricky; across the road at the end, the boy in the paper crown on his step
   r1: [{ k: 'giftbag', wear: { who: 'ricky', bone: 'RightHand', at: [0, -0.33, 0], up: true } }, { k: 'coins', wear: { who: 'ricky', bone: 'Spine2', at: [0, 0.2, 0], chest: true } },
     { k: 'stoop', zone: 'Street', u: 0.55, v: 0.85, yaw: Math.PI, o: { no: '9' } }, { k: 'kid', zone: 'Street', u: 0.55, v: 0.85, yaw: Math.PI, rel: [0, 0.34, 0.42], o: { pose: 'step', crown: true, skin: '#c89a74', top: '#3a8ae8', legs: '#2a3a5a', hair: '#3a2618', h: 1.2 } }],
@@ -252,7 +252,7 @@ export function resolve(W, id) {
   const out = [], list = SETS[id] || [], cache = {};
   for (const s of list) {
     if (s.wear) { out.push({ ...s }); continue; }
-    if (s.at) { out.push({ ...s, x: s.at[0], z: s.at[1], y: W.groundAt(s.at[0], s.at[1], 50) + (s.y || 0), yaw: s.yaw || 0 }); continue; }
+    if (s.at) { out.push({ ...s, x: s.at[0], z: s.at[1], y: W.groundAt(s.at[0], s.at[1], 0.35) + (s.y || 0), yaw: s.yaw || 0 }); continue; }
     const sp0 = squadStart(W), zn = s.sp ? null : zoneOf(W, s.zone); if (!zn && !s.sp) continue;
     let x = s.sp ? sp0[0] + s.sp[0] : zn[1] + (zn[3] - zn[1]) * (s.u ?? 0.5), z = s.sp ? sp0[1] + s.sp[1] : zn[2] + (zn[4] - zn[2]) * (s.v ?? 0.5), yaw = s.yaw || 0, y;
     if (s.drive) { out.push({ ...s, x, z, zn }); continue; }
