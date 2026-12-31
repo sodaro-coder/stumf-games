@@ -26,7 +26,7 @@ export const PEOPLE = [
   { name: 'man_shorts', shape: shape('male', 'caucasian', 'young', 'max'), skin: 'young_caucasian_male2', wear: [...face('green', 'eyebrow004'), hair('long01'), TEE, legs('cortu_jeans_shorts'), shoes()] },
   { name: 'woman_tee', shape: shape('female'), skin: 'young_caucasian_female', wear: [...face('green', 'eyebrow009', 'eyelashes02'), hair('ponytail01'), { ...top('toigo_basic_tucked_t-shirt', 0.3), tucked: true }, JEANS, shoes('toigo_ankle_boots_female')] },
   { name: 'woman_office', shape: shape('female', 'caucasian', 'young', 'average', 'max'), skin: 'middleage_caucasian_female', wear: [...face('blue', 'eyebrow010', 'eyelashes02'), hair('toigo_inverted_bob'), LONG, legs('toigo_wool_pants'), shoes('toigo_ankle_boots_female')] },
-  { name: 'woman_old_dress', shape: shape('female', 'caucasian', 'old'), skin: 'old_caucasian_female', wear: [...face('grey', 'eyebrow011', 'eyelashes02'), hair('culturalibre_hair_05'), { item: 'toigo_dress_with_tiered_skirt', as: 'dress' }, shoes('toigo_ankle_boots_female')], full: { dress: 17400 } },   // (this hair is heavier than the bob it replaced: the dress gives up 8% of its triangles so the body stays under 48,000)
+  { name: 'woman_old_dress', shape: shape('female', 'caucasian', 'old'), skin: 'old_caucasian_female', wear: [...face('grey', 'eyebrow011', 'eyelashes02'), hair('culturalibre_hair_05'), { item: 'toigo_dress_with_tiered_skirt', as: 'dress', drape: {} }, shoes('toigo_ankle_boots_female')], full: { dress: 17400 } },   // (this hair is heavier than the bob it replaced: the dress gives up 8% of its triangles so the body stays under 48,000)
 ];
 
 // ---- the story's squad and its boss: each his own body, face, skin, hair and clothes (the game keeps their hats, chains and colours: kysgo/story.js) ----
@@ -64,12 +64,18 @@ PEOPLE.push(
 // the operator under every masked costume (the shemagh, the SWAT team, the four glowing Mythics): a fit man in a long-sleeved combat shirt, canvas trousers, gloves and
 // boots, a knit balaclava over the whole head, open only across the eyes (the game adds the helmet, the visor, the plate carrier and the glow)
 const BALA = { make: 'hood', bala: true, dye: 'hood', fab: 'knit', puff: 0.45, brow: 0.6, neck: 0.75 };
-// the mascot costumes (the hot dog, the banana, the pigeon, the poop): a fleece onesie, its hood up with the face showing, the game's mascot pieces on the hood
-const ONESIE = [HOOD, { ...LONG, fab: 'knit' }, { ...legs('toigo_wool_pants'), fab: 'knit' }, gloves()];
+// the mascot costumes (the hot dog, the banana, the pigeon, the poop): a padded plush suit, its hood up with the face showing, the game's mascot pieces on the hood.
+// The suit stands off the body on foam (build.mjs padCloth: cm over the chest and back, the limbs, a rounder belly) and is smoothed so no muscle shows through it; a zip down
+// the front (people.js pattern 'zip'); the cloth is a short-pile fleece (fab 'plush': matte, a strong soft sheen at grazing angles, a fine pile). It was a knit top and trousers
+const PAD = { torso: 3.4, arm: 2.1, leg: 2.3, belly: 1.6, smooth: 24 }, SUITHOOD = { ...HOOD, puff: 1.7, fab: 'plush', round: true, cowl: 2.6, jaw: 0.5, neck: 0.7, smooth: 12 };   // (round: no ear shows through it; the opening shows the face to the chin, the hood under it; a cowl over the collar)
+const ONESIE = [SUITHOOD, { ...LONG, fab: 'plush', pad: PAD, pat: 'zip' }, { ...legs('toigo_wool_pants'), fab: 'plush', pad: PAD }, gloves()];
 PEOPLE.push(
   { name: 'man_op', shape: blend({ 'young-maxmuscle-averageweight': 0.45, [Y]: 0.4, 'young-averagemuscle-maxweight': 0.15 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }), skin: 'young_caucasian_male', bald: true, wear: [...face('brown', 'eyebrow003'), BALA, { ...LONG, fab: 'canvas' }, { ...JEANS, fab: 'canvas' }, shoes(), gloves()] },
   { name: 'man_mascot', shape: blend({ [Y]: 0.6, 'young-averagemuscle-maxweight': 0.25, 'young-minmuscle-averageweight': 0.15 }, { 'caucasian-young': 0.6, 'asian-young': 0.2, 'african-young': 0.2 }), skin: 'young_caucasian_male2', wear: [...face('green', 'eyebrow001'), ...ONESIE, TRAINERS] },
-  { name: 'woman_mascot', shape: blend({ [Y]: 0.75, 'young-averagemuscle-maxweight': 0.25 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }, 'female'), skin: 'young_caucasian_female', wear: [...face('brown', 'eyebrow009', 'eyelashes02'), { ...HOOD, wide: 0.56 }, ...ONESIE.slice(1), TRAINERS] }   // (the hood's opening narrower: her ears came through its edge),
+  // the log (Tung Tung Tung Sahur, a_t_log): a young man in a log costume: a bark tube from his hips to above his head, his arms out of holes at the shoulders, his face in an
+  // opening at the front, brown sleeves and trousers, boots (build.mjs make: 'log'; the game keeps the old cartoon log behind skins.js LOG_COSTUME)
+  { name: 'man_log', shape: blend({ [Y]: 0.7, 'young-averagemuscle-maxweight': 0.15, 'young-minmuscle-averageweight': 0.15 }, { 'caucasian-young': 0.5, 'asian-young': 0.25, 'african-young': 0.25 }), skin: 'young_caucasian_male', wear: [...face('brown', 'eyebrow003'), hair('short02'), LONG, legs('toigo_wool_pants'), shoes(), gloves(), { make: 'log' }] },
+  { name: 'woman_mascot', shape: blend({ [Y]: 0.75, 'young-averagemuscle-maxweight': 0.25 }, { 'caucasian-young': 0.5, 'african-young': 0.25, 'asian-young': 0.25 }, 'female'), skin: 'young_caucasian_female', wear: [...face('brown', 'eyebrow009', 'eyelashes02'), { ...SUITHOOD, wide: 0.56 }, ...ONESIE.slice(1), TRAINERS] }   // (the hood's opening narrower: her ears came through its edge),
 );
 
 // ---- a face of their own for each body: MakeHuman's face shapes (targets/<part>/<name>), mild values so nobody is a
@@ -116,6 +122,8 @@ FACES.boss = [];
 // the costumes' own faces: the operator's eyes show in the balaclava's slot (a level brow, deep-set eyes); the mascots are two ordinary young people
 FACES.man_op = F({ 'head/head-rectangular': 0.4, 'eyebrows/eyebrows-trans-down': 0.4, 'eyes/*-eye-height2-decr': 0.25, 'nose/nose-hump-incr': 0.3, 'chin/chin-width-incr': 0.4, 'neck/neck-scale-horiz-incr': 0.4 });
 FACES.man_mascot = F({ 'head/head-round': 0.35, 'cheek/*-cheek-volume-incr': 0.2, 'nose/nose-point-up': 0.25, 'nose/nose-scale-horiz-incr': 0.2, 'mouth/mouth-angles-up': 0.35, 'mouth/mouth-scale-horiz-incr': 0.2, 'eyes/*-eye-height2-incr': 0.2, 'ears/*-ear-wing-incr': 0.2 });
+// the log's wearer: a wide grin, round cheeks, eyebrows up (he is having fun in there)
+FACES.man_log = F({ 'head/head-round': 0.3, 'cheek/*-cheek-volume-incr': 0.25, 'mouth/mouth-angles-up': 0.45, 'mouth/mouth-scale-horiz-incr': 0.25, 'eyebrows/eyebrows-angle-up': 0.35, 'nose/nose-scale-horiz-incr': 0.2, 'eyes/*-eye-height2-incr': 0.2 });
 FACES.woman_mascot = F({ 'head/head-oval': 0.35, 'nose/nose-scale-horiz-decr': 0.2, 'nose/nose-point-up': 0.2, 'mouth/mouth-angles-up': 0.35, 'mouth/mouth-lowerlip-volume-incr': 0.2, 'cheek/*-cheek-bones-incr': 0.3, 'eyes/*-eye-height2-incr': 0.25, 'chin/chin-width-decr': 0.2 });
 
 // ---- hair: which style each body wears (in place of the one in its spec above). Styles with strands that show.
