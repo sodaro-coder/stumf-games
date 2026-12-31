@@ -134,6 +134,15 @@ export async function models() {
     for (const re of [...Object.values(F.names || {}), ...(F.cut || []).map((c) => c.mesh).filter(Boolean), ...Object.keys(F.parts || {})]) if (!nm.some((x) => new RegExp(re, 'i').test(x) || new RegExp(re, 'i').test(x.replace(/[\s]/g, '_')))) unmatched.push(mid + ' ' + re); }
   check('34 guns have a real model on disk at both tiers (the 553 is built in code)', gone.length === 0 && Object.keys(M.REAL_GUN).length === 34 && !M.REAL_GUN.sg553, gone.join(' ') + ' ' + Object.keys(M.REAL_GUN).length);
   check('every part the game looks for by name is in its model file', unmatched.length === 0, unmatched.join(' | '));
+  // the light files (what a soldier carries): rebuilt from the full ones by tools/guns/lowpoly.mjs. The M4's handguard and the sawed-off were shards (their outlines
+  // covered 80% and 74% of the full models' in the picture rig); measured here on the files themselves, both ways, so a part that goes missing shows too
+  { const { trisOf, deviation } = await import(new URL('../../tools/guns/lowcheck.mjs', import.meta.url)), bad = [], got = [];
+    for (const mid of ['m4a1', 'g_sawedoff', 'g_m249']) { const hi = trisOf(new URL(man[mid].files.hi, K).pathname), lo = trisOf(new URL(man[mid].files.lo, K).pathname); let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9, c0 = 1e9, c1 = -1e9; for (let i = 0; i < hi.length; i += 3) { a0 = Math.min(a0, hi[i]); a1 = Math.max(a1, hi[i]); b0 = Math.min(b0, hi[i + 1]); b1 = Math.max(b1, hi[i + 1]); c0 = Math.min(c0, hi[i + 2]); c1 = Math.max(c1, hi[i + 2]); }
+      const len = Math.max(a1 - a0, b1 - b0, c1 - c0), d = deviation(lo, hi, len, 5), e = deviation(hi, lo, len, 9); got.push(`${mid} ${lo.length / 9}/${hi.length / 9}: ${d.max.toFixed(1)} and ${e.max.toFixed(1)}`); if (!(d.max < 5 && d.p99 < 3 && e.max < 6 && e.p99 < 3.5 && lo.length < hi.length * 0.5)) bad.push(mid); }   // (a fifth and a ninth of the faces: the whole of them takes 6 s a gun; tools/guns/lowcheck.mjs prints that)
+    check('a light gun file stays on its full model: every face within 5 thousandths of the gun\'s length (about 4 mm on a rifle), nothing of the full model further than 6 from it, under half the triangles', bad.length === 0, got.join('; '));
+    const names2 = (file) => { const b = readFileSync(new URL(file, K)), n = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + n).toString('utf8')); return (j.nodes || []).filter((x) => x.mesh !== undefined).map((x) => x.name || ''); }, lost = [];
+    for (const [mid, F] of Object.entries({ ak_tactical: M.realFit('ak_tactical') })) for (const re of Object.keys(F.parts || {})) if (!names2(man[mid].files.lo).some((x) => new RegExp(re, 'i').test(x))) lost.push(mid + ' ' + re);
+    check('the light AK keeps the meshes its per-part fixes look for (the pale butt pad and receiver end were only fixed on the full file)', lost.length === 0, lost.join(' | ')); }
 }
 
 export async function wiring() {
