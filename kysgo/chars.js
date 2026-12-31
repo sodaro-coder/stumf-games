@@ -162,7 +162,7 @@ const HAT_UP = 0.11, HAT_BACK = 0.03, HAT_FIT = 0.94;
 // where the head is as wide as the rim (higher up, where the skull narrows, it reads as floating): a cap's rim and a
 // toque's band a finger above the brows, a cone's brim there too with the head inside it, a beret as a soft cap over the
 // crown (it was a flat disc), a headset's cups on the ears, curlers in the hair.
-const PHAT = { cap: [0.036, -0.022, 0.95], toque: [-0.002, -0.025, 1.1], cone: [0.002, -0.035, 1.18], beret: [-0.081, -0.035, 0.73, 1.33, 0.81], headset: [0.127, -0.02, 0.76], curlers: [0.005, -0.035, 0.8, 1, 1], ...(globalThis.__PHAT || {}) }, PHAT0 = [0, 0, 1];
+const PHAT = { cap: [0.036, -0.022, 0.95], toque: [-0.002, -0.025, 1.1], cone: [0.002, -0.035, 1.18], beret: [-0.081, -0.035, 0.73, 1.33, 0.81], headset: [0.127, -0.02, 0.76], curlers: [0.036, -0.022, 0.95], ...(globalThis.__PHAT || {}) }, PHAT0 = [0, 0, 1];
 const HUMAN_HATS = new Set(['balaclava', 'helmet', 'shemagh', 'none', undefined]);
 // A costume that is a person in ordinary clothes with their own hat or hair (a cardigan and curlers, chef's whites), or
 // in nothing but a pair of trunks. They used to be the armoured soldier painted in the costume's colours, which read as
@@ -1826,12 +1826,18 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
   const c = L.hatColor || '#333', parts = [];
   const add = (geo, col, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
     geo.applyMatrix4(_m.compose(_v.set(x, y, z), _q.setFromEuler(new THREE.Euler(rx, ry, rz)), _s.set(sx, sy, sz)));
-    const n = geo.attributes.position.count, cc = new THREE.Color(col), arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) arr.set([cc.r, cc.g, cc.b], i * 3);
+    const n = geo.attributes.position.count, cc = new THREE.Color(col), arr = new Float32Array(n * 3); { const lum = 0.2126 * cc.r + 0.7152 * cc.g + 0.0722 * cc.b; if (lum > 0.6) cc.multiplyScalar(0.6 / lum); }   // (white hats glowed in sun, like white cloth: people.js WHITE_MAX)
+    for (let i = 0; i < n; i++) arr.set([cc.r, cc.g, cc.b], i * 3);
     geo.setAttribute('color', new THREE.BufferAttribute(arr, 3)); parts.push(geo.index ? geo.toNonIndexed() : geo);
   };
   switch (L.hat) {
     case 'bun': add(new THREE.CapsuleGeometry(0.075, 0.24, 3, 8), c, -0.14, 0.14, 0, 0, 0, 0.1, 1, 1, 0.8); add(new THREE.CapsuleGeometry(0.075, 0.24, 3, 8), c, 0.14, 0.14, 0, 0, 0, -0.1, 1, 1, 0.8); break;
     case 'swirl': for (let k = 0; k < 3; k++) add(new THREE.TorusGeometry(0.11 - k * 0.028, 0.048 - k * 0.009, 6, 14), c, 0, 0.3 + k * 0.07, 0, Math.PI / 2); add(new THREE.ConeGeometry(0.035, 0.09, 8), c, 0.01, 0.52, 0); break;
+    case 'curlers': if (personHead) {   // rollers set in rows over the skull, each with its hair wound round it (they were five loose bars floating over the head)
+        const hc = (L.person && L.person.tint && L.person.tint.hair) || (L.face && L.face.hairColor) || '#cfcfd4', R = 0.129;
+        for (const [ph, ths] of [[-0.86, [-0.4, 0.4]], [-0.26, [-0.8, 0, 0.8]], [0.36, [-0.8, 0, 0.8]], [0.98, [-0.4, 0.4]]]) for (const th of ths) for (const [rr, len, col] of [[0.018, 0.07, c], [0.0225, 0.05, hc]]) {
+          const g = new THREE.CylinderGeometry(rr, rr, len, 14); g.rotateZ(Math.PI / 2); g.translate(0, R, 0); g.rotateZ(-th); g.rotateX(ph); add(g, col, 0, 0.212, 0); }
+        break; }
     case 'curlers': for (let k = 0; k < 5; k++) add(new THREE.CylinderGeometry(0.026, 0.026, 0.1, 8), c, -0.09 + k * 0.045, 0.3, 0.01 - (k % 2) * 0.04, Math.PI / 2); break;
     case 'beak': add(new THREE.ConeGeometry(0.045, 0.16, 8), c, 0, 0.13, -0.17, -Math.PI / 2); break;
     case 'stem': add(new THREE.CylinderGeometry(0.016, 0.022, 0.12, 6), c, 0.01, 0.33, 0, 0, 0, -0.2); break;
@@ -1860,6 +1866,11 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
         add(new THREE.BoxGeometry(0.1, 0.07, 0.022), fur, 0, 0.262, -0.137, -0.08);                                             // the front flap
         add(new THREE.CylinderGeometry(0.014, 0.014, 0.008, 10), '#b08a3a', 0, 0.262, -0.151, Math.PI / 2);                     // the badge
         break; }
+      if (personHead) {   // a chef's toque on a person's head: a straight band round the brow, the tall crown swelling out above it and domed over, turned as one smooth shape (it was a 14-sided drum under a squashed ball)
+        const pr = [[0.098, 0.232], [0.1, 0.236], [0.1, 0.3], [0.098, 0.306], [0.104, 0.32], [0.118, 0.37], [0.13, 0.43], [0.134, 0.47], [0.128, 0.505], [0.108, 0.535], [0.07, 0.552], [0.03, 0.558], [0, 0.56]].map(([r, y]) => new THREE.Vector2(r, y));
+        add(new THREE.LatheGeometry(pr, 32), c, 0, -0.03, 0.005, 0, 0, 0, 0.88, 0.93, 0.94);
+        for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; add(new THREE.CapsuleGeometry(0.007, 0.12, 3, 6), c, Math.sin(a) * 0.104, 0.342, 0.005 + Math.cos(a) * 0.111, 0.07 * Math.cos(a), 0, -0.07 * Math.sin(a)); }   // its pleats
+        break; }
       add(new THREE.CylinderGeometry(0.115, 0.1, 0.12, 14), c, 0, 0.3, 0); add(new THREE.SphereGeometry(0.14, 14, 9), c, 0, 0.4, 0, 0, 0, 0, 1, 0.6, 1); break;   // tall chef's hat
     case 'bob': if (onHead) {   // a shell of hair open at the face (the opening is 46 degrees either side of straight ahead), with its inside closed so no gap shows at the cheeks
         const shell = () => new THREE.SphereGeometry(0.15, 16, 10, Math.PI * 1.5 + 0.8, Math.PI * 2 - 1.6, 0, Math.PI * 0.74);
@@ -1868,12 +1879,16 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
       } else add(new THREE.SphereGeometry(0.15, 14, 10), c, 0, 0.16, 0.025, 0, 0, 0, 1.05, 1, 1.05); if (!onHead) add(new THREE.BoxGeometry(0.2, 0.05, 0.06), c, 0.03, 0.24, -0.11, 0, 0, -0.25); break;   // can I speak to your manager
     case 'dunce': add(new THREE.ConeGeometry(0.125, 0.52, 16), c, 0, 0.47, 0.01); add(new THREE.TorusGeometry(0.122, 0.018, 6, 18), '#e8b820', 0, 0.22, 0.01, Math.PI / 2);   // hazmat hood visor + a dunce cap; purely cosmetic (hitboxes are fixed boxes in weapons.js)
       add(new THREE.BoxGeometry(onHead ? 0.17 : 0.2, onHead ? 0.07 : 0.09, 0.03), '#1c2a30', 0, onHead ? 0.195 : 0.14, onHead ? -0.128 : -0.155); break;
-    case 'cone': add(new THREE.ConeGeometry(0.11, 0.32, 14), c, 0, 0.38, 0); add(new THREE.CylinderGeometry(0.08, 0.09, 0.03, 14), '#ffffff', 0, 0.36, 0); add(new THREE.BoxGeometry(0.26, 0.02, 0.26), c, 0, 0.22, 0); break;
-    case 'beret': add(new THREE.SphereGeometry(0.14, 14, 8), c, 0.02, 0.29, 0, 0, 0, 0.18, 1.12, 0.32, 1.1); break;
+    case 'cone': add(new THREE.ConeGeometry(0.11, 0.32, 28), c, 0, 0.38, 0); add(new THREE.CylinderGeometry(0.08, 0.09, 0.03, 28), '#ffffff', 0, 0.36, 0); add(new THREE.BoxGeometry(0.26, 0.02, 0.26), c, 0, 0.22, 0); break;
+    case 'beret': add(new THREE.SphereGeometry(0.14, 28, 14), c, 0.02, 0.29, 0, 0, 0, 0.18, 1.12, 0.32, 1.1); break;
     case 'shemagh': if (L.plain) break; add(new THREE.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), c, 0, 0.17, 0.005, 0, 0, 0, 1.04, 1, 1.06); add(new THREE.BoxGeometry(0.25, 0.085, 0.07), c, 0, 0.075, -0.115); add(new THREE.BoxGeometry(0.13, 0.2, 0.03), c, 0.02, 0.0, 0.13, 0.25, 0, 0.1); break;   // head wrap, face cloth, tail down the back
     case 'helmet': if (L.plain && !L.human) break; add(new THREE.SphereGeometry(0.155, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), c, 0, 0.17, 0.01, 0, 0, 0, 1.06, 0.92, 1.12); add(new THREE.CylinderGeometry(0.165, 0.17, 0.03, 16), c, 0, 0.17, 0.01, 0, 0, 0, 1, 1, 1.08);
       if (L.visor) add(new THREE.BoxGeometry(0.23, 0.07, 0.025), '#0e1014', 0, 0.13, -0.16, 0.12); break;
-    case 'cap': add(new THREE.SphereGeometry(0.135, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), c, 0, 0.22, 0); add(new THREE.CylinderGeometry(0.1, 0.1, 0.014, 14), c, 0, 0.26, -0.11, 0, 0, 0, 1.05, 1, 1.1); break;
+    case 'cap': if (personHead) {   // a ball cap on a person's head: a round crown that comes down to the brow, a curved peak, a button on top (it was a 14-sided shell and a flat disc)
+        add(new THREE.SphereGeometry(0.135, 32, 12, 0, Math.PI * 2, 0, Math.PI * 0.47), c, 0, 0.212, 0, 0, 0, 0, 0.97, 0.97, 1.05);
+        { const pk = new THREE.CylinderGeometry(0.105, 0.105, 0.012, 28, 1, false, Math.PI * 0.5, Math.PI), P = pk.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); P.setY(i, P.getY(i) - 0.9 * x * x - 0.12 * Math.max(0, -z)); } pk.computeVertexNormals(); add(pk, c, 0, 0.228, -0.1, 0, 0, 0, 0.92, 1, 1.3); }
+        add(new THREE.SphereGeometry(0.014, 10, 6), c, 0, 0.343, 0, 0, 0, 0, 1, 0.5, 1); break; }
+      add(new THREE.SphereGeometry(0.135, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), c, 0, 0.22, 0); add(new THREE.CylinderGeometry(0.1, 0.1, 0.014, 14), c, 0, 0.26, -0.11, 0, 0, 0, 1.05, 1, 1.1); break;
     default: break;
   }
   if (L.eyes && onHead) for (const sd of [-1, 1]) { add(new THREE.SphereGeometry(0.036, 10, 7), '#ffffff', sd * 0.046, 0.278, -0.098); add(new THREE.SphereGeometry(0.017, 8, 5), '#111111', sd * 0.046, 0.274, -0.131); }
@@ -1881,7 +1896,7 @@ function hat(head, L, onHead = false, personHead = false) {   // onHead: on a ba
   if (!parts.length) return;
   let n = 0; for (const p of parts) n += p.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
-  for (const p of parts) { p.computeVertexNormals(); const k = p.attributes.position.count; pos.set(p.attributes.position.array, o * 3); nor.set(p.attributes.normal.array, o * 3); col.set(p.attributes.color.array, o * 3); o += k; }
+  for (const p of parts) { if (!p.attributes.normal) p.computeVertexNormals(); const k = p.attributes.position.count; /* each shape keeps its own round normals: recomputed corner by corner, every hat was a faceted block */ pos.set(p.attributes.position.array, o * 3); nor.set(p.attributes.normal.array, o * 3); col.set(p.attributes.color.array, o * 3); o += k; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   head.add(new THREE.Mesh(g, hatMat));
   if (L.hat === 'dunce') head.add(betaTag());
