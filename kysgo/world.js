@@ -609,11 +609,12 @@ export function litPatch(mat, kind = 'dyn') {
 		${LIGHTS_BEGIN ? '' : 'reflectedLight.directDiffuse *= litSun; reflectedLight.directSpecular *= litVis;'}
 		// lampInfo.y: a map kept as live (AS_LIVE, the club): its props under the roof keep the sky live gave them. The bake counts the club's whole floor as
 		// roofed (sky visibility near 0), so the roller shutter and pots restored from live drew near black where live's were grey-green (bodies keep the bake)
+		// (the sky in their reflections alone brings the shutter back; 40% of the sky light as well made the lamp post beside it a pale lilac: rig Ultra post 88/60/100 vs live 40/29/49, now 61/42/72, shutter unchanged)
 		float litLive = 0.0;
 		#ifndef KYS_BODY
 		litLive = lampInfo.y;
 		#endif
-		reflectedLight.indirectDiffuse *= litAo * mix(mix(1.0, litBk.a * 2.0, bakeOn), 1.0, 0.4 * litLive);
+		reflectedLight.indirectDiffuse *= litAo * mix(1.0, litBk.a * 2.0, bakeOn);
 		float litOpen = 1.0;
 		if (prInfo.z > 0.5) {   // light probes: the baked sky openness + bounce colour around this point, interpolated
 			vec4 pr = texture2D(prTex, vWP.xz * prInfo.xy + 0.5 * prInfo.xy);

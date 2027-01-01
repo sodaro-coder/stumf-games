@@ -44,5 +44,7 @@ export default async function () {
     const PJ = readFileSync(new URL('people.js', K), 'utf8'), PM = readFileSync(new URL('../tools/people/people.mjs', K), 'utf8'), BM = readFileSync(new URL('../tools/people/build.mjs', K), 'utf8');
     check('a dress\'s inside (its back faces) and its pale underlayer are drawn as a dark slip, at every level (the printed inside and the pink underlayer showed between the knees in the floor emotes)', /const LINING = 'if \(!gl_FrontFacing\)/.test(PJ) && /lining: part\.name === 'dress'/.test(PJ) && /map \+= LINING \+ LINING_UV/.test(PJ) && /if \(vPI\.y > 5\.0\) \{ \$\{LINING/.test(PJ));
     check('the grandma\'s halter dress keeps the skin under its armholes (openTop: the torso there was taken away and showed as holes) and the tier hems are not drawn as black lines', /toigo_dress_with_tiered_skirt', as: 'dress', drape: \{ mid: 1 \}, openTop: 25 \}/.test(PM) && /it\.openTop !== undefined/.test(BM) && /const HEM_UP = /.test(PJ));
+    const WJ = readFileSync(new URL('world.js', K), 'utf8');
+    check('club (kept as live): props under its roof get back the sky in their reflections only, not 40% of the sky light too (the lamp post by the shutter stood pale lilac; rig Ultra post 88/60/100, live 40/29/49, now 61/42/72)', /litOpen = mix\(litOpen, 1\.0, litLive\);/.test(WJ) && !/0\.4 \* litLive/.test(WJ));
   } finally { globalThis.fetch = real; globalThis.createImageBitmap = cib; G.graspSync(false); M.setModelQuality(1); }
 }
