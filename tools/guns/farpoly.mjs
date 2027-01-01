@@ -14,7 +14,7 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ?
 const GAME = arg('game', 'kysgo'), ONLY = arg('only', ''), RATIO = +arg('ratio', 0.1), TMIN = +arg('min', 500), TMAX = +arg('max', 1500);
 const HIDE = { deagle: /^Bullet$/ };   // (models.js REAL_FIT hideMat)
 export const MIN = { g_mp7: 1200 };   // guns whose thin stock rods fold away at the usual budget (the MP7's stock plate hung in the air at 500)
-export const PARTS = { ak_tactical: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 } } };   // (models.js REAL_FIT parts without `rear`, by node name: colour times k, metal and roughness set; tests check it matches)
+export const PARTS = { ak_tactical: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^magazine_ak': { k: 0.5, rough: 0.4, tp: 1 } } };   // (models.js REAL_FIT parts without `rear`, by node name: colour times k, metal and roughness set; tests check it matches)
 const TP = [0.5, 0.55, 0.55];   // (models.js TP_GUN: metalness at most, reflection share, roughness at least)
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), srgb = (c) => Math.round(255 * Math.min(1, c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
 async function pictures(G) {   // each image of the file as RGBA pixels
@@ -39,7 +39,7 @@ export async function buildFar(id, loFile, outFile, dry = false, auto = null) {
         let sr = 0, sg = 0, sb = 0, k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const px = Math.min(pic.w - 1, Math.max(0, Math.floor(u * pic.w) + dx)), py = Math.min(pic.h - 1, Math.max(0, Math.floor(v * pic.h) + dy)), o = (py * pic.w + px) * 4; sr += lin(pic.d[o] / 255); sg += lin(pic.d[o + 1] / 255); sb += lin(pic.d[o + 2] / 255); k++; }
         r = sr / k; g = sg / k; b = sb / k; }
       let ro = rf, me = mf; if (mpic && uv) { let u = uv[i * 2] % 1, v = uv[i * 2 + 1] % 1; if (u < 0) u += 1; if (v < 0) v += 1; const o = (Math.min(mpic.h - 1, Math.floor(v * mpic.h)) * mpic.w + Math.min(mpic.w - 1, Math.floor(u * mpic.w))) * 4; ro *= mpic.d[o + 1] / 255; me *= mpic.d[o + 2] / 255; }   // (glTF: green roughness, blue metal, not sRGB)
-      ro *= Math.max(rf, TP[2]) / (rf || 1); me *= Math.min(mf, TP[0]) / (mf || 1); if (PF) { const k = PF.k ?? 1; r *= k; g *= k; b *= k; if (PF.metal !== undefined) me = PF.metal; if (PF.rough !== undefined) ro = Math.max(PF.rough, TP[2]); }   // as models.js realMat sets a third-person gun: the factors limited (metal at most 0.5, roughness at least 0.55), the maps times them
+      ro *= Math.max(rf, TP[2]) / (rf || 1); me *= Math.min(mf, TP[0]) / (mf || 1); if (PF) { const k = PF.k ?? 1; r *= k; g *= k; b *= k; if (PF.metal !== undefined) me = PF.metal; if (PF.rough !== undefined) ro = PF.rough; }   // (a part's own roughness wins over the floor, as models.js sets it after realMat)   // as models.js realMat sets a third-person gun: the factors limited (metal at most 0.5, roughness at least 0.55), the maps times them
       C.push(srgb(r * bc[0]), srgb(g * bc[1]), srgb(b * bc[2]), 255); MR.push(ro, me); }
     for (let t = 0; t < idx.length; t += 3) { const a = base + idx[t], b = base + idx[t + 1], c = base + idx[t + 2]; T.push(a, b, c);
       const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2], ar = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;

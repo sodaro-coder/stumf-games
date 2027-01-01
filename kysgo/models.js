@@ -1162,7 +1162,7 @@ export const REAL_NADE = { he: 'frag', smoke: 'g_smoke', flash: 'g_flash', molot
 // has only as a shell inside a bigger mesh: every connected piece of the meshes matching `mesh` whose box lies inside
 // `box` ([d0, d1, h0, h1] as fractions of the model's own box: d from the butt forward, h from the top down; measured
 // with harness guns_comp.mjs) becomes that part. Parts: mag, bolt, slide, pump, cyl (a revolver's cylinder).
-const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: { cut: [{ part: 'mag', mesh: '^part_2_', box: [0.42, 0.55, 0.38, 1.01] }] }, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^ak body': { rear: 0.3 } } },
+const REAL_FIT = { ar15: { dy: -0.004 }, m4a1: { cut: [{ part: 'mag', mesh: '^part_2_', box: [0.42, 0.55, 0.38, 1.01] }] }, ak_tactical: { parts: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^magazine_ak': { k: 0.5, rough: 0.4, tp: 1 }, '^ak body': { rear: 0.3 } } },
   aks: { names: { mag: 'magazine_0$' } }, mp5: { cut: [{ part: 'mag', mesh: 'Reciever', box: [0.59, 0.76, 0.28, 1.01] }] }, deagle: { hideMat: '^Bullet$', names: { mag: '^(Magazine|MagazineBase|BaseInside)_low' } }, shotgun_m4: {},
   shotgun_870: { cut: [{ part: 'pump', box: [0.62, 0.84, 0.2, 0.46] }] }, sniper: {}, g_bizon: { cut: [{ part: 'mag', box: [0.54, 0.94, 0.32, 0.68] }] }, g_p90: { cut: [{ part: 'mag', box: [0.47, 0.76, -0.01, 0.06] }] },
   g_r8: { cut: [{ part: 'cyl', box: [0.39, 0.6, 0.33, 0.55] }] } };   // (and per-model nudges in metres after the automatic fit)
@@ -1298,7 +1298,9 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
     src.traverse((o) => { if (o.isMesh) { o.castShadow = !hands; o.frustumCulled = !hands; } });   // a gun in a third-person hand is culled with its own bounds (it was drawn every frame wherever its holder stood, into the shadow map too); the first-person one never
     if (tw.hideMat) { const re = new RegExp(tw.hideMat); src.traverse((o) => { if (o.isMesh && re.test(o.material.name || '')) o.visible = false; }); }   // a display piece that came with the file: the Deagle's loose cartridge hung in the air under the barrel
     // per-part fixes (REAL_FIT parts): the AK's butt pad is mapped onto a pale, fully metallic patch of the atlas and read
-    // as a white block; it is black rubber
+    // as a white block; it is black rubber. The AK's bakelite magazine (tp: others' hands only; the first-person gun keeps the file's
+    // own glossy values, lit apart) is painted orange in the file and with the third-person roughness floor read as a flat red
+    // block in sun at every distance: half the colour and its own gloss (0.4), so it is dark bakelite with a highlight, as close up
     src.traverse((o) => { if (o.isMesh) o.material = realMat(o.material, hands); });
     for (const [re, f] of Object.entries(tw.parts || {})) src.traverse((o) => { if (o.isMesh && new RegExp(re).test(o.name) && f.rear && !o.geometry.userData.rear) {
       // the AK's receiver end (rear trunnion and dust cover lip) is painted pale grey in the file: the faces at the back of
@@ -1309,7 +1311,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
       for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); if (zs[i] > cut && v.z > 0.35) col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = f.rear; }
       ge.setAttribute('color', new THREE.BufferAttribute(col, 3)); ge.userData.rear = true; } });
     for (const [re, f] of Object.entries(tw.parts || {})) src.traverse((o) => { if (o.isMesh && new RegExp(re).test(o.name) && f.rear && !o.material.vertexColors) { const m = o.material.clone(); m.vertexColors = true; m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; }   // (its own copy: the file's one material is shared by every mesh, and vertex colours on it turned every other part, the magazine too, black, having no colour attribute)
-      if (o.isMesh && new RegExp(re).test(o.name) && !f.rear) { const m = o.material.clone(); m.color.multiplyScalar(f.k ?? 1); if (f.metal !== undefined) { m.metalness = f.metal; m.metalnessMap = null; } if (f.rough !== undefined) { m.roughness = f.rough; m.roughnessMap = null; } m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } });
+      if (o.isMesh && new RegExp(re).test(o.name) && !f.rear && !(f.tp && hands)) { const m = o.material.clone(); m.color.multiplyScalar(f.k ?? 1); if (f.metal !== undefined) { m.metalness = f.metal; m.metalnessMap = null; } if (f.rough !== undefined) { m.roughness = f.rough; m.roughnessMap = null; } m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } });
     g.add(F); g.updateMatrixWorld(true);
     if (cg) realAnchors(g, F, mid, cg, R.anchors, R.hands);
     if (cg) { realSights(g, F, mid); sockets(g); }   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
