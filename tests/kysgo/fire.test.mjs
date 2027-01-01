@@ -1,0 +1,38 @@
+// The firing hand as in real life, on every real gun with a pistol grip (the model files, read without a screen; measured on the posed skin, firemeasure.mjs):
+// the palm on the grip, the middle, ring and little fingers wrapped round its front with their ends on the far side, the thumb's end over on the far side; the trigger
+// finger on the trigger while the gun is up in the aim, laid along the frame above the guard at the low ready, never standing off the gun. Stock-wrist guns (Nova, MAG-7,
+// sawed-off, Zeus: no pistol grip) and the P90 (its grip is the bar between two holes in the stock) keep their own holds and are left out of the wrap.
+import { check } from './env.mjs';
+import { readFileSync, existsSync } from 'node:fs';
+const K = new URL('../../kysgo/', import.meta.url);
+export default async function () {
+  console.log('fire: the firing hand wraps the pistol grip, the trigger finger on the trigger only in the aim');
+  const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
+  const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K)), D = await import(new URL('data.js', K)), PP = await import(new URL('people.js', K)), G = await import(new URL('grasp.js', K)), FM = await import('./firemeasure.mjs');
+  const real = globalThis.fetch, cib = globalThis.createImageBitmap, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  globalThis.fetch = async (u) => { try { if (!/^(chars\.(json|bin)|models\/)/.test(String(u))) return { ok: false }; const f = new URL(String(u), K); if (!existsSync(f)) return { ok: false }; const b = readFileSync(f); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
+  const GLB = await import(new URL('glb.js', K)); GLB.forgetModels(); M.forgetRealGuns(); M.setModelQuality(1); G.graspSync(true);
+  try {
+    C.loadChars(false); for (let k = 0; k < 200 && !C.charsReady(); k++) await sleep(20); await PP.loadPerson('man_tee', 0);
+    if (!C.charsReady() || !PP.personReady('man_tee', 0)) { check('the person loads without a screen', false); return; }
+    const sc = new THREE.Scene(), look = { ...S.AGENT_BY_ID.a_t_gamer.look, lod: 0 }, dt = 1 / 60, mm = (x) => (x * 1000).toFixed(0), rows = [];
+    for (const w of D.WEAPONS.filter((x) => M.REAL_GUN[x.id])) { const p = C.makeSoldier({ ...look }, 'T', true); sc.add(p.g); M.setTpGun(p, w.id, null); let gm = null; for (let k = 0; k < 150; k++) { await sleep(10); gm = p.tpGun.children[0]; if (gm && gm.userData.real) break; }
+      if (!gm || !gm.userData.hand) { sc.remove(p.g); continue; } const H = gm.userData.hand, step = (o) => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, ...o }); };
+      for (let k = 0; k < 60; k++) step({}); sc.updateMatrixWorld(true); const lo = FM.firingLook(THREE, G, p, gm);
+      for (let k = 0; k < 60; k++) step({ aim: 1 }); sc.updateMatrixWorld(true); const up = FM.firingLook(THREE, G, p, gm);
+      rows.push({ id: w.id, wrist: !!H.wrist || w.id === 'p90', lo, up }); sc.remove(p.g); }
+    check('every real gun measured at the low ready and in the aim', rows.length >= 34 && rows.every((r) => r.lo && r.up), `${rows.length} guns`);
+    const pg = rows.filter((r) => !r.wrist), F = (r) => r.up.fingers;
+    // ---- the wrap, per gun (in the aim)
+    for (const r of pg) { const f = F(r), wr = ['Middle', 'Ring', 'Pinky'], far = wr.filter((k) => !(f[k].side < (k === 'Middle' ? 0.002 : 0))), pad = Math.max(f.Middle.pad, f.Ring.pad), pk = f.Pinky.pad, ah = Math.max(r.up.ahead.Middle, r.up.ahead.Ring);
+      check(`${r.id}: the firing hand wraps the pistol grip: palm on it (its nearest fifth within 8 mm), middle and ring fingers' flesh on it (within 4 mm; the little finger 12), their ends round the front on the far side, their middle joints across the front (within 2.2 cm ahead of the measured edge; they wrapped the air or the magazine 2.4 to 3.5 cm ahead), the thumb's end over on the far side`,
+        r.up.palm <= 0.008 && pad <= 0.004 && pk <= 0.012 && !far.length && ah <= 0.022 && f.Thumb.side < -0.0005,
+        `palm ${mm(r.up.palm)} mm, pads ${mm(f.Middle.pad)}/${mm(f.Ring.pad)}/${mm(pk)} mm, ends across ${wr.map((k) => (f[k].side * 100).toFixed(1)).join('/')} cm (- far side), middle joints ${(r.up.ahead.Middle * 100).toFixed(1)}/${(r.up.ahead.Ring * 100).toFixed(1)} cm ahead, thumb ${(f.Thumb.side * 100).toFixed(1)} cm across`); }
+    // ---- the trigger finger, per gun
+    for (const r of rows) { const a = r.up.fingers.Index, b = r.lo.fingers.Index;
+      check(`${r.id}: the trigger finger: in the aim its end in the guard on the trigger (within 2.6 cm of the guard's middle, 4 cm on the stock-wrist guns whose hand sits further back, and on a pistol grip within 1.5 cm of the gun's middle: not laid along the outside of the guard); at the low ready along the frame (pad 2.5 cm or more from the trigger, its flesh on the gun: within 4 mm; pointing within 45 degrees of the bore, not up into the air)`,
+        a.trig <= (r.wrist && r.id !== 'p90' ? 0.04 : 0.026) && (r.wrist || Math.abs(a.side) < 0.015) && b.trig >= 0.025 && b.flesh <= 0.004 && Math.abs(b.ang) <= 45,
+        `aim: end ${mm(a.trig)} mm from the trigger, ${(a.side * 100).toFixed(1)} cm across; low ready: ${mm(b.trig)} mm from it, flesh ${mm(b.flesh)} mm off the gun, pointing ${b.ang.toFixed(0)} degrees (+ up)`); }
+  } finally { GLB.forgetModels(); M.forgetRealGuns(); globalThis.fetch = real; globalThis.createImageBitmap = cib; M.setModelQuality(1); G.graspSync(false); }
+}

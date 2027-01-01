@@ -891,7 +891,7 @@ function curlHand(r, side, amt, relaxed = false) {
     const ax = _cT.crossVectors(td, want), sn = ax.length(); if (sn > 1e-4) turnWorld(th, ax.multiplyScalar(1 / sn), Math.min(Math.asin(Math.min(1, sn)), 0.3 + 0.2 * (1 - open)));
   }
 }
-// The trigger finger: laid straight along the frame above the trigger guard; on the trigger only while firing.
+// The trigger finger on a built stand-in gun: laid straight along the frame above the trigger guard; on the trigger while aiming or firing.
 const _tf = new THREE.Vector3(), _tg2 = new THREE.Vector3();
 function triggerFinger(r, fire) {
   const B = r.bones, i1 = B.RightHandIndex1, i2 = B.RightHandIndex2, i3 = B.RightHandIndex3, gd = r._gd; if (!i1 || !i2 || !gd || !i1.userData.q0) return;
@@ -1069,7 +1069,7 @@ const CAL = new Map();
 // head, collar bone and back go to the stock (flexN 0.8, clav 0.3: guns with sights low over an in-line stock, the M4A1-S, SCAR, MP7, M249, Negev, MP9, AUG, need the cheek down on the stock and the shoulder shrugged up to it; at 0.5 / 0.2 the eye stood 4 to 7 cm over their sights and the gun read as held low, away from the face); ride: the pocket's share of the shoulder's shrug; toe: a high-sighted gun mounts by the toe of its plate;
 // r*: the firing palm on the grip (right, up, forward of the socket; its line; wrist give; elbow flare); l*: the support hand (palm's angle round the
 // handguard, sideways wrist bend, elbow, knuckle's place, reach as a share of the arm, how much a short reach turns the body); cup: a holding knuckle's least bend
-export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.8, clav: 0.3, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.15, lphiLo: 0.05, lphiHi: 0.5, lext: 0.07, lextMax: 0.33, lsoft: 0.9, lgap: 0.011, lrad: 0.65, ltip: 0.5, lsig: 0, ldev: 0.25, lpx: -0.16, lk: -0.4, lkB: 0.9, lfan: 0.25, helix: 0.35, iter: 6, lreach: 0.95, lreachUp: 0.006, lreachMax: 0.3, lblade: 1.3, cup: 0.45, hipUp: 0.14, rpx: 0.03, kgap: 0.019, kgapL: 0.02, rphi: 0.32, rtx: 0.3, rnz: 0.33, ptx: -0.05, lkG: 0.9, kiL: 0.002, vdrop: 0.026, vblade: 8, lhinge: 0.4, lix: 0.008, lpk: 0.022 };
+export const HT = { px: 0.075, py: 0, liftLo: -0.025, liftHi: 0.022, inbHi: 0.018, rollN: 0.36, flexN: 0.8, clav: 0.3, rollS: 0.1, ride: 0.4, toe: 0.03, sq: 0, rx: 0.028, ry: -0.004, rz: -0.03, rfx: -0.12, rfy: -0.1, rst: 0.2, flare: 0.4, lphi: 0.15, lphiLo: 0.05, lphiHi: 0.5, lext: 0.07, lextMax: 0.33, lsoft: 0.9, lgap: 0.011, lrad: 0.65, ltip: 0.5, lsig: 0, ldev: 0.25, lpx: -0.16, lk: -0.4, lkB: 0.9, lfan: 0.25, helix: 0.35, iter: 6, lreach: 0.95, lreachUp: 0.006, lreachMax: 0.3, lblade: 1.3, cup: 0.45, hipUp: 0.14, rpx: 0.03, rbk: 0.015, rdn: 0.01, rph0: -0.15, kgap: 0.019, kgapL: 0.02, rphi: 0.32, rtx: 0.3, rnz: 0.33, ptx: -0.05, lkG: 0.9, kiL: 0.002, vdrop: 0.026, vblade: 8, lhinge: 0.4, lix: 0.008, lpk: 0.022 };
 function bodyCal(r) {
   let key = '', first = null; r.root.traverse((o) => { if (o.isSkinnedMesh && o.geometry.attributes.skinIndex && !first) { first = o; key = o.geometry.uuid; } });
   let c = CAL.get(key); if (c) return c;
@@ -1462,11 +1462,12 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   if (r.human && !r.dead && !emote && gm) {   // the hands close round what they hold, like a person's grip
     // a real gun model (its grip measured: models/manifest.json hands): each finger is folded onto the gun's own surface (grasp.js); the firing hand first, so the other can lie over its fingers on a pistol. The built stand-in guns keep the fold round a bar below
     const gg = r.restGrip && !swap && r.graspGun === gm && gm.userData.hand ? gm : null, fireK = Math.max(0, Math.min(1, ((r.aimK || 0) - 0.75) / 0.2)), Hd = gg ? gm.userData.hand : null;
-    const gR = !!(gg && r.wrapR) && graspHand(r, 'Right', gm, { trigger: r._gun === gm ? fireK : 0, trig: Hd ? gm.localToWorld(V().set(0.004 / gm.scale.x, Hd.trig[0], Hd.trig[1])) : null });
+    const trK = r._gun === gm ? Math.max(fireK, clamp(((r.hA || 0) - 0.35) / 0.45, 0, 1)) : 0;   // the trigger finger: on the trigger while the gun is up in the aim or firing, along the frame otherwise (low ready, running, reloading: holdGun's r.hA)
+    const gR = !!(gg && r.wrapR) && graspHand(r, 'Right', gm, { trigger: trK, trig: Hd ? gm.localToWorld(V().set(0.004 / gm.scale.x, Hd.trig[0], Hd.trig[1])) : null });
     const gL = !!(gg && r.wrapL) && graspHand(r, 'Left', gm, { obs: r.wrapL.onHand && gR ? r.grasp.Right.bars : null, together: !!r.wrapL.bar, hinge: r.wrapL.bar ? HT.lhinge : 0 });
     if (gL) { /* closed on the gun */ } else if (r.restGrip && r.wrapL && !swap) wrapHand(r, 'Left', r.wrapL); else if ((tg.userData || {}).cat !== 'knife') curlHand(r, 'Left', 0.55);
     if (gR) { /* closed on the gun */ } else if (r.restGrip && r.wrapR && !swap) wrapHand(r, 'Right', r.wrapR); else if (r.restGrip) curlHand(r, 'Right', 0.95);
-    if (!gR && r._gd && r._gun === gm && !swap && r.wrapR) triggerFinger(r, fireK);   // off the trigger until he fires
+    if (!gR && r._gd && r._gun === gm && !swap && r.wrapR) triggerFinger(r, trK);   // (the built stand-in guns: the same rule)
   }
   r.restGrip = false; r.wrapL = r.wrapR = null; r.graspGun = null;
   if (r.reloadT > 0) { r.reloadT -= dt; if (r.reloadT <= 0 && r.holdKeep) r.holdKeepT = HOLD_KEEP_T; }
@@ -1577,7 +1578,7 @@ function holdGun(r, cat, tg, gm, dt, pitch, aim, crouch, prone) {
   const Hd = gm.userData.hand, hlR = B.RightHandMiddle1 ? B.RightHand.getWorldPosition(_t2).distanceTo(B.RightHandMiddle1.getWorldPosition(_t4)) : 0.1; r.graspGun = gm;
   if (r.snapGun !== gm) { r.snapGun = gm; r.snapR = r.snapL = 0; r.lkT = undefined; r.lkLock = false; }
   if (Hd) {   // the real model's own grip (models/manifest.json hands, measured by tools/guns/holds.mjs): the middle finger's knuckle goes on the grip's right side directly under the trigger guard, so the middle, ring and little fingers wrap the grip below the guard and the index lies along the frame beside it; the hand's line runs forward, tipped down by a third of the grip's rake (the wrist of a stock is taken from above and behind, a pistol grip from straight behind) and 17 degrees outward, the palm turned to face forward as well as in: the heel and the web of the hand come round behind the grip and the thumb can cross to its far side (a palm laid flat on the grip's side left the thumb nowhere to go)
-    const mk = gm.localToWorld(V().set(0, Hd.mk[0], Hd.mk[1])), ph = HT.rphi * Math.acos(clamp(Hd.n[1], -1, 1)) * (Hd.n[0] >= 0 ? 1 : -1) + 0.06;
+    const pg = Hd.wrist ? 0 : 1, mk = gm.localToWorld(V().set(0, Hd.mk[0] + pg * (Hd.n[0] * HT.rbk + Hd.a[0] * HT.rdn) / gm.scale.x, Hd.mk[1] + pg * (Hd.n[1] * HT.rbk + Hd.a[1] * HT.rdn) / gm.scale.x)), ph = HT.rphi * Math.acos(clamp(Hd.n[1], -1, 1)) * (Hd.n[0] >= 0 ? 1 : -1) + (pg ? HT.rph0 : 0.06);   // a pistol grip: the knuckles stand a little behind its front edge and lower, so the fingers cross its front (from where the measure puts the middle finger they wrapped the air or the magazine 2 to 3 cm ahead of it) and the wrist sits behind the grip's middle, not over its top (the grip's lower back stood out behind the forearm); the wrist of a stock keeps the old place
     r.lastMiss = reachPalm(r, 'Right', mk.addScaledVector(xA, HT.rpx + (r.snapR || 0)), V().copy(dir).multiplyScalar(Math.cos(ph)).addScaledVector(yA, -Math.sin(ph)).addScaledVector(xA, Hd.wrist ? -0.05 : HT.rtx), V().copy(xA).negate().addScaledVector(dir, Hd.wrist ? 0 : HT.rnz).addScaledVector(yA, Hd.wrist ? -0.35 : 0),
       V().copy(shR).addScaledVector(up, -1).addScaledVector(xA, flare).addScaledVector(dir, -0.25), pistol ? 0.3 : HT.rst, 0, 0.45 * hlR);
     if (B.RightHandMiddle1) { const d = gunGap(gm, B.RightHandMiddle1.getWorldPosition(_t1)); r.snapR = clamp((r.snapR || 0) - (d - HT.kgap) * 0.5, -0.025, 0.03); }   // the palm against the grip's side: the knuckle's bone a palm's thickness off the surface (found over the next frames)
