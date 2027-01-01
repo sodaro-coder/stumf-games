@@ -1,4 +1,4 @@
-{"v":1,"rel":"a3ea366c0fd6","files":[
+{"v":1,"rel":"4d56baed20ae","files":[
 ["../sdk/engine.js","a51c84218cc9421cf957",17561,1],
 ["../sdk/net.js","b01853c8eb1a1a7548bc",10397,1],
 ["../sdk/p2p.min.js","8e7bf4b723e494b3d941",78996,1],
@@ -90,7 +90,7 @@
 ["env_sunrise.rgbe","3d6823f0fa4ffc9abf44",524288,0],
 ["env_sunset.rgbe","ecba3a07a1ad4448dd0e",524288,0],
 ["figure.js","2ed84a5ebeeca62a1742",14957,1],
-["fparms.js","f3407bd658684adfd779",16438,1],
+["fparms.js","a11a63bb52b5aba88634",16810,1],
 ["fx.js","4b09095024707b8e15bc",16687,1],
 ["fx2.js","dbd8acce85109dac1e2d",100828,1],
 ["game.js","da9dac0f99b7db037a41",330454,1],
@@ -547,7 +547,7 @@
 ["music.js","fd66f53129514116fa8a",12395,1],
 ["musickits.js","c642aef0fff8d5500183",2998,1],
 ["netver.js","670983c7cfbd37a71909",1939,1],
-["people.js","2928c91bced2d830c93b",76135,1],
+["people.js","e2134531f9f2d02a06a8",76762,1],
 ["prints.js","2ccf6d165aa3d667c0df",3467,1],
 ["pvs.js","d59b75aed750cb0b065c",8673,1],
 ["pvs_data.js","dbf990d06a18bca50e21",15981,1],
@@ -1729,5 +1729,5 @@
 ["wallet.js","ce78ed90829cab021f59",11931,1],
 ["weapons.js","743e36c3782880b4a6f5",11398,1],
 ["weather.js","58ce9b26dd0b4f6a2818",11782,1],
-["world.js","ec9baf0ae5e40bbbffd5",117855,1]
+["world.js","09619d955145a4ac1a5e",118871,1]
 ]}
