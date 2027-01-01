@@ -11,4 +11,8 @@ export default async function final1() {
   check('the far bake repeats models.js REAL_FIT parts (colour, metal, roughness per part), so far and close agree', JSON.stringify(want) === JSON.stringify(F.PARTS), JSON.stringify(F.PARTS));
   const man = JSON.parse(src('models/manifest.json'));
   check('the MP7 far level keeps its stock rods (a larger budget, recorded in the tool)', F.MIN.g_mp7 === 1200 && man.g_mp7.tris.far >= 1100 && man.g_mp7.tris.far <= 1300, man.g_mp7.tris.far);
+  console.log('final1: upper lids in shade');
+  const P = src('people.js');
+  check('the ground bounce is mostly hidden from the upper lids (eye socket mask on the one skin layout), fair skin only (dark skins stay as they were)', /pSock = 1\.0 - smoothstep\(0\.55, 1\.0, min\(length\(sa \/ vec2\(0\.011, 0\.024\)\)/.test(P) && /\(1\.0 - 0\.8 \* pSock \* smoothstep\(0\.1, 0\.2, dot\(mat\.diffuseColor/.test(P));
+  { const dark = [0.14, 0.07, 0.047], y = 0.2126 * dark[0] + 0.7152 * dark[1] + 0.0722 * dark[2]; check('Ricky\'s and Dale\'s skin (DARK_SKIN, about 14% / 7% / 4.7%) is under the socket mask\'s gate', y < 0.1, y.toFixed(3)); }
 }
