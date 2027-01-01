@@ -413,7 +413,7 @@ export default function start({ cfg, E, N, smoke }) {
     const solo = !!opt.solo, isHost = !!opt.host, lc = opt.lc || null;
     const hostWatch = new AwayWatch(); let awayOn = 0;   // a client's view of a host that went quiet (away.js)   // lc: the loading card (loading.js), when Play put one up
     const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || (() => { try { return localStorage.getItem('bd:name'); } catch (e) { return null; } })() || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
-    let session = null, lobby = null, myId = 'me';
+    let session = null, lobby = null, myId = 'me', ended = false;   // declared before anything that can end the match early (no 3D, pings)
     if (!solo) {
       session = N.session(cfg.id, { code: opt.code, host: isHost, name: myName }); audio.background(true);   // online: the sound engine stays up while the tab is hidden
       myId = session.id;
@@ -794,7 +794,7 @@ export default function start({ cfg, E, N, smoke }) {
     const movOf = () => (match && match.movables && match.movables.W === W ? match.movables : movOwn && movOwn.W === W ? movOwn : (movOwn = new Movables(W, mapId)));
     const movSync = () => { if (!W || !mfx) return; const mv = movOf(); if (pendMov && pendMov.m === mapId) { mv.restore(pendMov.s); pendMov = null; } mfx.setWorld(mv); };
     const brkSync = () => { if (!W || !dfx) return; if (pendBrk && pendBrk.m === mapId) { brkOf().restore(pendBrk.s); pendBrk = null; } dfx.setWorld(W, brkOf, W.breakables); };
-    let W = null, mode = opt.mode, mapId = opt.map, botLevel = opt.bot || 'normal', match = null, bots = null, ended = false, started = false;
+    let W = null, mode = opt.mode, mapId = opt.map, botLevel = opt.bot || 'normal', match = null, bots = null, started = false;
     let weather = WEATHER[opt.weather] ? opt.weather : 'day', precip = null; const sprays = [], envFx = new EnvFx();
     // ranked: bots only on Normal or Hard, real players fill one team first, and that team must be all real to start
     let ranked = !!opt.ranked; if (ranked && !RANKED_BOTS.includes(botLevel)) botLevel = 'hard';
