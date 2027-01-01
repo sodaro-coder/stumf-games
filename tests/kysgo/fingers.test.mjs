@@ -47,6 +47,6 @@ export default async function () {
     const WJ = readFileSync(new URL('world.js', K), 'utf8');
     check('club (kept as live): props under its roof get back the sky in their reflections only, not 40% of the sky light too (the lamp post by the shutter stood pale lilac; rig Ultra post 88/60/100, live 40/29/49, now 61/42/72)', /litOpen = mix\(litOpen, 1\.0, litLive\);/.test(WJ) && !/0\.4 \* litLive/.test(WJ));
     const GJ = readFileSync(new URL('game.js', K), 'utf8');
-    check('fairness: Ultra\'s wide occlusion ring at 0.42 and the weak tiers\' lamp light on floors at 0.3 (soldiers at the stadium were 2.4x easier to see on a weak phone than on Ultra, and Ultra saw them less easily than live; rig table in fingers_NOTES)', /return \(1\.0 - o \/ 8\.0 \* 0\.42\) \* \(1\.0 - o2 \/ 8\.0 \* 0\.35\);/.test(GJ) && /mix\(0\.5, 0\.3, abs\(N\.y\)\);/.test(WJ));
+    check('fairness: Ultra\'s wide occlusion ring at 0.3 (fair2; 0.42 here) and the weak tiers\' lamp light on floors at 0.3 (soldiers at the stadium were 2.4x easier to see on a weak phone than on Ultra, and Ultra saw them less easily than live; rig table in fingers_NOTES)', /return \(1\.0 - o \/ 8\.0 \* 0\.3\) \* \(1\.0 - o2 \/ 8\.0 \* 0\.35\);/.test(GJ) && /mix\(0\.5, 0\.3, abs\(N\.y\)\);/.test(WJ));
   } finally { globalThis.fetch = real; globalThis.createImageBitmap = cib; G.graspSync(false); M.setModelQuality(1); }
 }

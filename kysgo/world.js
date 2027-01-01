@@ -188,8 +188,10 @@ LIGHT.fogX = { value: new THREE.Vector4(0, 0, 0, 0) };
 // flat blue-grey cut-outs there (folds, pouches and straps gone); a gain keeps their shading
 const BODY_FLOOR = `
 #ifdef TONE_MAPPING
+  // fair2: 0.1 of the composite's floor, not 0.4, and none in the club (AS_LIVE, lampInfo.y): the floor lifted dark cloth to the club's dark walls (soldiers
+  // there 23-33% harder to see than live on weak phones) and greyed bodies on the stadium road; the gain keeps the folds (rig, fair2_NOTES)
   { vec3 e = max(gl_FragColor.rgb, 0.0), kl = mix(e / 12.92, pow((e + 0.055) / 1.055, vec3(2.4)), step(0.04045, e)); float kL = dot(kl, vec3(0.2126, 0.7152, 0.0722));
-    kl = kl * (1.0 + 2.0 * exp(-kL / 0.004)) + pow(1.0 - kL, 8.0) * vec3(0.0048, 0.006, 0.0092) * 0.4; gl_FragColor.rgb = sRGBTransferOETF(vec4(kl, 1.0)).rgb; }
+    kl = kl * (1.0 + 2.0 * exp(-kL / 0.004)) + pow(1.0 - kL, 8.0) * vec3(0.0048, 0.006, 0.0092) * 0.1 * (1.0 - lampInfo.y); gl_FragColor.rgb = sRGBTransferOETF(vec4(kl, 1.0)).rgb; }
 #endif`;
 THREE.ShaderChunk.kys_fog = `#ifdef USE_FOG
   {
@@ -450,7 +452,7 @@ void main() {
     col += sunCol * PI * (p + 8.0) / (8.0 * PI) * pow(ndh, p) * F * ndl * vis;
     vec3 R = reflect(-Vd, N); float Fv = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
     vec3 env = mix(gndCol * 0.8, skyCol * 1.25, smoothstep(-0.25, 0.35, R.y));
-    col += env * Fv * (1.0 - rough) * (1.0 - rough) * ao * 1.2 * mix(0.25, 1.0, vis) * min(1.0, gi);   // phone6: dimmed in shade and under cover: a smooth patch in a building's shade sees the buildings, not open sky (oil stains and puddles in shade were pale sky-blue blotches on the dark asphalt)
+    col += env * Fv * (1.0 - rough) * (1.0 - rough) * ao * 1.2 * mix(mix(0.25, 1.0, vis) * min(1.0, gi), 1.0, shInfo.z);   // phone6: dimmed in shade and under cover: a smooth patch in a building's shade sees the buildings, not open sky (oil stains and puddles in shade were pale sky-blue blotches on the dark asphalt)   // fair2: not in the club (AS_LIVE, shInfo.z): its brick lost 0.35 L* of live's sheen under its roof
   }
   #endif
   float smoothK = 0.0;
@@ -585,6 +587,9 @@ export function litPatch(mat, kind = 'dyn') {
 	float litAo = mix(0.7, 1.0, smoothstep(0.0, 0.9, vWP.y - (litBk.b * 16.0 - 2.0)));
 	litVis = mix(1.0, litVis, bakeOn); litAo = mix(1.0, litAo, bakeOn);
 	if (dsInfo.x > 0.5 && bakeOn > 0.5 && litVis > 0.01) litVis *= mix(dsDyn.z, 1.0, dynShadowD());
+	#if defined( KYS_BODY ) && defined( TONE_MAPPING )
+	litVis = mix(litVis, 1.0, 0.5 * lampInfo.y);   // fair2: weak tiers (no composite), the club kept as live: bodies get half the club's pink key light from above, as live lit them (the bake's roof kept it all off, and with the floor gone they stood as dark as the brick: the measure in fair2_NOTES)
+	#endif
 	float litSun = litVis * mix(1.0, litAo, 0.35);
 	` + (LIGHTS_BEGIN || '#include <lights_fragment_begin>'));
       // sky light: three's hemisphere light is 1/1.45 of what the surface shader gives the ground, and on Medium and up the
@@ -868,8 +873,8 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, hemi = lum(new THREE.Color((B.amb || [])[0] || 0xffffff)) * (B.ambI || 1.1) / Math.PI, env = Math.max(0.03, lum(new THREE.Color(B.sky || 0x88aadd)) * 1.4);
     const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, 0);
   }
-  const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);   // the tiers that draw weathering (Medium and up)
-  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampB || lampOff; LIGHT.lampInfo.value.set(lampT || lampB ? 1 : 0, AS_LIVE.has(def.id) ? 1 : 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
+  const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75) && !AS_LIVE.has(def.id);   // the tiers that draw weathering (Medium and up). fair2: not the club, kept as live (stains darkened its brick 0.2 L*: rig, club wall Medium live 9.99, before 9.34, now 9.89)
+  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, AS_LIVE.has(def.id) ? 1 : 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampB || lampOff; LIGHT.lampInfo.value.set(lampT || lampB ? 1 : 0, AS_LIVE.has(def.id) ? 1 : 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
     LIGHT.wxG.value.set(B.weathering ?? 0.6, B.precip === 'rain' ? 1 : B.damp || 0, B.puddles ?? 0.6, 0);
     const hz = B.haze || [0, 0, 0]; LIGHT.fogX.value.set(hz[0], hz[1], hz[2] || 0, B.air ?? 0.3 / (B.fogFar || 260));
     THREE.UniformsLib.kysPost.bloom.value.set(Math.min(0.64, Math.max(0.42, 0.72 * bright)), 0);

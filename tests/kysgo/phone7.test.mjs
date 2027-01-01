@@ -10,7 +10,7 @@ export default async function () {
   console.log('phone7: club as live, soldiers spottable alike on every tier');
   { const frag = (kind) => { const m = Wm.litPatch(new THREE.MeshStandardMaterial(), kind), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh); return sh.fragmentShader; };
     const b = frag('body'), d = frag('dyn');
-    check('bodies: no outline sheen (shade1); where three tone-maps (no composite), a gain on the darkest tones and part of the composite\'s shadow floor; guns and props get neither', !/ambK\.w/.test(b) && /#ifdef TONE_MAPPING[\s\S]*exp\(-kL \/ 0\.004\)[\s\S]*0\.0048, 0\.006, 0\.0092\) \* 0\.4/.test(b) && !/0\.0048, 0\.006, 0\.0092/.test(d) && !/ambK\.w/.test(d)); }
+    check('bodies: no outline sheen (shade1); where three tone-maps (no composite), a gain on the darkest tones and a tenth of the composite\'s shadow floor (fair2; none in the club); guns and props get neither', !/ambK\.w/.test(b) && /#ifdef TONE_MAPPING[\s\S]*exp\(-kL \/ 0\.004\)[\s\S]*0\.0048, 0\.006, 0\.0092\) \* 0\.1 \* \(1\.0 - lampInfo\.y\)/.test(b) && !/0\.0048, 0\.006, 0\.0092/.test(d) && !/ambK\.w/.test(d)); }
   { const src = readFileSync(new URL('game.js', K), 'utf8'), w = readFileSync(new URL('world.js', K), 'utf8');
     check('no outline sheen anywhere (shade1): game.js sets none, graphics has no bodyRim', !/bodyRim/.test(src) && !/bodyRim/.test(readFileSync(new URL('graphics.js', K), 'utf8')));
     check('weak tiers: a big face takes its lamp light at each corner, not the whole face\'s mean', /const big = Math\.max\(Bv\.length\(\), C\.length\(\)\) > 4/.test(w)); }
