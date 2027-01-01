@@ -2,7 +2,7 @@
 // The long benches are tools/econ/sim.mjs + report.mjs (1000 matches, minutes); these checks are the quick guards.
 import { check } from './env.mjs';
 import { world, clock, run } from './sim.test.mjs';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 const K = new URL('../../kysgo/', import.meta.url), ROOT = new URL('../../', import.meta.url);
 const { Match } = await import(new URL('sim.js', K)); const { Bots, botNames, makePersona, STYLES } = await import(new URL('bots.js', K));
 const { ECON, W_BY_ID, WEAPONS, forTeam } = await import(new URL('data.js', K));
@@ -65,12 +65,15 @@ export default async function () {
     check('the richer side is found by kit value', S.kitGap.find((g) => g.gap === '2000-5000').richerWins === 100); }
 
   console.log('economy: the coin side stays a draft');
-  { const sql = readFileSync(new URL('drafts/economy-server-change.sql', ROOT), 'utf8');
+  // the draft lives outside the public repo (KYSGO_DRAFTS, default the shared folder); skipped where it isn't present
+  { const dp = (process.env.KYSGO_DRAFTS || '/mnt/project-files/kysgo/drafts') + '/economy-server-change.sql';
+    if (!existsSync(dp)) { console.log('  skip the draft is not on this machine'); } else {
+    const sql = readFileSync(dp, 'utf8');
     check('the server change is a draft that says NOT APPLIED and needs the owner', /^-- DRAFT/.test(sql) && /NOT APPLIED/.test(sql.slice(0, 300)) && /owner's yes/.test(sql.slice(0, 300)));
     const fns = ['cs_value', 'cs_reward', 'cs_ranked', 'cs_tour_add', 'cs_tradeup', 'cs_sticker_apply', 'cs_ai_restock'];
     const [fwd, rb] = sql.split('-- ===== ROLLBACK');
     check('every function it replaces has its original in the rollback', !!rb && fns.every((f) => fwd.includes('create or replace function ' + f + '(') && rb.includes('-- create or replace function ' + f + '(')));
     check('it leaves payment, wallets, top-up, sign-in and admin alone', !/cs_(wallet|nft|admin|login|profile|gift|claim_beta|open_crate|sell|buy|list)\w*\s*\(/i.test(fwd.replace(/^--.*$/gm, '')));
     const game = readFileSync(new URL('game.js', K), 'utf8');
-    check('the end screen no longer calls a failed reward "daily coin limit reached"', game.includes('(not saved: ${lost})')); }
+    check('the end screen no longer calls a failed reward "daily coin limit reached"', game.includes('(not saved: ${lost})')); } }
 }
