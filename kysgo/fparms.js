@@ -45,7 +45,7 @@ export const HOLD = {
   fore: { at: [-0.03, -0.045, 0.07], fwd: [0.5, 0.2, -0.84], palm: [0, 1, 0.2], curl: [0.35, 0.7, 0.8, 0.85, 0.9] },
   // a vertical foregrip (M4A4, SCAR-20, FAMAS, AUG, MP7, MP9): the support hand wraps it as the trigger hand wraps the pistol grip, from the other
   // side: palm on its left side, web of the hand up under the rail, fingers round the front to the right side, thumb over the top along the left
-  vgrip: { at: [-0.025, 0.022, 0.075], fwd: [0.2, -0.25, -0.95], palm: [-1, 0, -0.1], curl: [0.2, 0.9, 0.95, 1.0, 1.0] },
+  vgrip: { at: [-0.025, 0.016, 0.075], fwd: [0.2, -0.25, -0.95], palm: [-1, 0, -0.1], curl: [0.2, 0.9, 0.95, 1.0, 1.0] },
   // a pump: the same, a fuller grip round the forend
   pump: { at: [-0.032, -0.042, 0.025], fwd: [0.45, 0.25, -0.86], palm: [0, 1, 0.2], curl: [0.45, 0.85, 0.95, 1.0, 1.0] },
   // a pistol's support hand: palm on the left of the grip over the firing hand's fingers, thumb forward along the frame
