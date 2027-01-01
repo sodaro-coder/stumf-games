@@ -607,12 +607,11 @@ export function litPatch(mat, kind = 'dyn') {
 		${LIGHTS_BEGIN ? '' : 'reflectedLight.directDiffuse *= litSun; reflectedLight.directSpecular *= litVis;'}
 		// lampInfo.y: a map kept as live (AS_LIVE, the club): its props under the roof keep the sky live gave them. The bake counts the club's whole floor as
 		// roofed (sky visibility near 0), so the roller shutter and pots restored from live drew near black where live's were grey-green (bodies keep the bake)
-		#ifdef KYS_BODY
 		float litLive = 0.0;
-		#else
-		float litLive = lampInfo.y;
+		#ifndef KYS_BODY
+		litLive = lampInfo.y;
 		#endif
-		reflectedLight.indirectDiffuse *= litAo * mix(1.0, litBk.a * 2.0, bakeOn * (1.0 - 0.4 * litLive));
+		reflectedLight.indirectDiffuse *= litAo * mix(mix(1.0, litBk.a * 2.0, bakeOn), 1.0, 0.4 * litLive);
 		float litOpen = 1.0;
 		if (prInfo.z > 0.5) {   // light probes: the baked sky openness + bounce colour around this point, interpolated
 			vec4 pr = texture2D(prTex, vWP.xz * prInfo.xy + 0.5 * prInfo.xy);
@@ -620,7 +619,8 @@ export function litPatch(mat, kind = 'dyn') {
 			reflectedLight.indirectDiffuse *= pk;
 			litOpen = clamp((dot(pk, vec3(0.2126, 0.7152, 0.0722)) - 0.45) * 1.9, 0.25, 1.0);
 		}
-		reflectedLight.indirectSpecular *= mix(litOpen, 1.0, litLive) * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
+		litOpen = mix(litOpen, 1.0, litLive);
+		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
 		// under a street lamp or in a lit room a body is lit as the floor it stands on. Added after the sky terms: it was inside the irradiance, so the baked
 		// sky visibility (litBk.a, near 0 under a roof) took it away again and soldiers in a lit room stood black against a bright floor
 		vec3 kysRimL = vec3(0.0);

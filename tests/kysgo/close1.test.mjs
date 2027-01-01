@@ -7,7 +7,7 @@ export default async function () {
   { const FP = readFileSync(new URL('fparms.js', K), 'utf8'), hold = (k) => JSON.parse('[' + new RegExp(`^  ${k}: \\{[^\\n]*palm: \\[([^\\]]+)\\]`, 'm').exec(FP)[1] + ']');
     check('first person: the support palm under a handguard or a pump faces up (for the mirrored left hand the hold gives [0, -1]; [0, 1] closed it into a fist hanging under the gun)', hold('fore')[1] < -0.5 && hold('pump')[1] < -0.5); }
   { const w = readFileSync(new URL('world.js', K), 'utf8');
-    check('club (kept as live): props under its roof keep the sky live gave them (the shutter drew near black), bodies keep the bake', /LIGHT\.lampInfo\.value\.set\(lampT \|\| lampB \? 1 : 0, AS_LIVE\.has\(def\.id\) \? 1 : 0, 0, 0\)/.test(w) && /#ifdef KYS_BODY\s*float litLive = 0\.0;\s*#else\s*float litLive = lampInfo\.y;/.test(w)); }
+    check('club (kept as live): props under its roof keep the sky live gave them (the shutter drew near black), bodies keep the bake', /LIGHT\.lampInfo\.value\.set\(lampT \|\| lampB \? 1 : 0, AS_LIVE\.has\(def\.id\) \? 1 : 0, 0, 0\)/.test(w) && /float litLive = 0\.0;\s*#ifndef KYS_BODY\s*litLive = lampInfo\.y;/.test(w)); }
   { const pj = readFileSync(new URL('people.js', K), 'utf8');
     check('fair upper lids: the lid colour muted towards a brown of the same brightness (it read as an orange band), fair skin only', /pw = 1\.0 - smoothstep\(0\.5, 1\.0, min\(length\(sa \/ vec2\(0\.016, 0\.028\)\)/.test(pj) && /0\.6 \* pw \* smoothstep\(0\.08, 0\.16, pl\)/.test(pj)); }
   { const w = readFileSync(new URL('world.js', K), 'utf8');
