@@ -547,7 +547,7 @@ export default function start({ cfg, E, N, smoke }) {
           for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854 + rot2, r = rad2 * (0.4 + 0.6 * fract(float(k) * 0.618 + 0.7)); vec2 q = vec2(cos(a), sin(a)) * r;
             float d = 1.0 / max(w + dot(gw, q), 0.0025) - lin(vUv + q / res); o2 += step(0.012, d) * (1.0 - smoothstep(0.12, 0.45, d)); }
           o2 *= 1.0 - smoothstep(25.0, 45.0, z);   // creases this fine are under a pixel out there, and the depth buffer's own steps reach the 12 mm threshold
-          return (1.0 - o / 8.0 * 0.42) * (1.0 - o2 / 8.0 * 0.35);   // (the wide ring at 0.42, not 0.6: it darkened the wall behind a soldier at the stadium by 2 L*, so Ultra saw him less easily than live and 2.4x less than a weak phone; rig, stadium CT |dL*| Ultra 5.9 -> 6.3, live 6.4)
+          return (1.0 - o / 8.0 * 0.3) * (1.0 - o2 / 8.0 * 0.35);   // (fair2: 0.3; stadium Ultra CT 6.3 -> 6.6, T 3.0 -> 3.2, live 6.4 / 3.1) (the wide ring at 0.42, not 0.6: it darkened the wall behind a soldier at the stadium by 2 L*, so Ultra saw him less easily than live and 2.4x less than a weak phone; rig, stadium CT |dL*| Ultra 5.9 -> 6.3, live 6.4)
           #else
           return 1.0 - o / 8.0 * 0.6;
           #endif

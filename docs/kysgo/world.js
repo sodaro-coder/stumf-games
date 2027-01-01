@@ -188,8 +188,10 @@ LIGHT.fogX = { value: new THREE.Vector4(0, 0, 0, 0) };
 // flat blue-grey cut-outs there (folds, pouches and straps gone); a gain keeps their shading
 const BODY_FLOOR = `
 #ifdef TONE_MAPPING
+  // fair2: 0.1 of the composite's floor, not 0.4, and none in the club (AS_LIVE, lampInfo.y): the floor lifted dark cloth to the club's dark walls (soldiers
+  // there 23-33% harder to see than live on weak phones) and greyed bodies on the stadium road; the gain keeps the folds (rig, fair2_NOTES)
   { vec3 e = max(gl_FragColor.rgb, 0.0), kl = mix(e / 12.92, pow((e + 0.055) / 1.055, vec3(2.4)), step(0.04045, e)); float kL = dot(kl, vec3(0.2126, 0.7152, 0.0722));
-    kl = kl * (1.0 + 2.0 * exp(-kL / 0.004)) + pow(1.0 - kL, 8.0) * vec3(0.0048, 0.006, 0.0092) * 0.4; gl_FragColor.rgb = sRGBTransferOETF(vec4(kl, 1.0)).rgb; }
+    kl = kl * (1.0 + 2.0 * exp(-kL / 0.004)) + pow(1.0 - kL, 8.0) * vec3(0.0048, 0.006, 0.0092) * 0.1 * (1.0 - lampInfo.y); gl_FragColor.rgb = sRGBTransferOETF(vec4(kl, 1.0)).rgb; }
 #endif`;
 THREE.ShaderChunk.kys_fog = `#ifdef USE_FOG
   {
@@ -450,7 +452,7 @@ void main() {
     col += sunCol * PI * (p + 8.0) / (8.0 * PI) * pow(ndh, p) * F * ndl * vis;
     vec3 R = reflect(-Vd, N); float Fv = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
     vec3 env = mix(gndCol * 0.8, skyCol * 1.25, smoothstep(-0.25, 0.35, R.y));
-    col += env * Fv * (1.0 - rough) * (1.0 - rough) * ao * 1.2 * mix(0.25, 1.0, vis) * min(1.0, gi);   // phone6: dimmed in shade and under cover: a smooth patch in a building's shade sees the buildings, not open sky (oil stains and puddles in shade were pale sky-blue blotches on the dark asphalt)
+    col += env * Fv * (1.0 - rough) * (1.0 - rough) * ao * 1.2 * mix(mix(0.25, 1.0, vis) * min(1.0, gi), 1.0, shInfo.z);   // phone6: dimmed in shade and under cover: a smooth patch in a building's shade sees the buildings, not open sky (oil stains and puddles in shade were pale sky-blue blotches on the dark asphalt)   // fair2: not in the club (AS_LIVE, shInfo.z): its brick lost 0.35 L* of live's sheen under its roof
   }
   #endif
   float smoothK = 0.0;
@@ -585,6 +587,9 @@ export function litPatch(mat, kind = 'dyn') {
 	float litAo = mix(0.7, 1.0, smoothstep(0.0, 0.9, vWP.y - (litBk.b * 16.0 - 2.0)));
 	litVis = mix(1.0, litVis, bakeOn); litAo = mix(1.0, litAo, bakeOn);
 	if (dsInfo.x > 0.5 && bakeOn > 0.5 && litVis > 0.01) litVis *= mix(dsDyn.z, 1.0, dynShadowD());
+	#if defined( KYS_BODY ) && defined( TONE_MAPPING )
+	litVis = mix(litVis, 1.0, 0.5 * lampInfo.y);   // fair2: weak tiers (no composite), the club kept as live: bodies get half the club's pink key light from above, as live lit them (the bake's roof kept it all off, and with the floor gone they stood as dark as the brick: the measure in fair2_NOTES)
+	#endif
 	float litSun = litVis * mix(1.0, litAo, 0.35);
 	` + (LIGHTS_BEGIN || '#include <lights_fragment_begin>'));
       // sky light: three's hemisphere light is 1/1.45 of what the surface shader gives the ground, and on Medium and up the
@@ -868,8 +873,8 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, hemi = lum(new THREE.Color((B.amb || [])[0] || 0xffffff)) * (B.ambI || 1.1) / Math.PI, env = Math.max(0.03, lum(new THREE.Color(B.sky || 0x88aadd)) * 1.4);
     const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, 0);
   }
-  const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);   // the tiers that draw weathering (Medium and up)
-  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampB || lampOff; LIGHT.lampInfo.value.set(lampT || lampB ? 1 : 0, AS_LIVE.has(def.id) ? 1 : 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
+  const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75) && !AS_LIVE.has(def.id);   // the tiers that draw weathering (Medium and up). fair2: not the club, kept as live (stains darkened its brick 0.2 L*: rig, club wall Medium live 9.99, before 9.34, now 9.89)
+  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, AS_LIVE.has(def.id) ? 1 : 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampB || lampOff; LIGHT.lampInfo.value.set(lampT || lampB ? 1 : 0, AS_LIVE.has(def.id) ? 1 : 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
     LIGHT.wxG.value.set(B.weathering ?? 0.6, B.precip === 'rain' ? 1 : B.damp || 0, B.puddles ?? 0.6, 0);
     const hz = B.haze || [0, 0, 0]; LIGHT.fogX.value.set(hz[0], hz[1], hz[2] || 0, B.air ?? 0.3 / (B.fogFar || 260));
     THREE.UniformsLib.kysPost.bloom.value.set(Math.min(0.64, Math.max(0.42, 0.72 * bright)), 0);
@@ -985,9 +990,43 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     photo(m, k, alt);
     return m;
   };
-  const vLamp = (pos, nv) => {
+  // fair2: a big face where a lamp's light varies is cut into cells of about a metre and a quarter (FINE_M) whose corners each read the bake where they
+  // stand (vLamp, fine): carried by four corners, the stadium lamp's pool lit a whole triangle of the 20 m road, its left side a straight diagonal (the
+  // quad's split). Vertices only where a lamp reaches; no extra draws. Unlit or evenly lit faces keep their four corners.
+  const FINE_M = 1.25, lampSplit = (g) => {
+    const L = lampV, LW = L.LW, LD = L.LD, G = LW / w, P = g.pos, nq = P.length / 12, lit = (x, z) => { const k = (Math.min(LD - 1, Math.max(0, Math.floor(z * G))) * LW + Math.min(LW - 1, Math.max(0, Math.floor(x * G)))) * 4; return Math.max(L.data[k], L.data[k + 1], L.data[k + 2]); };
+    let pos = null, uv, edge, idx, fine; const V = new Float64Array(12), T = new Float64Array(8), Ee = new Float64Array(8);
+    for (let q = 0; q < nq; q++) {
+      const o = q * 12, bx = P[o + 3] - P[o], by = P[o + 4] - P[o + 1], bz = P[o + 5] - P[o + 2], dx = P[o + 9] - P[o], dy = P[o + 10] - P[o + 1], dz = P[o + 11] - P[o + 2], lb = Math.hypot(bx, by, bz), ld = Math.hypot(dx, dy, dz);
+      let nb = 0, nd = 0, nx0 = 0, nz0 = 0;
+      if (Math.max(lb, ld) > 4) { let nx = by * dz - bz * dy, nz = bx * dy - by * dx; const nl = Math.hypot(nx, bz * dx - bx * dz, nz) || 1; nx /= nl; nz /= nl; nx0 = nx; nz0 = nz;
+        const mb = Math.min(24, Math.ceil(lb / FINE_M)), md = Math.min(24, Math.ceil(ld / FINE_M)), at = (u, v) => lit(P[o] + bx * u + dx * v + nx * 0.3, P[o + 2] + bz * u + dz * v + nz * 0.3);
+        // split only where the four corners' two triangles would miss the bake by 10 of 255 or more (a lamp's pool inside the face; an evenly lit room keeps four corners)
+        const iu = Math.min(0.5, 0.75 / lb), iv = Math.min(0.5, 0.75 / ld), c0 = at(iu, iv), c1 = at(1 - iu, iv), c2 = at(1 - iu, 1 - iv), c3 = at(iu, 1 - iv); let err = 0;
+        for (let i = 0; i <= mb && err < 10; i++) for (let j = 0; j <= md; j++) { const u = i / mb, v = j / md, tri = u >= v ? c0 + u * (c1 - c0) + v * (c2 - c1) : c0 + u * (c2 - c3) + v * (c3 - c0); err = Math.max(err, Math.abs(at(u, v) - tri)); }
+        if (err >= 10) { nb = mb; nd = md; } }
+      let us = null, vs = null;
+      if (nb) {   // cut lines only across the lit part (a column or row of cells every line of which reads under 3 stays one span: no T-junctions, a third of the cells)
+        const cols = new Uint8Array(nb + 1), rows = new Uint8Array(nd + 1);
+        for (let i = 0; i <= nb; i++) for (let j = 0; j <= nd; j++) if (lit(P[o] + bx * i / nb + dx * j / nd + nx0 * 0.3, P[o + 2] + bz * i / nb + dz * j / nd + nz0 * 0.3) >= 3) { cols[i] = 1; rows[j] = 1; }
+        const keep = (a, n) => { const out = [0]; for (let i = 1; i < n; i++) if (a[i - 1] || a[i] || a[i + 1]) out.push(i / n); out.push(1); return out; };
+        us = keep(cols, nb); vs = keep(rows, nd); }
+      if (!nb && !pos) continue;
+      if (!pos) { pos = P.slice(0, o); uv = g.uv.slice(0, q * 8); edge = g.edge.slice(0, q * 8); idx = g.idx.slice(0, q * 6); fine = new Array(q).fill(0); }
+      if (!nb) { const b0 = pos.length / 3; for (let k = 0; k < 12; k++) pos.push(P[o + k]); for (let k = 0; k < 8; k++) { uv.push(g.uv[q * 8 + k]); edge.push(g.edge[q * 8 + k]); } idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3); fine.push(0); continue; }
+      for (let k = 0; k < 12; k++) V[k] = P[o + k]; for (let k = 0; k < 8; k++) { T[k] = g.uv[q * 8 + k]; Ee[k] = g.edge[q * 8 + k]; }
+      const bil = (A, n, u, v, out) => { for (let k = 0; k < n; k++) out.push((1 - u) * (1 - v) * A[k] + u * (1 - v) * A[n + k] + u * v * A[2 * n + k] + (1 - u) * v * A[3 * n + k]); };
+      for (let j = 0; j + 1 < vs.length; j++) for (let i = 0; i + 1 < us.length; i++) { const b0 = pos.length / 3;
+        for (const [u, v] of [[us[i], vs[j]], [us[i + 1], vs[j]], [us[i + 1], vs[j + 1]], [us[i], vs[j + 1]]]) { bil(V, 3, u, v, pos); bil(T, 2, u, v, uv); bil(Ee, 2, u, v, edge); }
+        idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3); fine.push(1); }
+    }
+    if (pos) { g.pos = pos; g.uv = uv; g.edge = edge; g.idx = idx; g.fine = fine; }
+  };
+  const vLamp = (pos, nv, fine = null) => {
     const L = lampV, LW = L.LW, LD = L.LD, G = LW / w, out = new Uint8Array(pos.length), A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), Nn = new THREE.Vector3(), acc = [0, 0, 0];
     const read = (x, z) => { const tx = Math.min(LW - 1, Math.max(0, Math.floor(x * G))), tz = Math.min(LD - 1, Math.max(0, Math.floor(z * G))), k = (tz * LW + tx) * 4; return k; };
+    const bil = (x, z, c) => { const fx = Math.min(LW - 1.001, Math.max(0, x * G - 0.5)), fz = Math.min(LD - 1.001, Math.max(0, z * G - 0.5)), ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, k = (iz * LW + ix) * 4 + c, D = L.data;   // (texel centres: a fine face's corners read it smoothly)
+      return (D[k] * (1 - u) + D[k + 4] * u) * (1 - v) + (D[k + LW * 4] * (1 - u) + D[k + LW * 4 + 4] * u) * v; };
     for (let q = 0; q + nv * 3 <= pos.length; q += nv * 3) {
       A.fromArray(pos, q); Bv.fromArray(pos, q + 3).sub(A); C.fromArray(pos, q + (nv - 1) * 3).sub(A); Nn.crossVectors(Bv, C); if (Nn.lengthSq() < 1e-12) continue; Nn.normalize();
       const nb = Math.min(12, Math.max(1, Math.round(Bv.length()))), nc = Math.min(12, Math.max(1, Math.round(C.length()))); acc[0] = acc[1] = acc[2] = 0; let n = 0, top = 0;
@@ -997,8 +1036,9 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
       // phone7: a big face (a merged street or floor rectangle, up to a chunk across) takes its light at each corner, from the metre and a half inside it,
       // not the whole face's mean: one street lamp's pool was spread over a 20 m block of road as an even wash with a hard edge, so a weak phone saw a
       // lit street where every other tier draws a dark one with a pool (soldiers stood out against it two to three times as much)
-      const big = Math.max(Bv.length(), C.length()) > 4, cx0 = A.x + (Bv.x + C.x) / 2, cz0 = A.z + (Bv.z + C.z) / 2;
+      const big = Math.max(Bv.length(), C.length()) > 4, cx0 = A.x + (Bv.x + C.x) / 2, cz0 = A.z + (Bv.z + C.z) / 2, fq = fine && fine[q / (nv * 3)];
       for (let v = 0; v < nv; v++) { const o = q + v * 3, x = pos[o], y = pos[o + 1], z = pos[o + 2], lh = y - topR(x + Nn.x * 0.3, z + Nn.z * 0.3), cut = lh > top + 0.1 ? 0 : 1 - 0.6 * Math.min(1, Math.max(0, (lh - 2.5) / 4.5));
+        if (fq) { const px = x + Nn.x * 0.3, pz = z + Nn.z * 0.3; for (let c = 0; c < 3; c++) out[o + c] = Math.round(bil(px, pz, c) * cut); continue; }   // fair2: a cell of a split face: the bake where this corner stands
         if (big) { const dx = cx0 - x, dz = cz0 - z, dl = Math.hypot(dx, dz) || 1, px = x + dx / dl * 0.75 + Nn.x * 0.3, pz = z + dz / dl * 0.75 + Nn.z * 0.3; let c0 = 0, c1 = 0, c2 = 0, m = 0;
           for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = read(px + i * 0.6, pz + j * 0.6); c0 += L.data[k]; c1 += L.data[k + 1]; c2 += L.data[k + 2]; m++; }
           out[o] = Math.round(c0 / m * cut); out[o + 1] = Math.round(c1 / m * cut); out[o + 2] = Math.round(c2 / m * cut); continue; }
@@ -1012,12 +1052,13 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   const chunks = [], joinQ = new Map();
   const addChunk = (bg, k) => { bg.computeBoundingSphere(); bg.computeBoundingBox(); const mesh = new THREE.Mesh(bg, matFor(k)); mesh.matrixAutoUpdate = false; group.add(mesh); chunks.push(mesh); };
   for (const g of geo.values()) {
+    if (lampV) lampSplit(g);
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
     bg.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
     if (wxOn && !headless) bg.setAttribute('edge', new THREE.Float32BufferAttribute(g.edge, 2));
     bg.setIndex(g.idx); bg.computeVertexNormals();
-    if (lampV) bg.setAttribute('vlamp', vLamp(g.pos, 4));
+    if (lampV) bg.setAttribute('vlamp', vLamp(g.pos, 4, g.fine));
     if (opt.joinChunks) { const k2 = MAT_LIST[g.m] + '|' + (g.k0 % 10000); (joinQ.get(k2) || joinQ.set(k2, []).get(k2)).push(bg); } else addChunk(bg, MAT_LIST[g.m]);
   }
   for (const [key, list] of extra) { const mg = mergeGeos(list); if (lampV) mg.setAttribute('vlamp', vLamp(mg.attributes.position.array, 3)); list.forEach((g) => g.dispose());
