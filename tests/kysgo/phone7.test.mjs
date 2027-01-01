@@ -1,4 +1,4 @@
-// phone7: the club as live (see graphics.test indoors), soldiers as easy to spot on every tier: the bodies' outline sheen (bodyRim), the composite's
+// phone7: the club as live (see graphics.test indoors), soldiers as easy to spot on every tier (the outline sheen was removed by shade1): the composite's
 // shadow floor on bodies where there is no composite, a street lamp's light taken at each corner of a big face on the weak tiers.
 import { check } from './env.mjs';
 import { readFileSync } from 'node:fs';
@@ -8,16 +8,11 @@ const AND = 'Mozilla/5.0 (Linux; Android 14; SM-A145F) AppleWebKit/537.36 (KHTML
 const gfxOf = (tier, ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)') => new G.GraphicsSettingsManager(G.codeOf(tier), { navigator: { userAgent: ua, hardwareConcurrency: 8, maxTouchPoints: 0 } });
 export default async function () {
   console.log('phone7: club as live, soldiers spottable alike on every tier');
-  { const u = gfxOf('ultra'), l = gfxOf('low', AND); u.floatRT = true; l.floatRT = true;
-    check('bodyRim: the composite tiers take the stronger outline, the plain ones (Potato, Performance) the weaker, and worldOpts carries it', G.RIM.post > G.RIM.plain && G.RIM.plain > 0 && u.postOn && u.bodyRim === G.RIM.post && !l.postOn && l.bodyRim === G.RIM.plain && u.worldOpts().bodyRim === G.RIM.post, `${u.bodyRim} ${l.bodyRim}`);
-    const x = gfxOf('xbox'); x.floatRT = false; check('a composite tier whose device has no float targets draws plain, and takes the plain outline', !x.postOn && x.bodyRim === G.RIM.plain); }
-  { const W = Wm.buildWorld({ tex: { canvas: () => null } }, MAPS.barracks_night, new THREE.Scene(), 0.5, { ...gfxOf('low', AND).worldOpts(), bodyRim: 0.37, bakeK: 2, probes: false, streamDelay: 1e9 });
-    check('buildWorld puts the outline strength where the body shader reads it (ambK.w)', Math.abs(Wm.LIGHT.ambK.value.w - 0.37) < 1e-6 && W); }
   { const frag = (kind) => { const m = Wm.litPatch(new THREE.MeshStandardMaterial(), kind), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }; m.onBeforeCompile(sh); return sh.fragmentShader; };
     const b = frag('body'), d = frag('dyn');
-    check('bodies: the outline sheen and, where three tone-maps (no composite), the composite\'s shadow floor; guns and props get neither', /ambK\.w \* rf \* rf/.test(b) && /#ifdef TONE_MAPPING[\s\S]*0\.0048, 0\.006, 0\.0092/.test(b) && !/0\.0048, 0\.006, 0\.0092/.test(d) && /#ifdef KYS_BODY[\s\S]*ambK\.w/.test(d)); }
+    check('bodies: no outline sheen (shade1); where three tone-maps (no composite), a gain on the darkest tones and part of the composite\'s shadow floor; guns and props get neither', !/ambK\.w/.test(b) && /#ifdef TONE_MAPPING[\s\S]*exp\(-kL \/ 0\.004\)[\s\S]*0\.0048, 0\.006, 0\.0092\) \* 0\.4/.test(b) && !/0\.0048, 0\.006, 0\.0092/.test(d) && !/ambK\.w/.test(d)); }
   { const src = readFileSync(new URL('game.js', K), 'utf8'), w = readFileSync(new URL('world.js', K), 'utf8');
-    check('game.js keeps the outline with the composite every frame (Auto can switch it without a new world)', /LIGHT\.ambK\.value\.w = gfx\.bodyRim;/.test(src));
+    check('no outline sheen anywhere (shade1): game.js sets none, graphics has no bodyRim', !/bodyRim/.test(src) && !/bodyRim/.test(readFileSync(new URL('graphics.js', K), 'utf8')));
     check('weak tiers: a big face takes its lamp light at each corner, not the whole face\'s mean', /const big = Math\.max\(Bv\.length\(\), C\.length\(\)\) > 4/.test(w)); }
   { const gfx = gfxOf('low', AND), W = Wm.buildWorld({ tex: { canvas: () => null } }, MAPS.stadium, new THREE.Scene(), gfx.q, { ...gfx.worldOpts(), bakeK: 2, probes: false, streamDelay: 1e9 });
     let faces = 0, ramps = 0; for (const c of W.chunks) { const a = c.geometry.attributes.vlamp, p = c.geometry.attributes.position, ix = c.geometry.index; if (!a || !ix) continue;

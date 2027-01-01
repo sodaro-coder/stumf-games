@@ -20,7 +20,6 @@ export const QSTEPS = [0.5, 0.75, 1, 1.5, 2];   // the saved setting's numbers (
 // ladder's, so every setting saved before they existed still means what it meant.
 export const EXTRA = { xbox: 1.25, battery: 0.25 };
 export const PROFILE_IDS = [...TIERS, 'xbox', 'battery'];
-export const RIM = { post: 1.0, plain: 0.3 };   // phone7: body outline sheen with / without the composite (bodyRim below)
 export const PROFILE_NAMES = { potato: TIER_NAMES[0], low: TIER_NAMES[1], medium: TIER_NAMES[2], high: TIER_NAMES[3], ultra: TIER_NAMES[4], xbox: 'Xbox Optimized', battery: 'Battery Saver' };
 export const codeOf = (tier) => EXTRA[tier] ?? QSTEPS[TIERS.indexOf(tier)];
 const XBOX_LADDER = ['potato', 'low', 'medium', 'xbox'];   // what Auto walks on the console: its own profile on top, never High or Ultra by itself
@@ -316,12 +315,8 @@ export class GraphicsSettingsManager {
   worldOpts() {
     const p = this.p;
     return { chunkTiles: p.chunkTiles, joinChunks: !!p.joinChunks, quality: p.q, texSize: p.texSize, nmSize: p.nmSize, normalMaps: p.normalMaps, detail: p.detail, macro: p.macro, dress: p.dress, realProps: p.dress, nearestMip: p.nearestMip,
-      aniso: this.aniso, bakeK: p.bakeK, probes: p.probes, dynShadows: p.shadows ? p.shadows.cascades.length : 0, pcf: p.shadows ? p.shadows.pcf : 0, bodyRim: this.bodyRim };
+      aniso: this.aniso, bakeK: p.bakeK, probes: p.probes, dynShadows: p.shadows ? p.shadows.cascades.length : 0, pcf: p.shadows ? p.shadows.pcf : 0 };
   }
-  // phone7: how strongly a body's outline catches the light round it (world.js litPatch, ambK.w). Set so a soldier stands out from what is behind him about
-  // equally on every tier (measured, rig, club / night barracks / stadium shade at 7 m): the composite's grade lifts blacks and flattens the picture, so
-  // the tiers that draw it take more than the plain ones (Potato, Performance, Battery Saver), whose darker bodies already stood out more
-  get bodyRim() { return this.postOn ? RIM.post : RIM.plain; }
   // the HDR target's options (MSAA samples, depth texture for SSAO)
   targetOpts(w, h, depth) {
     const o = { type: THREE.HalfFloatType, samples: this.msaa };

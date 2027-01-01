@@ -498,9 +498,9 @@ function stadium() {
   B.sign(45, 11.95, 6.0, Math.PI, 'HOME OF THE BROTHERHOOD\nno outside chili', 8, 1.6, '#c8a020', '#1a1a1a');
   B.sign(45, 9.05, 3.2, 0, 'BLAST TANK\nauthorised personnel only', 4, 1, '#b01818', '#fff');
   B.prop('lamp', 6, 30, {}).prop('lamp', 84, 30, {}).prop('lamp', 6, 44, {}).prop('lamp', 84, 44, {}).prop('tv', 45, 60, {});
-  B.sky = 0x241a3a; B.fog = 0x3a2a4a; B.sunColor = 0xffc890; B.amb = [0x8a70b0, 0x302030]; B.sunDir = [-0.5, 0.45, 0.4]; B.sunI = 2.3; B.ambI = 0.9; B.air = 0.0025;   // dusk
+  B.sky = 0x241a3a; B.fog = 0x3a2a4a; B.sunColor = 0xffc890; B.amb = [0x8a70b0, 0x302030]; B.sunDir = [-0.5, 0.45, 0.4]; B.sunI = 2.3; B.ambI = 1.0; B.air = 0.0025;   // dusk
   B.photo = 'sunset'; B.photoTint = [0.95, 0.8, 1.0];   // the real sky over it (sky_<name>_*.jpg)
-  B.photos = { concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], wood: ['sc_parquet', 1.7] }; B.weathering = 0.8; B.lamps = true;
+  B.photos = { concrete: ['sc_concrete', 2.71, [1.36, 1.36, 1.42]], metal: ['sc_metal', 2.7], wood: ['sc_parquet', 1.7] }; B.weathering = 0.8; B.lamps = true;
   B.indoor = 0.2; B.roomLamps = [[38, 2, 52, 9, 4.2]]; B.interior = { kit: 'base' }; B.interiorSkip = [[76, 49, 89, 56]];
   B.furnish = [[20, 4, 26, 6, 's'], [64, 4, 70, 6, 's'], [20, 66, 26, 68, 'n'], [64, 66, 70, 68, 'n']].map(([a, b, c, e, head]) => ({ kind: 'counter', at: [a, b, c, e], head, doors: 'corange', top: 'metal' }));   // the concession stands   // the blast tank lit (bomb site A was a black box); the Lost & Found hut and its hole stay as they are
   B.fogNear = 40; B.fogFar = 230; B.haze = [0.6, 0.5, 0]; B.motes = { density: 0.9, color: 0xffd0a0 };   // dusk: the low sun in the dust the crowd kicked up

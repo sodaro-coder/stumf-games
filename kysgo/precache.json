@@ -1,4 +1,4 @@
-{"v":1,"rel":"4d56baed20ae","files":[
+{"v":1,"rel":"94e872b386bd","files":[
 ["../sdk/engine.js","a51c84218cc9421cf957",17561,1],
 ["../sdk/net.js","b01853c8eb1a1a7548bc",10397,1],
 ["../sdk/p2p.min.js","8e7bf4b723e494b3d941",78996,1],
@@ -93,10 +93,10 @@
 ["fparms.js","a11a63bb52b5aba88634",16810,1],
 ["fx.js","4b09095024707b8e15bc",16687,1],
 ["fx2.js","dbd8acce85109dac1e2d",100828,1],
-["game.js","da9dac0f99b7db037a41",330454,1],
+["game.js","892c443ec58dc5d45a05",330695,1],
 ["gamepad.js","f0aa3c07a74f1fb35c50",36833,1],
 ["glb.js","ca633805e1035cc3fd8d",24163,1],
-["graphics.js","3aac422eabd56802445b",54238,1],
+["graphics.js","43e3d94d132bebe74222",53579,1],
 ["grasp.js","3db686ac980f7f70c464",51218,1],
 ["gunfx.js","5b24820d1602265cbfd8",18103,1],
 ["guns.js","06e302ec3d63295a62db",7078,1],
@@ -112,7 +112,7 @@
 ["lru.js","5092a0063564845c590e",1039,1],
 ["manifest.json","44c184aa83bbfe98cb14",792,1],
 ["mapedit.js","dfff0dc99fe58ff7a0bd",20089,1],
-["maps.js","b96a52b9e56234ff3502",85122,1],
+["maps.js","071d53a73d72eeb6f7a6",85142,1],
 ["mobile.js","d1c635935c6b0f4e377b",18136,1],
 ["models.js","4e7899f36e839bd5245c",205663,1],
 ["models/ak_tactical.glb","3343083f64352cb615a2",1692176,0],
@@ -1729,5 +1729,5 @@
 ["wallet.js","ce78ed90829cab021f59",11931,1],
 ["weapons.js","743e36c3782880b4a6f5",11398,1],
 ["weather.js","58ce9b26dd0b4f6a2818",11782,1],
-["world.js","09619d955145a4ac1a5e",118871,1]
+["world.js","b815bc8a87e489bedda3",118515,1]
 ]}
