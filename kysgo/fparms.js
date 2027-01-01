@@ -43,12 +43,14 @@ export const HOLD = {
   grip: { at: [0.03, 0.045, 0.055], fwd: [0.15, -0.2, -0.95], palm: [-1, 0, 0.1], curl: [0.55, 0.42, 0.95, 1.0, 1.0] },
   // the support hand under a handguard: palm up against it, the hand turned forward-right, fingers up round the far
   // side, thumb along the near side
-  fore: { at: [-0.03, -0.045, 0.07], fwd: [0.5, 0.2, -0.84], palm: [0, 1, 0.2], curl: [0.35, 0.7, 0.8, 0.85, 0.9] },
+  // (palm: solve() takes the knuckle line from it and the left hand is the right's mirror, so for this hand [0, -1] turns the palm UP; with [0, 1] the back of the hand was up and the
+  // fingers closed down into a fist hanging 2 to 3 cm under every handguard, the thumb on the far side; the wrist 1.3 cm higher puts the palm on the underside, harness close1_fp.mjs)
+  fore: { at: [-0.03, -0.032, 0.07], fwd: [0.5, 0.2, -0.84], palm: [0, -1, -0.2], curl: [0.35, 0.7, 0.8, 0.85, 0.9] },
   // a vertical foregrip (M4A4, SCAR-20, FAMAS, AUG, MP7, MP9): the support hand wraps it as the trigger hand wraps the pistol grip, from the other
   // side: palm on its left side, web of the hand up under the rail, fingers round the front to the right side, thumb over the top along the left
   vgrip: { at: [-0.025, 0.016, 0.075], fwd: [0.2, -0.25, -0.95], palm: [-1, 0, -0.1], curl: [0.2, 0.9, 0.95, 1.0, 1.0] },
   // a pump: the same, a fuller grip round the forend
-  pump: { at: [-0.032, -0.042, 0.025], fwd: [0.45, 0.25, -0.86], palm: [0, 1, 0.2], curl: [0.45, 0.85, 0.95, 1.0, 1.0] },
+  pump: { at: [-0.032, -0.029, 0.025], fwd: [0.45, 0.25, -0.86], palm: [0, -1, -0.2], curl: [0.45, 0.85, 0.95, 1.0, 1.0] },
   // a pistol's support hand: palm on the left of the grip over the firing hand's fingers, thumb forward along the frame
   pistol: { at: [-0.035, 0.012, 0.03], fwd: [0.32, -0.35, -0.88], palm: [1, 0, 0.1], curl: [0.15, 0.95, 1.0, 1.0, 1.0] },
   // a knife: a fist round the handle, edge forward; the support hand rests low, open
