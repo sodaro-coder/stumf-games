@@ -1470,7 +1470,7 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
   }
   r.restGrip = false; r.wrapL = r.wrapR = null; r.graspGun = null;
   if (r.reloadT > 0) { r.reloadT -= dt; if (r.reloadT <= 0 && r.holdKeep) r.holdKeepT = HOLD_KEEP_T; }
-  else if (r.holdKeep) { Object.assign(r, r.holdKeep); r.holdKeepT -= dt; if (!(r.holdKeepT > 0)) r.holdKeep = null; }   // (held while the gun comes back up into the aim: found again on the way up, it settled elsewhere)
+  else if (r.holdKeep) { if (r.holdKeep.slGun && r.slGun !== r.holdKeep.slGun) r.holdKeep = null; else { Object.assign(r, r.holdKeep); r.holdKeepT -= dt; if (!(r.holdKeepT > 0)) r.holdKeep = null; } }   // (held while the gun comes back up into the aim: found again on the way up, it settled elsewhere)
   if (!r.dead && !emote && B.Head) limitJoints(r, NECK_ROM);   // the neck and head inside a person's range, whatever the holds asked of them
   if (r.wound && !emote) { woundPose(r, dt, ik2, turnWorld, rotateWorld); if (r.wound.fd > 0 && !r.rd) ragdollTrack(r, dt); }   // hit: a hand to the wound, a body that gives at the knees (hurt.js); while it folds, where its joints are is noted, so the limp body starts with their speed
   // head props follow the head bone
