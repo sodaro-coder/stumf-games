@@ -21,6 +21,9 @@ export default async function () {
   { const src = readFileSync(new URL('dress.js', K), 'utf8');
     check('dressing boxes scale each face by its own size (a long dado no longer squeezes its texture into sideways streaks)', /su = \[sz, sz, sx, sx, sx, sx\], sv = \[sy, sy, sz, sz, sy, sy\]/.test(src) && !/big = Math\.max\(sx, sy, sz\)/.test(src));
     const ph = MAPS.hospital.build().photos; check('the hospital dado is painted plaster (the scan set the walls already load, tinted green)', ph.green && ph.green[0] === 'sc_plaster' && ph.plaster[0] === 'sc_plaster'); }
+  { const src = readFileSync(new URL('../../tools/guns/farpoly.mjs', import.meta.url), 'utf8'), man = JSON.parse(readFileSync(new URL('models/manifest.json', K), 'utf8'));
+    check('far guns take each face\'s colour from its whole area and from the faces that fold away round each point (the P90 grip, Deagle slide and AUG stock baked off)', /for \(const t of around\[c\]\)/.test(src) && /TC\.push\(tr \* bc\[0\]/.test(src));
+    check('the P90 far level keeps its top rail and thumbhole (about 1100 triangles: a quarter of its light file, the cap every far file keeps)', man.g_p90.tris.far > 1000 && man.g_p90.tris.far <= man.g_p90.tris.lo / 4 && man.deagle.tris.far <= 1500 && man.g_aug.tris.far <= 1500, `${man.g_p90.tris.far} / ${man.deagle.tris.far} / ${man.g_aug.tris.far}`); }
 }
 // first person: the gun's own feel (sway, bob, heft, how late a heavy gun arrives) lives in userData.feel; the real model's fitting writes the
 // manifest's hand places to userData.hand, which used to wipe them the moment the model landed (desktop too)

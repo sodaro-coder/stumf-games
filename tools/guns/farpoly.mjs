@@ -13,7 +13,7 @@ import { readGLB, floatsOf, mul, local } from './lowpoly.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; }, has = (k) => process.argv.includes('--' + k);
 const GAME = arg('game', 'kysgo'), ONLY = arg('only', ''), RATIO = +arg('ratio', 0.1), TMIN = +arg('min', 500), TMAX = +arg('max', 1500);
 const HIDE = { deagle: /^Bullet$/ };   // (models.js REAL_FIT hideMat)
-export const MIN = { g_mp7: 1200 };   // guns whose thin stock rods fold away at the usual budget (the MP7's stock plate hung in the air at 500)
+export const MIN = { g_mp7: 1200, g_p90: 1120 };   // guns whose thin stock rods fold away at the usual budget (the MP7's stock plate hung in the air at 500; phone6: the P90's top rail and thumbhole folded into a grey wedge at 500: 1120 is its quarter of the light file)
 export const PARTS = { ak_tactical: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 }, '^magazine_ak': { k: 0.5, rough: 0.4, tp: 1 } } };   // (models.js REAL_FIT parts without `rear`, by node name: colour times k, metal and roughness set; tests check it matches)
 const TP = [0.5, 0.55, 0.55];   // (models.js TP_GUN: metalness at most, reflection share, roughness at least)
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), srgb = (c) => Math.round(255 * Math.min(1, c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
@@ -26,7 +26,7 @@ export async function buildFar(id, loFile, outFile, dry = false, auto = null) {
   const G = readGLB(loFile), J = G.json, pics = await pictures(G);
   const world = new Map(), walk = (i, m) => { const n = J.nodes[i], w = mul(m, local(n)); world.set(i, w); for (const c of n.children || []) walk(c, w); }; for (const r of J.scenes[J.scene || 0].nodes) walk(r, Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
   const inst = []; J.nodes.forEach((n, i) => { if (n.mesh !== undefined && world.has(i)) inst.push([n.mesh, world.get(i), n.name || J.meshes[n.mesh].name || '']); });   // (every placement of a mesh: the light file draws each one)
-  const P = [], N = [], C = [], MR = [], T = []; let rs = 0, ms = 0, area = 0;
+  const P = [], N = [], C = [], MR = [], T = [], TC = [], TN = [], TA = []; let rs = 0, ms = 0, area = 0;
   for (const [mi, W, nm] of inst) for (const p of J.meshes[mi].primitives) { const pf = Object.entries(PARTS[id] || {}).find(([re]) => new RegExp(re).test(nm)), PF = pf ? pf[1] : null;
     const mat = J.materials && p.material !== undefined ? J.materials[p.material] : {}, pbr = mat.pbrMetallicRoughness || {}; if (HIDE[id] && HIDE[id].test(mat.name || '')) continue; if ((p.mode ?? 4) !== 4) continue;
     const bc = pbr.baseColorFactor || [1, 1, 1, 1], ti = pbr.baseColorTexture ? J.textures[pbr.baseColorTexture.index].source : -1, pic = ti >= 0 ? pics[ti] : null;
@@ -41,8 +41,15 @@ export async function buildFar(id, loFile, outFile, dry = false, auto = null) {
       let ro = rf, me = mf; if (mpic && uv) { let u = uv[i * 2] % 1, v = uv[i * 2 + 1] % 1; if (u < 0) u += 1; if (v < 0) v += 1; const o = (Math.min(mpic.h - 1, Math.floor(v * mpic.h)) * mpic.w + Math.min(mpic.w - 1, Math.floor(u * mpic.w))) * 4; ro *= mpic.d[o + 1] / 255; me *= mpic.d[o + 2] / 255; }   // (glTF: green roughness, blue metal, not sRGB)
       ro *= Math.max(rf, TP[2]) / (rf || 1); me *= Math.min(mf, TP[0]) / (mf || 1); if (PF) { const k = PF.k ?? 1; r *= k; g *= k; b *= k; if (PF.metal !== undefined) me = PF.metal; if (PF.rough !== undefined) ro = PF.rough; }   // (a part's own roughness wins over the floor, as models.js sets it after realMat)   // as models.js realMat sets a third-person gun: the factors limited (metal at most 0.5, roughness at least 0.55), the maps times them
       C.push(srgb(r * bc[0]), srgb(g * bc[1]), srgb(b * bc[2]), 255); MR.push(ro, me); }
+    const pk = PF ? PF.k ?? 1 : 1, texAt = (u, v) => { u %= 1; v %= 1; if (u < 0) u += 1; if (v < 0) v += 1; const o = (Math.min(pic.h - 1, Math.floor(v * pic.h)) * pic.w + Math.min(pic.w - 1, Math.floor(u * pic.w))) * 4; return o; };
     for (let t = 0; t < idx.length; t += 3) { const a = base + idx[t], b = base + idx[t + 1], c = base + idx[t + 2]; T.push(a, b, c);
-      const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2], ar = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+      const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2], cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx, ar = Math.hypot(cx, cy, cz) / 2;
+      // phone6: the face's own colour, the picture averaged over its whole area (15 points), not only its three corners: corners sit on the edges of the picture's islands,
+      // and faces that fold away in the merge took their colour with them (the P90's dark grip baked pale, the Deagle's slide bright, the AUG's stock dark)
+      let tr = 0, tg = 0, tb = 0, tk = 0; if (pic && uv) { const ia = idx[t], ib = idx[t + 1], ic = idx[t + 2]; for (let i = 0; i <= 4; i++) for (let j = 0; i + j <= 4; j++) { const wa = (i + 1 / 3) / (4 + 1), wb = (j + 1 / 3) / (4 + 1), wc = 1 - wa - wb; if (wc < 0) continue;
+          const o = texAt(uv[ia * 2] * wa + uv[ib * 2] * wb + uv[ic * 2] * wc, uv[ia * 2 + 1] * wa + uv[ib * 2 + 1] * wb + uv[ic * 2 + 1] * wc); tr += lin(pic.d[o] / 255); tg += lin(pic.d[o + 1] / 255); tb += lin(pic.d[o + 2] / 255); tk++; } }
+      if (tk) { tr /= tk; tg /= tk; tb /= tk; } else tr = tg = tb = 1;
+      const l2 = Math.hypot(cx, cy, cz) || 1e-12; TC.push(tr * bc[0] * pk, tg * bc[1] * pk, tb * bc[2] * pk); TN.push(cx / l2, cy / l2, cz / l2); TA.push(ar);
       rs += ar * (pbr.roughnessFactor ?? 1); ms += ar * (pbr.metallicFactor ?? 1); area += ar; } }
   const nw = P.length / 3, nt = T.length / 3, target = Math.round(Math.min(nt, Math.max(MIN[id] || TMIN, Math.min(Math.max(TMAX, MIN[id] || 0), nt * RATIO))));
   // points snapped to a grid and merged (the cell is searched so the faces left come near the budget); a face whose corners fall in fewer than three cells goes, so does a
@@ -60,10 +67,13 @@ export async function buildFar(id, loFile, outFile, dry = false, auto = null) {
   for (let f = 0; f < nf; f++) { const t = faces[f * 4], a = faces[f * 4 + 1], b = faces[f * 4 + 2], c = faces[f * 4 + 3], ux = cp[b * 3] - cp[a * 3], uy = cp[b * 3 + 1] - cp[a * 3 + 1], uz = cp[b * 3 + 2] - cp[a * 3 + 2], vx = cp[c * 3] - cp[a * 3], vy = cp[c * 3 + 1] - cp[a * 3 + 1], vz = cp[c * 3 + 2] - cp[a * 3 + 2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1e-12; fn[f * 3] = nx / l; fn[f * 3 + 1] = ny / l; fn[f * 3 + 2] = nz / l; fa[f] = l / 2;
     for (let k = 0; k < 3; k++) { const w = T[t * 3 + k]; for (let q = 0; q < 3; q++) fc[f * 3 + q] += lin(C[w * 4 + q] / 255) / 3; fm[f * 2] += MR[w * 2] / 3; fm[f * 2 + 1] += MR[w * 2 + 1] / 3; } at[a].push(f); at[b].push(f); at[c].push(f); }
+  const around = Array.from({ length: ncl }, () => []); for (let t = 0; t < nt; t++) { const a = cid[T[t * 3]], b = cid[T[t * 3 + 1]], c = cid[T[t * 3 + 2]]; around[a].push(t); if (b !== a) around[b].push(t); if (c !== a && c !== b) around[c].push(t); }   // every original face touching a cell, the folded ones too
   const keyOf = new Map(), OP = [], ON = [], OC = [], OM = [], I = [];
   for (let f = 0; f < nf; f++) for (let k = 1; k <= 3; k++) { const c = faces[f * 4 + k]; let nx = 0, ny = 0, nz = 0, r = 0, g = 0, b = 0, mr = 0, mm = 0, wsum = 0; const grp = [];
     for (const h of at[c]) if (fn[h * 3] * fn[f * 3] + fn[h * 3 + 1] * fn[f * 3 + 1] + fn[h * 3 + 2] * fn[f * 3 + 2] > 0.5) { const w = fa[h] + 1e-12; nx += fn[h * 3] * w; ny += fn[h * 3 + 1] * w; nz += fn[h * 3 + 2] * w; r += fc[h * 3] * w; g += fc[h * 3 + 1] * w; b += fc[h * 3 + 2] * w; mr += fm[h * 2] * w; mm += fm[h * 2 + 1] * w; wsum += w; grp.push(h); }
     const l = Math.hypot(nx, ny, nz) || 1, q = [Math.round(nx / l * 40), Math.round(ny / l * 40), Math.round(nz / l * 40)], ks = c + ':' + q.join(','); let o = keyOf.get(ks);
+    if (o === undefined) { let cr = 0, cg = 0, cb = 0, cw = 0; for (const t of around[c]) if (TN[t * 3] * nx + TN[t * 3 + 1] * ny + TN[t * 3 + 2] * nz > 0.5 * l) { const w = TA[t] + 1e-12; cr += TC[t * 3] * w; cg += TC[t * 3 + 1] * w; cb += TC[t * 3 + 2] * w; cw += w; }
+      if (cw > 0) { r = cr / cw * wsum; g = cg / cw * wsum; b = cb / cw * wsum; } }   // (the area-weighted colour of the original faces round this cell that face this way)
     if (o === undefined) { o = OP.length / 3; keyOf.set(ks, o); OP.push(cp[c * 3], cp[c * 3 + 1], cp[c * 3 + 2]); ON.push(nx / l, ny / l, nz / l); OC.push(srgb(r / wsum), srgb(g / wsum), srgb(b / wsum), 255); OM.push(Math.round(255 * Math.min(1, mr / wsum)), Math.round(255 * Math.min(1, mm / wsum)), 0, 0); } I.push(o); }
   const keep = { length: OP.length / 3 };
   const np = keep.length, big = np > 65535, pad = (x) => (x + 3) & ~3, sz = 24 + np * 12 + pad(np * 3) + np * 8 + pad(I.length * (big ? 4 : 2)), buf = Buffer.alloc(sz);
