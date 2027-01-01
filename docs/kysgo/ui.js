@@ -14,6 +14,7 @@ import { thumb, stage, viewer, caseShot } from './thumbs.js';
 import { cardInto, cardImage, gradeBadge } from './cards.js';
 import { PAD_LAYOUTS, padMap } from './gamepad.js';
 import { GFX_UI, GFX_RANGES, GFX_DEFAULTS, isCustomGfx } from './graphics.js';
+import { touchLayoutEditor } from './mobile.js';
 import { MapEditor, registerCustom, localMaps, deleteLocal, cleanDef } from './mapedit.js';
 import * as WAL from './wallet.js';
 import { VOICE_PACKS } from './voices.js';
@@ -545,6 +546,14 @@ const MENU_CSS = `
 }
 .cs-hud.touch .stat,.cs-hud.touch .ammo,.cs-hud.touch .timer,.cs-hud.touch .scoreb,.cs-hud.touch .hint,.cs-hud.touch .spec,.cs-hud.touch .kf{backdrop-filter:none;-webkit-backdrop-filter:none}
 .cs-hud.touch .kf,.cs-hud.touch .spec{background:rgba(6,8,11,.72)}
+
+/* phones (a finger, a notch): every target at least 44 px tall (tools/phone/menucheck.mjs found 10-11 under it at 844x390 and 390x844),
+   nothing under the notch in landscape or under the status bar in portrait (a Home Screen app draws beneath it) */
+@media (pointer:coarse){.cs-menu .cs-btn,.cs-modal .cs-btn,.cs-panel .cs-btn,.cs-jump button,.cs-seg button,.cs-card select{min-height:44px}.cs-ibtn{min-width:44px;min-height:44px}.cs-acct #mTop{min-height:44px;display:inline-flex;align-items:center}}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:500px){.cs-topnav{height:46px;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+  .cs-page{top:46px;padding-left:calc(12px + env(safe-area-inset-left,0px));padding-right:calc(12px + env(safe-area-inset-right,0px));}.cs-hero .cs-btn,.cs-hero .cs-go{min-height:44px!important}.cs-menu .cs-nav button span{font-size:10.5px}}
+@media (pointer:coarse) and (orientation:landscape) and (max-width:700px){.cs-acct #mTop{font-size:11px}}
+@media (pointer:coarse) and (orientation:portrait){.cs-topnav{padding-top:env(safe-area-inset-top,0px);height:calc(54px + env(safe-area-inset-top,0px))}.cs-page{top:calc(54px + env(safe-area-inset-top,0px))}.cs-menu .cs-nav button,.cs-menu .cs-nav button span{font-size:10.5px}.cs-acct #mTop{font-size:11px}}
 `;
 export function injectCss() { if (document.getElementById('cs-css')) return; const s = document.createElement('style'); s.id = 'cs-css'; s.textContent = CSS + MENU_CSS; document.head.appendChild(s); }
 
@@ -1344,6 +1353,7 @@ export class Menu {
         <label class="cs-card"><div class="cs-small cs-mut">Gyro direction</div><select data-k="gyroInv"><option value="0">Normal</option><option value="1">Inverted</option></select></label>
         ${sl('tSize', 'Touch button size', 0.75, 1.3, 0.05)}${sl('tAlpha', 'Touch button opacity', 0.25, 1, 0.05)}
         <label class="cs-card"><div class="cs-small cs-mut">Touch layout</div><select data-k="tLefty"><option value="0">Right-handed (fire on the right)</option><option value="1">Left-handed (mirrored)</option></select></label>
+        <div class="cs-card"><div class="cs-small cs-mut">Touch buttons: drag fire, aim, jump, crouch, reload and the small-button block where your thumbs want them</div><button class="cs-btn" id="tArrange" style="min-height:44px;margin-top:6px">Arrange touch buttons</button></div>
         <label class="cs-card"><div class="cs-small cs-mut">Vibration (phones)</div><select data-k="haptics"><option value="1">On</option><option value="0">Off</option></select></label>
 </div>
       <div class="cs-h">HUD</div><div class="cs-grid">
@@ -1363,6 +1373,7 @@ export class Menu {
     B.querySelectorAll('[data-kit]').forEach((b) => (b.onclick = () => { S.kit = b.dataset.kit; this.h.saveSettings(S); this.render(); }));
     B.querySelectorAll('[data-spray]').forEach((b) => (b.onclick = () => { S.spray = b.dataset.spray; this.h.saveSettings(S); this.render(); }));
     { const cb = $('#credBox', B); if (cb) Promise.all(['models/CREDITS.txt', 'snd/CREDITS.txt'].map((u) => fetch(u).then((r) => (r.ok ? r.text() : '')).catch(() => ''))).then(([t, s]) => { cb.textContent = 'Real 3D models in KYS:GO and the artists who made them (thank you):\n\n' + t.split('\n').slice(2).join('\n') + (s ? '\nGun sounds (real recordings):\n' + s.split('\n').slice(2).join('\n') : '') + '\nSkies and textures: Poly Haven (CC0). Body for the built soldier: MakeHuman (CC0). Animations: Mixamo.'; }); }
+    { const ta = $('#tArrange', B); if (ta) ta.onclick = () => touchLayoutEditor(S.tPos, (L) => { S.tPos = L; this.h.saveSettings(S); this.h.toast(Object.keys(L).length ? 'Touch layout saved' : 'Touch buttons are back in their standard places'); }, { lefty: () => !!+S.tLefty, size: S.tSize }); }
     const xl = $('#xLoad', B); if (xl) xl.onclick = () => { try { Object.assign(S, xhParse($('#xCode', B).value)); this.h.saveSettings(S); this.render(); this.h.toast('Crosshair loaded'); } catch (e) { this.h.toast('That code isn\'t a crosshair code'); } };
     drawXh($('#xPrev', B), S, 0);
     $('#vTry', B).onclick = (e) => { e.preventDefault(); this.h.announce('planted'); };

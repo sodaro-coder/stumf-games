@@ -580,16 +580,18 @@ export function litPatch(mat, kind = 'dyn') {
       // reflection map added its whole irradiance on top (computed from the maps' own numbers: 1.8 to 2.9 times the
       // ground's sky light in daylight, more on the soldiers' 1.8x reflection gain), so bodies read pale and flat beside
       // sunlit walls. Both are scaled so the total is the ground's (ambK, world.js buildWorld); reflections keep their gain.
+      // KYS_RAWSKY (the scanned soldiers, chars.js): left as three gives it, their photographed cloth was shaded for that (1.8x sky) and read near black without it.
       // The surface shader's warm bounce off the sunlit ground (onto faces that look sideways or down) is added the same way.
       f = f.replace('#include <lights_fragment_end>', `
 	#if defined( RE_IndirectDiffuse )
 		#if defined( USE_ENVMAP ) && defined( STANDARD ) && defined( ENVMAP_TYPE_CUBE_UV )
+		#ifndef KYS_RAWSKY
 		iblIrradiance *= mix(1.0, ambK.y / max(envMapIntensity, 0.05), bakeOn); irradiance *= mix(1.0, ambK.x, bakeOn);
+		#endif
 		#else
 		irradiance *= mix(1.0, ambK.z, bakeOn);
 		#endif
 		irradiance += PI * litSunC * vec3(1.0, 0.92, 0.8) * (0.22 * bakeOn * (0.5 - 0.5 * normalize(vWN).y * (gl_FrontFacing ? 1.0 : -1.0)));
-		if (lampInfo.x > 0.5) irradiance += PI * texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn;   // under a street lamp or in a lit room a body is lit as the floor it stands on
 	#endif
 	#include <lights_fragment_end>
 	{
@@ -603,15 +605,26 @@ export function litPatch(mat, kind = 'dyn') {
 			litOpen = clamp((dot(pk, vec3(0.2126, 0.7152, 0.0722)) - 0.45) * 1.9, 0.25, 1.0);
 		}
 		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
+		// under a street lamp or in a lit room a body is lit as the floor it stands on. Added after the sky terms: it was inside the irradiance, so the baked
+		// sky visibility (litBk.a, near 0 under a roof) took it away again and soldiers in a lit room stood black against a bright floor
+		if (lampInfo.x > 0.5) reflectedLight.indirectDiffuse += texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn * material.diffuseColor * mix(1.0, litAo, 0.6) * max(0.3, 0.85 + 0.45 * inverseTransformDirection(normal, viewMatrix).y);   // the lamps hang above: shoulders and helmet tops catch more, the underside less
 	}`);
     }
     sh.uniforms.fogX = LIGHT.fogX; sh.uniforms.kysSun = LIGHT.sunDir;
     f = f.replace('#include <common>', '#include <common>\nuniform vec4 fogX;\nuniform vec3 kysSun;').replace('#include <fog_fragment>', '#include <kys_fog>');
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'lit3-' + kind;
+  mat.customProgramCacheKey = () => 'lit4-' + kind;
   return mat;
 }
+
+// a mesh's faces by index ranges, as a geometry of their own (unindexed); and geometries with the same attributes joined into one
+function faceSub(g, ranges) { const ix = g.index.array, out = new THREE.BufferGeometry(); let n = 0; for (const [a, b] of ranges) n += b - a;
+  for (const [k, at] of Object.entries(g.attributes)) { const sz = at.itemSize, arr = new at.array.constructor(n * sz); let o = 0; for (const [a, b] of ranges) for (let i = a; i < b; i++, o++) for (let c = 0; c < sz; c++) arr[o * sz + c] = at.array[ix[i] * sz + c]; out.setAttribute(k, new THREE.BufferAttribute(arr, sz, at.normalized)); }
+  return out; }
+function joinGeos(list) { const gs = list.map((g) => (g.index ? g.toNonIndexed() : g)), out = new THREE.BufferGeometry(), n = gs.reduce((a, g) => a + g.attributes.position.count, 0);
+  for (const [k, at] of Object.entries(gs[0].attributes)) { if (!gs.every((g) => g.attributes[k])) continue; const sz = at.itemSize, arr = new at.array.constructor(n * sz); let o = 0; for (const g of gs) { arr.set(g.attributes[k].array, o); o += g.attributes[k].array.length; } out.setAttribute(k, new THREE.BufferAttribute(arr, sz, at.normalized)); }
+  gs.forEach((g, i) => { if (g !== list[i]) g.dispose(); }); return out; }
 
 // ---- the world built from a map ----------------------------------------------------------------------------------
 export function buildWorld(E, def, scene, quality = 1, opt = {}) {
@@ -961,16 +974,17 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   const sortChunks = (cam) => { const p = cam.position; for (const c of chunks) { const s2 = c.geometry.boundingSphere; c.renderOrder = Math.floor(Math.max(0, Math.hypot(s2.center.x - p.x, s2.center.z - p.z) - s2.radius) / 4); } };
   // roofs over buildings (look only: walls are too tall to climb)
   const roofM = worldMat('roof'), ceilM = quality >= 1 ? worldMat('plaster', '^plaster') : null;   // Medium and up: the underside of a tiled roof is a plaster ceiling (it was roof tiles from inside too)
-  const roofs = B.roofs || [], covered = (r) => !r[5] && roofs.some((o) => o[5] && o[5] !== 'roof' && o[0] === r[0] && o[1] === r[1] && o[2] === r[2] && o[3] === r[3] && o[4] === r[4]);
+  const roofMats = new Map(), roofMat = (rm) => roofMats.get(rm) || (roofMats.set(rm, own[own.push(worldMat(rm, '^' + rm)) - 1]), roofMats.get(rm));   // one material per named roof kind (it was one per roof)
+  const roofParts = new Map(), roofLog = [], roofs = B.roofs || [], covered = (r) => !r[5] && roofs.some((o) => o[5] && o[5] !== 'roof' && o[0] === r[0] && o[1] === r[1] && o[2] === r[2] && o[3] === r[3] && o[4] === r[4]);
   for (const R of roofs) {
     if (covered(R)) continue;   // a house's own tiled roof with a metal or concrete one laid exactly over it: only the named one is drawn (the two flickered through each other)
     const [x0, z0, x1, z1, rh, rm] = R;
-    const ov = rm ? 0 : 0.6, rw = x1 - x0 + ov, rd = z1 - z0 + ov, rg = new THREE.BoxGeometry(rw, 0.3, rd), r = new THREE.Mesh(rg, rm && rm !== 'roof' ? own[own.push(worldMat(rm, '^' + rm)) - 1] : roofM);   // (a roof named 'roof' is the plain one: maps lay it over a house's own roof, and the two must look the same from below)
+    const ov = rm ? 0 : 0.6, rw = x1 - x0 + ov, rd = z1 - z0 + ov, rg = new THREE.BoxGeometry(rw, 0.3, rd), r = { material: rm && rm !== 'roof' ? roofMat(rm) : roofM };   // (a roof named 'roof' is the plain one: maps lay it over a house's own roof, and the two must look the same from below)
     // the texture repeats at its real size (it was one copy stretched over the whole roof: a 60 m ceiling showed one giant blurred crack)
     { const uv = rg.attributes.uv, k = 1 / (PH['^' + rm] ? PH['^' + rm][1] : tileOf2(rm || 'roof')), su = [rd, rd, rw, rw, rw, rw], sv = [0.3, 0.3, rd, rd, 0.3, 0.3]; for (let i = 0; i < uv.count; i++) { const f = i >> 2; uv.setXY(i, uv.getX(i) * su[f] * k, uv.getY(i) * sv[f] * k); } }
     if (!headless) { const plain = !rm || rm === 'roof'; slotOf(plain ? 'roof' : setOf(rm, '^' + rm)).area += rw * rd; if (plain && ceilM) slotOf(setOf('plaster', '^plaster')).area += rw * rd; }
-    if ((!rm || rm === 'roof') && ceilM) { rg.clearGroups(); rg.addGroup(0, 18, 0); rg.addGroup(18, 6, 1); rg.addGroup(24, 12, 0); r.material = [roofM, ceilM]; }   // +x -x +y | -y | +z -z
-    r.position.set((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2); group.add(r);
+    const ceil = (!rm || rm === 'roof') && ceilM;   // +x -x +y | -y | +z -z: the underside (indices 18-24) is the plaster ceiling
+    rg.translate((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2);
     if (lampV) {   // Performance tiers: the ceiling takes its room's lamp light (it was a black lid over every lit room)
       const L = lampV, G = L.LW / w, acc = [0, 0, 0]; let n = 0;
       for (let z = z0 + 0.5; z < z1; z += 1) for (let x = x0 + 0.5; x < x1; x += 1) { const k = (Math.min(L.LD - 1, Math.floor(z * G)) * L.LW + Math.min(L.LW - 1, Math.floor(x * G))) * 4; acc[0] += L.data[k]; acc[1] += L.data[k + 1]; acc[2] += L.data[k + 2]; n++; }
@@ -978,11 +992,20 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
       for (let i = 0; i < ps.count; i++) if (nr.getY(i) < -0.5) for (let c = 0; c < 3; c++) va[i * 3 + c] = Math.round(acc[c] / Math.max(1, n) * 0.7);
       rg.setAttribute('vlamp', new THREE.BufferAttribute(va, 3, true));
     }
+    const put = (m, g) => { const l = roofParts.get(m); if (l) l.push(g); else roofParts.set(m, [g]); };
+    { let um = 0; const uv = rg.attributes.uv; for (let i = 0; i < uv.count; i++) um = Math.max(um, uv.getX(i)); roofLog.push({ w: rw, d: rd, kind: rm || 'roof', ceil: !!ceil, uvMax: um }); }   // (what the tests read: the roofs are joined below)
+    if (ceil) { put(roofM, faceSub(rg, [[0, 18], [24, 36]])); put(ceilM, faceSub(rg, [[18, 24]])); rg.dispose(); } else put(r.material, rg);
   }
+  // every roof of one material in one mesh (they were a mesh each, the plain ones two draws: tiles and ceiling; Barracks has twelve)
+  for (const [m, list] of roofParts) { const g = joinGeos(list); list.forEach((x) => x.dispose()); g.computeBoundingSphere(); own.push(g); const r = new THREE.Mesh(g, m); r.name = 'roofs'; r.userData.ceiling = m === ceilM; r.userData.roofs = roofLog; r.matrixAutoUpdate = false; group.add(r); }
 
   // the lamps in lit rooms: a flat shade under the ceiling, brighter than white so it glows in the composite
   if (fixtures.length) { const lc = B.lampColor || [1, 0.78, 0.5], fm = new THREE.MeshBasicMaterial({ color: new THREE.Color(lc[0] * 2.2, lc[1] * 2.2, lc[2] * 2.2), fog: false }), fg = new THREE.BoxGeometry(0.5, 0.06, 0.5); own.push(fm, fg);
-    for (const [x, y, z] of fixtures) { const f = new THREE.Mesh(fg, fm); f.position.set(x, y, z); f.matrixAutoUpdate = false; f.updateMatrix(); group.add(f); } }
+    // all of a map's fixtures in one mesh: one draw, not one per lamp (Mansion has dozens; each was a draw call of 12 triangles)
+    const bp = fg.attributes.position.array, bi = fg.index.array, nv = bp.length / 3, pos = new Float32Array(bp.length * fixtures.length), idx = new (nv * fixtures.length > 65535 ? Uint32Array : Uint16Array)(bi.length * fixtures.length);
+    fixtures.forEach(([x, y, z], k) => { for (let i = 0; i < nv; i++) { pos[(k * nv + i) * 3] = bp[i * 3] + x; pos[(k * nv + i) * 3 + 1] = bp[i * 3 + 1] + y; pos[(k * nv + i) * 3 + 2] = bp[i * 3 + 2] + z; } for (let i = 0; i < bi.length; i++) idx[k * bi.length + i] = bi[i] + k * nv; });
+    const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); mg.setIndex(new THREE.BufferAttribute(idx, 1)); mg.computeBoundingSphere(); own.push(mg);
+    const f = new THREE.Mesh(mg, fm); f.name = 'lampFixtures'; f.userData.at = fixtures.map(([x, y, z]) => [x, z]); f.matrixAutoUpdate = false; f.updateMatrix(); group.add(f); }
   // --- signs (text painted onto a board) ---
   const boardM = worldMat('darkwood');
   for (const s0 of B.signs) {

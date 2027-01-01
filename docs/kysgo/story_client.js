@@ -141,6 +141,8 @@ export function storyClient({ scene, myId, audio, onSkip, isHost, canvas, onDire
   .sc-phones div.on{border-color:#9ad0ff;box-shadow:0 0 34px #9ad0ff55,0 8px 30px #000a}.sc-phones div.ask u{background:#7ed9a0;color:#0b0d12}
   .sc-line p.ttl{font:600 clamp(12px,1.5vw,16px) system-ui;letter-spacing:.34em;text-transform:uppercase;color:#d8dde4}
   @media(prefers-reduced-motion:reduce){.sc-press{animation:none}}
+  
+  @media (pointer:coarse){.sc-hub button{min-height:44px}.sc-line b{font-size:12px}}   /* phones: a finger-sized hub button, a speaker's name at a readable size (tools/phone/menucheck.mjs) */
   `;
   document.head.appendChild(css);
   const ui = document.createElement('div'); ui.className = 'sc-ui';

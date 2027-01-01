@@ -19,6 +19,7 @@ let D = null, P = null;
 // Mixamo clips play on them by bone name. CT: the black-clad SWAT operator; T: the multicam operator. Each is ONE skinned
 // mesh with one atlas material (one draw call). hq: the full model; otherwise the light one (phones). Cloth in the
 // shade is lit only by the sky: the sky light is raised (1.8) and the baked cavity AO softened so multicam reads, not black.
+// KYS_RAWSKY keeps that raise: world.js scales every other body's sky down to the ground's, which took the soldiers 2-3x darker than live.
 export const SOLDIER_MODEL = { CT: 'operator', T: 'operator2' };
 const MODELS = { hi: {}, lo: {} }, MP = {};
 let MV = 0;
@@ -26,7 +27,7 @@ export const soldierModelsV = () => MV;   // goes up when a soldier model arrive
 function loadSoldierModels(tier) {
   const key = texTierKey(tier);   // Ultra's 2K files and High's 1K ones are separate loads (Auto can step Ultra down)
   return MP[key] || (MP[key] = modelManifest().then((man) => Promise.all(Object.entries(SOLDIER_MODEL).map(([team, id]) => (man[id]
-    ? loadGLB(modelFile(man[id], tier)).then((m) => { if (texTierKey(tier) !== key) return; m.scene.traverse((o) => { if (o.material && o.material.isMeshStandardMaterial) { o.material.envMapIntensity = 1.8; o.material.aoMapIntensity = 0.6; } }); const old = MODELS[tier][team]; MODELS[tier][team] = m; MV++; if (old && old !== m) setTimeout(() => old.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (o.material[k]) o.material[k].dispose(); }), 3000); }).catch((e) => console.warn('soldier model', id, e.message)) : null)))));
+    ? loadGLB(modelFile(man[id], tier)).then((m) => { if (texTierKey(tier) !== key) return; m.scene.traverse((o) => { if (o.material && o.material.isMeshStandardMaterial) { o.material.envMapIntensity = 1.8; o.material.aoMapIntensity = 0.6; o.material.defines = { ...o.material.defines, KYS_RAWSKY: '' }; o.material.needsUpdate = true; } }); const old = MODELS[tier][team]; MODELS[tier][team] = m; MV++; if (old && old !== m) setTimeout(() => old.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (o.material[k]) o.material[k].dispose(); }), 3000); }).catch((e) => console.warn('soldier model', id, e.message)) : null)))));
 }
 // the far level (tools/people/soldierfar.mjs: the light file cut to 2000-2600 triangles, geometry and skin only): put on the soldier's own body mesh past FAR_PX, drawn with its own material
 const FARG = {}; let FARP = null;
@@ -648,6 +649,7 @@ function modelClips(MD, hips) {
   }
   return MD.clips;
 }
+const MODEL_ANK0 = 1.52;   // the scanned soldiers' flat-foot knee-ankle-toe angle (87 degrees)
 function modelSoldier(MD, L, team, g, holder) {
   const root = cloneRig(MD.scene); root.rotation.y = Math.PI; holder.add(root);   // the model faces +z; players face -z
   const byName = {};
@@ -667,6 +669,9 @@ function modelSoldier(MD, L, team, g, holder) {
   const far = MODELS.lo[team === 'CT' ? 'CT' : 'T'];
   let geoLo = null; if (far && far !== MD) far.scene.traverse((o) => { if (o.isSkinnedMesh && !geoLo) geoLo = o.geometry; });
   const r = { soldier: true, model: true, team: team === 'CT' ? 'CT' : 'T', body, geoHi: body && body.geometry, geoLo, headCol, armCol, human: true, humanHelm: null, g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, tpKey: '', over: null, t: 0, dieDone: false };
+  // the scans' bind pose has the toes pointed 27 degrees down (knee-ankle-toe 117 degrees) and the ToeBase bone level with the ankle: read off the bind, legs() took an upright shin
+  // over a flat foot for 27 degrees of bend, lifted both heels 7-13 cm to undo it and folded the knees to 104-124 degrees. Their own idle clip stands flat at 80-87 degrees (measured)
+  r.ank0 = { Left: MODEL_ANK0, Right: MODEL_ANK0 }; r.footPhi0 = -0.02;
   g.updateMatrixWorld(true);
   r.headCorr = byName.Head.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(g.getWorldQuaternion(new THREE.Quaternion()));
   r.chestCorr = (byName.Spine2 || byName.Spine1).getWorldQuaternion(new THREE.Quaternion()).invert().multiply(g.getWorldQuaternion(new THREE.Quaternion()));
@@ -1235,7 +1240,7 @@ function legs(r, rt, rest, crouched, moving) {
   // move). The feet still go to the floor, but the hips only come down as far as the legs need to reach their stride,
   // plus 2 cm of give in the knees.
   const give = still ? 0 : r._gap > 0 ? 0.02 : 0;
-  const drop = Math.min(still ? 0.1 : 0.3, still && !crouched ? Math.max(hard, soft / n) + (rest ? 0 : 0.02) : Math.max(crouched ? 0 : -HT.hipUp, hard) + give) + (r.dipY || 0);   // + a landing / leg-hit dip (armed and still, the knees a little softer)
+  const drop = Math.min(still ? 0.1 : 0.3, still && !crouched ? Math.max(hard, soft / n) + (rest ? 0 : 0.008) : Math.max(crouched ? 0 : -HT.hipUp, hard) + give) + (r.dipY || 0);   // + a landing / leg-hit dip (armed and still, the knees a little softer)
   // crouching: the hips go to a height of their own, eased down and up over 0.28 s whatever the clips do: 0.555 m in a
   // moving crouch, 0.57 m down on one knee. With the back as the stance has it that puts the eyes at 1.15 to 1.17 m, the
   // sim's crouched eye height (1.168), and the head inside the crouched head box (1.08 to 1.34): the squat it replaces
