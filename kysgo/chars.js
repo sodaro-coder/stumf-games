@@ -611,7 +611,7 @@ export function makeSoldier(look, team, hq = true) {
     if (L.visor) { const vm = new THREE.Mesh(new THREE.SphereGeometry(0.172, 24, 8, Math.PI * 1.25, Math.PI * 0.5, Math.PI * 0.41, Math.PI * 0.15), new THREE.MeshStandardMaterial({ color: 0x0c0e12, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.7, side: THREE.DoubleSide })); vm.position.set(0, 0.165, 0.012); hp.add(vm); } }   // (a smoked face shield, the shell's own curve, from the brim down to the nose)
   const headCol = L.hat === 'balaclava' || (human && !bareHead && !L.hat) ? (L.hatColor || '#22231f') : L.hat === 'helmet' ? (L.hatColor || '#2a3646') : L.head || '#c89a74', armCol = L.arms || L.body || (team === 'CT' ? '#3c4e66' : '#7a6a4a');   // what a severed piece looks like (gore)
   const r = { soldier: true, carrier, headCol, armCol, human, humanHelm, ownHat: hatOn && !HUMAN_HATS.has(L.hat), g, holder, root, bones: byName, mixer, act, base: 'idle', tpGun, head, chest, helm, vest, bomb, chain, tpKey: '', over: null, t: 0, dieDone: false };
-  if (person) { r.person = { n: pn, bones, root, opts: pOpts, meshes: person }; r.personLod = person[0].userData.lod; }   // (personLevel changes the level in place)
+  if (person) { r.person = { n: pn, bones, root, opts: pOpts, meshes: person }; r.personLod = person[0].userData.lod;  r.skirt = person.some((m) => m.userData.part && m.userData.part.name === 'dress'); }   // shade1: a long skirt sits and lies knees together (emotePose)   // (personLevel changes the level in place)
   r.cull = cullSphere(bones[0]); root.traverse((o) => { if (o.isSkinnedMesh) { o.frustumCulled = true; o.boundingSphere = r.cull; } });   // every body here is culled with one sphere that follows its hips (personPick): off screen and out of the sun's shadow box it costs no draw
   if (fig) { r.figure = true; r.child = !!L.figure.child; }   // a child's body is never cut or wounded (game.js goreKill, bodyWound)
   // where the head and hand sit relative to their bones at rest: lets props follow the animated bones
@@ -1854,11 +1854,12 @@ function emotePose(r, e, dt) {
     const hp = W('Hips'), scoot = a === 'worm' ? s(t * 5) * 0.07 : 0, want = P(V().set(hp.x, ground + 0.13, hp.z), 0, 0, -0.16 + scoot);
     B.Hips.parent.worldToLocal(want); B.Hips.position.copy(want); B.Hips.updateMatrixWorld(true);
     turnWorld(B.Hips, rt, 0.3 - (a === 'worm' ? s(t * 5) * 0.08 : 0));   // sitting back on the seat bones (upright on them the thighs had to fold 20 degrees past a hip's range to keep the knees up)
-    for (const [sd, sx] of [['Right', 1], ['Left', -1]]) { const hip = W(sd + 'UpLeg'), ft = P(V().set(hip.x, ground + 0.08, hip.z), sx * (a === 'sit' ? 0.2 : 0.12), 0, a === 'lmao' ? 0.62 : 0.66 + (a === 'worm' ? -scoot * 0.5 : 0));
-      ik2(B[sd + 'UpLeg'], B[sd + 'Leg'], B[sd + 'Foot'], ft, P(hip, sx * 0.25, 0.45, 0.6), r, HINGE.Leg); }
+    for (const [sd, sx] of [['Right', 1], ['Left', -1]]) { const hip = W(sd + 'UpLeg'), ft = P(V().set(hip.x, ground + 0.08, hip.z), r.skirt ? sx * 0.05 : sx * (a === 'sit' ? 0.2 : 0.12), 0, a === 'lmao' ? 0.62 : 0.66 + (a === 'worm' ? -scoot * 0.5 : 0));
+      ik2(B[sd + 'UpLeg'], B[sd + 'Leg'], B[sd + 'Foot'], ft, P(hip, r.skirt ? -sx * 0.02 : sx * 0.25, 0.45, 0.6), r, HINGE.Leg); }   // shade1: in a long skirt the knees stay together: spread, the hem opened into a hollow under the lap (grandma)
     if (a === 'lmao') {   // rolled onto the back laughing: the whole body tips back about the hips and rocks from side to side, the knees up and kicking
-      turnWorld(B.Hips, rt, 1.05 + s(t * 9) * 0.06); turnWorld(B.Hips, fw, s(t * 4.2) * 0.38);
-      for (const [sd, ph] of [['Right', 0], ['Left', 1.9]]) turnWorld(B[sd + 'Leg'], rt, -0.25 * (0.5 + 0.5 * s(t * 11 + ph)));
+      if (r.skirt) { for (const [n, k] of [['Spine', 0.5], ['Spine1', 0.35]]) if (B[n]) { turnWorld(B[n], rt, k * (1 + s(t * 9) * 0.12)); turnWorld(B[n], fw, s(t * 4.2) * 0.12); } }   // a long skirt: thrown back from the waist, the legs stay on the floor (rolled over, the cloth balled up round the raised legs and showed under it)
+      else { turnWorld(B.Hips, rt, 1.05 + s(t * 9) * 0.06); turnWorld(B.Hips, fw, s(t * 4.2) * 0.38);
+      for (const [sd, ph] of [['Right', 0], ['Left', 1.9]]) turnWorld(B[sd + 'Leg'], rt, -0.25 * (0.5 + 0.5 * s(t * 11 + ph))); }
     }
   }
   if (a === 'twerk') {   // a low squat, feet wide where they stand, knees out over the toes (the game's crouch is a kneel: one knee went to the floor)

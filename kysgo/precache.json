@@ -1,4 +1,4 @@
-{"v":1,"rel":"94e872b386bd","files":[
+{"v":1,"rel":"18318a2b4e04","files":[
 ["../sdk/engine.js","a51c84218cc9421cf957",17561,1],
 ["../sdk/net.js","b01853c8eb1a1a7548bc",10397,1],
 ["../sdk/p2p.min.js","8e7bf4b723e494b3d941",78996,1],
@@ -63,7 +63,7 @@
 ["bots.js","f188ce954897c8142a93",45153,1],
 ["cards.js","7783b5bd9da947b96a74",9853,1],
 ["chars.bin","0cae822c3ffeb4b987bc",1081222,0],
-["chars.js","dbbc1640e3261386c36e",274442,1],
+["chars.js","7bcd73c8a92101e077bd",275095,1],
 ["chars.json","ab143f1965c7ec0f5490",44961,1],
 ["cloth_cordura.jpg","4c4e681922a5b40e9eb8",123611,0],
 ["cloth_corduran.jpg","1e8107e5e77894e8e69b",69979,0],
