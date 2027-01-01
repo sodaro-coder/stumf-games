@@ -15,4 +15,10 @@ export default async function final1() {
   const P = src('people.js');
   check('the ground bounce is mostly hidden from the upper lids (eye socket mask on the one skin layout), fair skin only (dark skins stay as they were)', /pSock = 1\.0 - smoothstep\(0\.55, 1\.0, min\(length\(sa \/ vec2\(0\.011, 0\.024\)\)/.test(P) && /\(1\.0 - 0\.8 \* pSock \* smoothstep\(0\.1, 0\.2, dot\(mat\.diffuseColor/.test(P));
   { const dark = [0.14, 0.07, 0.047], y = 0.2126 * dark[0] + 0.7152 * dark[1] + 0.0722 * dark[2]; check('Ricky\'s and Dale\'s skin (DARK_SKIN, about 14% / 7% / 4.7%) is under the socket mask\'s gate', y < 0.1, y.toFixed(3)); }
+  console.log('final1: caps read as cotton');
+  const C = src('chars.js');
+  check('a cap\'s colour is dyed cotton, faded toward its grey (a saturated yellow dome read as a hard hat)', /C\.lerp\(new THREE\.Color\(Cl, Cl, Cl\), 0\.3\)\.multiplyScalar\(0\.9\)/.test(C));
+  check('the crown\'s panels fill out between seams that pull in, and the cotton is uneven (outward only, so the scalp never comes through)', /0\.034 \* Math\.sin\(Math\.PI \* pu\) \*\* 1\.5/.test(C) && /0\.02 \* gs\(seam, 0\.02\)/.test(C) && /0\.022 \* \(0\.6 \+ 0\.4 \* Math\.sin/.test(C));
+  check('an opening at the back over the strap, bound, with the wearer\'s hair colour showing through it', /OA = 0\.036, OH = 0\.05/.test(C) && /inside\[ix\[i\]\] \+ inside\[ix\[i \+ 1\]\] \+ inside\[ix\[i \+ 2\]\] < 2/.test(C) && /const HC = new THREE\.Color\(hairC\)/.test(C) && /L\.person\.tint\.hair\) \|\| \(L\.face && L\.face\.hairColor\)/.test(C));
+  check('the twill\'s normal fades once a pixel spans a third of a rib (moire on the crown)', /16\.0 \* max\(length\(dFdx\(vNormalMapUv\)\), length\(dFdy\(vNormalMapUv\)\)\)/.test(C) && /\|capTwill/.test(C));
 }
