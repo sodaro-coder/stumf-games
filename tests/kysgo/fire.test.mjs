@@ -8,7 +8,7 @@ const K = new URL('../../kysgo/', import.meta.url);
 export default async function () {
   console.log('fire: the firing hand wraps the pistol grip, the trigger finger curled on the trigger only in the aim, straight along the frame otherwise');
   const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
-  const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K)), D = await import(new URL('data.js', K)), PP = await import(new URL('people.js', K)), G = await import(new URL('grasp.js', K)), FM = await import('./firemeasure.mjs');
+  const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K)), D = await import(new URL('data.js', K)), PP = await import(new URL('people.js', K)), G = await import(new URL('grasp.js', K)), FM = await import('./firemeasure.mjs'); const HM = await import('./heelmeasure.mjs');
   const real = globalThis.fetch, cib = globalThis.createImageBitmap, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   globalThis.fetch = async (u) => { try { if (!/^(chars\.(json|bin)|models\/)/.test(String(u))) return { ok: false }; const f = new URL(String(u), K); if (!existsSync(f)) return { ok: false }; const b = readFileSync(f); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
   globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
@@ -19,8 +19,9 @@ export default async function () {
     const sc = new THREE.Scene(), look = { ...S.AGENT_BY_ID.a_t_gamer.look, lod: 0 }, dt = 1 / 60, mm = (x) => (x * 1000).toFixed(0), rows = [];
     for (const w of D.WEAPONS.filter((x) => M.REAL_GUN[x.id])) { const p = C.makeSoldier({ ...look }, 'T', true); sc.add(p.g); M.setTpGun(p, w.id, null); let gm = null; for (let k = 0; k < 150; k++) { await sleep(10); gm = p.tpGun.children[0]; if (gm && gm.userData.real) break; }
       if (!gm || !gm.userData.hand) { sc.remove(p.g); continue; } const H = gm.userData.hand, step = (o) => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, ...o }); };
-      for (let k = 0; k < 60; k++) step({}); sc.updateMatrixWorld(true); const lo = FM.firingLook(THREE, G, p, gm);
-      for (let k = 0; k < 60; k++) step({ aim: 1 }); sc.updateMatrixWorld(true); const up = FM.firingLook(THREE, G, p, gm);
+      const pst = w.cat === 'pistol';
+      for (let k = 0; k < 60; k++) step({}); sc.updateMatrixWorld(true); const lo = FM.firingLook(THREE, G, p, gm); if (pst) lo.thru = HM.gripThrough(THREE, G, FM, p, gm);
+      for (let k = 0; k < 60; k++) step({ aim: 1 }); sc.updateMatrixWorld(true); const up = FM.firingLook(THREE, G, p, gm); if (pst) up.thru = HM.gripThrough(THREE, G, FM, p, gm);
       let sup = null; if (w.id === 'awp' || w.id === 'ssg08') { const L = FM.firingLook(THREE, G, p, gm, 'Left'), f = G.gunField(gm), t = L.fingers.Thumb.tip, iz = Math.max(0, Math.min(f.nz - 1, Math.round((t.z - f.z0) / 0.004 - 0.5))); sup = { L, thumbUp: t.y - f.bot[iz], thumbOut: f.xl[iz] - t.x }; }   // (fire3: the other hand under the sniper stock's tall, flat-sided forend)
       rows.push({ id: w.id, wrist: !!H.wrist || w.id === 'p90', lo, up, sup }); sc.remove(p.g); }
     check('every real gun measured at the low ready and in the aim', rows.length >= 34 && rows.every((r) => r.lo && r.up), `${rows.length} guns`);
@@ -30,6 +31,10 @@ export default async function () {
       check(`${r.id}: the firing hand wraps the pistol grip: palm on it (its nearest fifth within 8 mm), middle and ring fingers' flesh on it (within 4 mm; the little finger 12), their ends round the front on the far side, their middle joints across the front (within 2.2 cm ahead of the measured edge; they wrapped the air or the magazine 2.4 to 3.5 cm ahead), the thumb's end over on the far side`,
         r.up.palm <= 0.008 && pad <= 0.004 && pk <= 0.012 && !far.length && ah <= 0.022 && f.Thumb.side < -0.0005,
         `palm ${mm(r.up.palm)} mm, pads ${mm(f.Middle.pad)}/${mm(f.Ring.pad)}/${mm(pk)} mm, ends across ${wr.map((k) => (f[k].side * 100).toFixed(1)).join('/')} cm (- far side), middle joints ${(r.up.ahead.Middle * 100).toFixed(1)}/${(r.up.ahead.Ring * 100).toFixed(1)} cm ahead, thumb ${(f.Thumb.side * 100).toFixed(1)} cm across`); }
+    // ---- fire3: no pistol's grip shows through the firing hand (the back of the USP's and the Glock's grip stood out through the heel of the hand in the side views, a dark triangle on the Glock: 0.9 to 2.2 cm2 of skin
+    // inside the gun and facing a viewer, heelmeasure.mjs). Each pistol at the low ready and in the aim: the USP and the Glock 0.3 cm2 or less, the rest 0.6 (left: thin slivers at the finger roots beside the front strap)
+    for (const r of rows.filter((x) => x.lo.thru && x.up.thru)) { const lim = r.id === 'usp' || r.id === 'glock' ? 0.3e-4 : 0.6e-4, a = [r.lo.thru, r.up.thru];
+      check(`${r.id}: the grip does not show through the firing hand: ${+(lim * 1e4).toFixed(1)} cm2 or less of the hand's skin inside the gun and facing a viewer, at the low ready and in the aim`, a.every((t) => t.area <= lim), a.map((t, i) => `${i ? 'aim' : 'low ready'} ${(t.area * 1e4).toFixed(2)} cm2 (deepest ${mm(t.depth)} mm)`).join(', ')); }
     // ---- fire3: the AWP's thumbhole grip inside the fingers. Its knuckles stood at the grip's front edge and the middle and ring fingers closed round the air 1 to 2.5 cm ahead of it (from the front no grip showed
     // inside them); the hand sits 1 cm back (chars.js TRIG_FW.awp) and every bone of those two fingers lies on the grip, at the low ready and in the aim
     { const r = rows.find((x) => x.id === 'awp'), gb = (L) => [...L.fingers.Middle.gb, ...L.fingers.Ring.gb]; if (r) check('awp: the thumbhole grip fills the firing hand: every bone of the middle and ring fingers within 3 mm of the grip at the low ready and in the aim (the middle finger\'s middle bone stood 5 mm off it, round the air in front)', [r.lo, r.up].every((L) => Math.max(...gb(L)) <= 0.003), [r.lo, r.up].map((L) => gb(L).map(mm).join('/')).join(' | ') + ' mm'); }
