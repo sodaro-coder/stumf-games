@@ -20,6 +20,13 @@ export const part = (parent, w, h, d, mat, x = 0, y = 0, z = 0) => { const m = n
 let HQ = true;   // Phong (shiny metal) on Medium and up; plain Lambert on Low/Potato
 let GUN_FAR = 0;   // a gun in someone else's hands takes its far level (one draw, a tenth of the triangles) beyond this many metres on a 1080-line, 74-degree view (graphics.js profile gunFar); 0: never
 export function setModelQuality(q, far = 0) { HQ = q >= 1; GUN_FAR = +far || 0; }
+// phones (game.js): your own first-person gun is built from the light file while the full one is not in yet (the M4's full file is 7.1 MB,
+// its light one 1.5 MB, with the same parts under the same names), then the full file is fetched; game.js builds the full gun off screen and
+// swaps it in at an idle moment (vmUpgrade). Elsewhere, or once a gun's full file is in, the full file is used from the start as before.
+let FP_LIGHT = false; const hiIn = new Set(), FP_FULL_ONLY = new Set(['g_mac10', 'g_r8']);   // light files that are not the full one's shape (MAC-10: 13 cm of muzzle missing; R8: 1.6 cm lower on top): your gun from the full file from the start, and their light files keep sights measured on themselves
+export function setFpLightFirst(on) { FP_LIGHT = !!on; }
+export const realHiIn = (mid) => hiIn.has(mid);
+export const fpFileTier = (mid) => (HQ && FP_LIGHT && !hiIn.has(mid) && !FP_FULL_ONLY.has(mid) ? 'lo' : 'hi');   // which file your own first-person gun is built from now (tools/phone/firstload.mjs asks the same)
 
 // ---- geometry helpers ---------------------------------------------------------------------------------------------
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
@@ -1230,13 +1237,13 @@ function realMerge(src, mid, tierKey, keepRe) {
   const st = realStats.get(mid) || {}; st['merged_' + tierKey] = saved; realStats.set(mid, st);
 }
 const realCache = new Map();
-export function forgetRealGuns() { realCache.clear(); realLoaded.clear(); }   // (tests: a file that could not be read earlier is asked for again)
+export function forgetRealGuns() { realCache.clear(); realLoaded.clear(); hiIn.clear(); }   // (tests: a file that could not be read earlier is asked for again)
 export function releaseRealGuns() { for (const p of realCache.values()) p.then((R) => R && R.m && R.m.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); })); }
 // (the files' materials take the map's light like every other body: baked shade, players' shadows, the ground's sky light. The
 // gun in your own hands is drawn with that switched off: game.js drawVm; pictures: thumbs.js studioRender)
 export function realGunFile(mid, tier) {
   const k = mid + texTierKey(tier);
-  if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier)).then((m) => ({ m, auto: man[mid].auto, anchors: man[mid].anchors, hands: man[mid].hands })) : null)).catch(() => null));
+  if (!realCache.has(k)) realCache.set(k, modelManifest().then((man) => (man[mid] ? loadGLB(modelFile(man[mid], tier)).then((m) => { if (tier === 'hi') hiIn.add(mid); return { m, auto: man[mid].auto, anchors: man[mid].anchors, hands: man[mid].hands, sights: man[mid].sights }; }) : null)).catch(() => null));
   return realCache.get(k);
 }
 // a still picture of a gun (inventory, case contents) waits for the real model, so the thumbnail is the same gun as in
@@ -1283,8 +1290,9 @@ function farLevel(src, FG) {
   lod.addLevel(m, 1); lod.update = farUpdate; return m;
 }
 function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
-  const wantFar = !hands && !full && GUN_FAR > 0;
-  Promise.all([realGunFile(mid, (hands || full) && HQ ? 'hi' : 'lo'), wantFar ? farGunGeo(mid) : null]).then(([R, FG]) => {
+  const wantFar = !hands && !full && GUN_FAR > 0, fpLo = hands && fpFileTier(mid) === 'lo';   // fpLo: a phone's first-person gun from the light file (setFpLightFirst)
+  const ft = (hands || full) && HQ && !fpLo ? 'hi' : 'lo', ownSights = ft === 'lo' && FP_FULL_ONLY.has(mid);   // ft: the file this build is from; ownSights: a light file of another shape measures its own sights
+  Promise.all([realGunFile(mid, ft), wantFar ? farGunGeo(mid) : null]).then(([R, FG]) => {
     if (!R || !R.auto) return;
     const src = R.m.scene.clone(true), { g: F, box } = canonGun(src, R.auto), cb = cbox ? cbox.clone() : new THREE.Box3();
     if (!cbox) for (const [k, geo] of Object.entries(cg.geos)) if (k !== 'ironpost' && !k.startsWith('o~')) { geo.computeBoundingBox(); cb.union(geo.boundingBox); }
@@ -1314,7 +1322,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
       if (o.isMesh && new RegExp(re).test(o.name) && !f.rear && !(f.tp && hands)) { const m = o.material.clone(); m.color.multiplyScalar(f.k ?? 1); if (f.metal !== undefined) { m.metalness = f.metal; m.metalnessMap = null; } if (f.rough !== undefined) { m.roughness = f.rough; m.roughnessMap = null; } m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } });
     g.add(F); g.updateMatrixWorld(true);
     if (cg) realAnchors(g, F, mid, cg, R.anchors, R.hands);
-    if (cg) { realSights(g, F, mid); sockets(g); }   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
+    if (cg) { realSights(g, F, ownSights ? mid + '|lo' : mid, ownSights ? null : R.sights); sockets(g); }   // aim down the real model's own sights   // the hands go where THIS model's pistol grip and handguard are (fparms.js, the soldiers' IK)
     if (hands) {
       realParts(src, F, box, tw, mid); g.updateMatrixWorld(true);   // parts the file names its own way, or has only as a shell inside a bigger mesh
       const P = gunParts(src), cyl = src.getObjectByName('cyl');
@@ -1330,10 +1338,11 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
       if (P.slide && ud.slide) ud.slide.attach(P.slide);
       if (P.pump && ud.pump) ud.pump.attach(P.pump);
       if (P.bolt || P.boltback) { const bg = new THREE.Group(); g.add(bg); g.updateMatrixWorld(true); if (P.bolt) bg.attach(P.bolt); if (P.boltback) bg.attach(P.boltback); ud.bolt = bg; ud.boltTravel = mid === 'sniper' ? 0.09 : mid === 'ak_tactical' || mid === 'aks' ? 0.1 : 0.07; }
-      g.updateMatrixWorld(true); for (const k of ['mag', 'slide', 'pump', 'bolt', 'boltback']) if (P[k]) realMerge(P[k], mid, 'hi:' + k, null);   // a part of many meshes (a belt of loose rounds) moves as one
-      if (cyl) realMerge(ud.cyl, mid, 'hi:cyl', null);
+      const hk = fpLo ? 'fplo:' : 'hi:';   // (the merged geometry is cached by these keys: the light file's parts apart from the full one's)
+      g.updateMatrixWorld(true); for (const k of ['mag', 'slide', 'pump', 'bolt', 'boltback']) if (P[k]) realMerge(P[k], mid, hk + k, null);   // a part of many meshes (a belt of loose rounds) moves as one
+      if (cyl) realMerge(ud.cyl, mid, hk + 'cyl', null);
     }
-    realMerge(src, mid, hands && HQ ? 'hi' : full && HQ ? 'hi-full' : 'lo', tw.parts ? new RegExp(Object.keys(tw.parts).join('|')) : null);   // what is left never moves: one mesh per material
+    realMerge(src, mid, fpLo ? 'fplo' : hands && HQ ? 'hi' : full && HQ ? 'hi-full' : 'lo', tw.parts ? new RegExp(Object.keys(tw.parts).join('|')) : null);   // what is left never moves: one mesh per material
     g.updateMatrixWorld(true);
     const farM = FG ? farLevel(src, FG) : null; if (farM) g.updateMatrixWorld(true);   // (the merged meshes are new: the paint below is placed by where each mesh sits in the gun)
     if (tex) {   // a skin: painted side-on along the gun (u along the barrel, v up), over the model's own finish
@@ -1357,6 +1366,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
       src.traverse(paint); if (farM) paint(farM); if (hands) for (const part of [ud.slide, ud.pump]) if (part) part.traverse(paint);   // the slide and the forend are painted with the gun (they were left bare steel in first person); magazine, bolt and cylinder stay bare
     }
     ud.real = mid;
+    if (fpLo) { ud.fpLight = mid; realGunFile(mid, 'hi').then((R2) => { if (R2) ud.fpFull = true; }); }   // the full file asked for once the light gun is up (not beside it: they would share the line); game.js swaps when idle
   });
 }
 // Where the real model's pistol grip and handguard are, measured from its own vertices once per model (the built gun's
@@ -1461,8 +1471,11 @@ export function sockets(g) {
 // aim point is its window, 62% of the way up from the receiver line, and the eye sits 20 cm behind it.
 const sightCache = new Map();
 export const sightInfo = new Map();
-function realSights(g, F, mid) {
+function realSights(g, F, mid, stored = null) {
   let S = sightCache.get(mid);
+  // measured once from the full file and kept in the manifest (tools/guns/sights.mjs): measured here from whichever file came first, a soldier's light
+  // file (or a phone's light first-person gun) set your sights up to 15 cm off (P90, R8, MAC-10, PP-Bizon) for the rest of the match
+  if (S === undefined && stored && stored.p && !globalThis.__NO_STORED_SIGHTS) { const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]); S = stored.optic ? { p: V3(stored.p), optic: true } : { p: V3(stored.p), rear: stored.rear ? V3(stored.rear) : undefined, optic: false }; sightCache.set(mid, S); }
   if (S === undefined) {
     S = null;
     try {

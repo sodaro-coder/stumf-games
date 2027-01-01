@@ -58,7 +58,9 @@ let Wd = null; try { Wd = W.buildWorld({ tex: { canvas: () => null } }, MAPS[MAP
 const B = Wd && Wd.B; const sky = B && (B.photo || (new THREE.Color(B.sky || 0x88aadd).toArray().reduce((a, b) => a + b, 0) < 0.15 ? 'night' : 'sunrise'));
 if (P.env && sky) need.push(get(`env_${sky}.rgbe`, 'env'));
 if (Wd && Wd.placements && Wd.placements.length && GLB.placeModels) try { Wd.group.add(GLB.placeModels(Wd.placements, { hq: P.hqModels && P.props.hq && !gfx.mobile, far: P.props.near, max: P.props.max })); } catch (e) { /* props skipped */ }
-if (P.hqModels && M.realGunFile) need.push(M.realGunFile(M.REAL_GUN.ak47, 'hi'));   // your own gun in first person (the T's AK): the full file where the profile has real models
+const OWN = process.env.OWN || 'ak47', ownMid = M.REAL_GUN[OWN]; if (M.setFpLightFirst) M.setFpLightFirst(gfx.mobile);   // phone5: a phone builds your own gun from its light file first (models.js fpFileTier), the full one after the first frame
+const ownTier = M.fpFileTier ? M.fpFileTier(ownMid) : 'hi';
+if (P.hqModels && M.realGunFile) need.push(M.realGunFile(ownMid, ownTier));   // your own gun in first person (OWN=, the T's AK by default): the full file where the profile has real models
 // the players: the guns they hold (light + far files), a person's far level
 const man = JSON.parse(fs.readFileSync(path.join(ROOT, 'models/manifest.json'), 'utf8'));   // (the game fetches it once at the start: in flight above)
 for (const c of CAST) { const [who, gun] = c.split(':'), a = S.AGENT_BY_ID[who], mid = M.REAL_GUN[gun];
@@ -71,6 +73,7 @@ const firstBytes = log.filter((r) => r.t0 < firstT).reduce((a, r) => a + (r.t1 !
 const soldierFirst = log.find((r) => /models\/operator/.test(r.u)); const soldierAt = firstT;
 // after the first frame: the full surfaces, and on a phone the full soldiers 1.5 s after the card (game.js)
 if (Wd && Wd.streamFull) Wd.streamFull();
+if (P.hqModels && ownTier === 'lo') M.realGunFile(ownMid, 'hi');   // (models.js asks for the full gun once the light one is up)
 if (gfx.mobile && P.hqModels && C.loadSoldierFull) { const t = now; await run(() => now > t + 1.5); C.loadSoldierFull(); }
 await run();
 const byTag = {}; for (const r of log) { const k = r.tag || (/operator/.test(r.u) ? 'soldiers' : /models\/people\//.test(r.u) ? 'people' : /models\//.test(r.u) ? 'models' : /chars\./.test(r.u) ? 'chars' : 'other'); byTag[k] = +(((byTag[k] || 0) + r.n / 1048576)).toFixed(2); }
