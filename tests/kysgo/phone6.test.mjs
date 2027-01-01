@@ -22,3 +22,25 @@ export default async function () {
     check('dressing boxes scale each face by its own size (a long dado no longer squeezes its texture into sideways streaks)', /su = \[sz, sz, sx, sx, sx, sx\], sv = \[sy, sy, sz, sz, sy, sy\]/.test(src) && !/big = Math\.max\(sx, sy, sz\)/.test(src));
     const ph = MAPS.hospital.build().photos; check('the hospital dado is painted plaster (the scan set the walls already load, tinted green)', ph.green && ph.green[0] === 'sc_plaster' && ph.plaster[0] === 'sc_plaster'); }
 }
+// first person: the gun's own feel (sway, bob, heft, how late a heavy gun arrives) lives in userData.feel; the real model's fitting writes the
+// manifest's hand places to userData.hand, which used to wipe them the moment the model landed (desktop too)
+export async function gunfeel() {
+  console.log('phone6: the first-person gun keeps its own feel once the real model lands');
+  const { existsSync } = await import('node:fs'), M = await import(new URL('models.js', K)), D = await import(new URL('data.js', K)), V = await import(new URL('vmanim.js', K)), GLB = await import(new URL('glb.js', K));
+  const real = globalThis.fetch, cib = globalThis.createImageBitmap, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  globalThis.fetch = async (u) => { try { if (!/^(chars\.(json|bin)|models\/)/.test(String(u))) return { ok: false }; const f = new URL(String(u), K); if (!existsSync(f)) return { ok: false }; const b = readFileSync(f); return { ok: true, json: async () => JSON.parse(b.toString('utf8')), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; } catch (e) { return { ok: false }; } };
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
+  try {
+    GLB.forgetModels(); M.forgetRealGuns(); M.setModelQuality(1, 7);
+    let wiped = 0; const bad = [], ids = ['m4a4', 'ak47', 'awp', 'deagle', 'p90', 'nova'];
+    for (const id of ids) { const w = D.W_BY_ID[id], vm = M.makeGun(id, null, '#3c4e66', '#2a2a2a', true), H = V.handlingOf(w); vm.userData.feel = H;   // as game.js does right after makeGun
+      for (let i = 0; i < 400 && !vm.userData.real; i++) await sleep(10);
+      const f = vm.userData.feel; if (!vm.userData.real) { bad.push(id + ' no model'); continue; }
+      if (f !== H || !(f.sway > 0.7 && f.bob >= 0.8 && f.heft >= 0 && Number.isFinite(f.late))) bad.push(`${id} feel ${JSON.stringify(f).slice(0, 60)}`);
+      if (vm.userData.hand && vm.userData.hand.sway !== undefined) bad.push(id + ' hand data mixed with feel'); if (vm.userData.hand && vm.userData.hand.mid) wiped++; }
+    check('the first-person gun keeps its own sway, bob, heft and lateness after the real model lands (M4A4, AK, AWP, Deagle, P90, Nova); the manifest hand places stay on userData.hand (where the feel used to be overwritten)', !bad.length && wiped >= 4, bad.join(', ') + ` ${wiped} of ${ids.length} write hand places`);
+    const src = readFileSync(new URL('game.js', K), 'utf8');
+    check('game.js reads the gun feel only from userData.feel (sway, bob, heft on draw and holster, aim-in lateness) and the idle swap carries it over', !/vm(Old)?\.userData\.hand\b|\(ud\.hand \|\|/.test(src) && (src.match(/userData\.feel/g) || []).length >= 6 && /\['base', 'ry', 'feel', 'cls', 'sc', 'remake'\]/.test(src));
+    check('recoil still comes from the weapon table (vmRec.kick(handlingOf(w), ...)): nothing here changes recoil, speeds or damage', /vmRec\.kick\(handlingOf\(w\), me\.ads\)/.test(src) && V.handlingOf(D.W_BY_ID.ak47).rise > 0);
+  } finally { globalThis.fetch = real; globalThis.createImageBitmap = cib; GLB.forgetModels(); M.forgetRealGuns(); }
+}

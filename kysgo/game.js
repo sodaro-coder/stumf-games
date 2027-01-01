@@ -1241,7 +1241,7 @@ export default function start({ cfg, E, N, smoke }) {
         vmArms = armsBy.get(sleeve + !!bareArm) || makeArms(sleeve, !!bareArm); if (vmArms) { armsBy.set(sleeve + !!bareArm, vmArms); if (!vmArms.root.parent) vmScene.add(vmArms.root); hideBuiltArms(vm, true); }
       }
       me.deploy = wid === 'knife' ? 0.25 : G_BY_ID[wid] ? 0.35 : (W_BY_ID[wid] || {}).cat === 'pistol' ? 0.35 : (W_BY_ID[wid] || {}).cat === 'sniper' ? 0.7 : 0.5; me.scoped = 0; audio.play('deploy');   // quick draws: fast-paced, R6-like
-      vm.userData.hand = handlingOf(W_BY_ID[wid]); vmRec.reset();   // weight and recoil of this gun (looks only)
+      vm.userData.feel = handlingOf(W_BY_ID[wid]); vmRec.reset();   // weight and recoil of this gun (looks only). phone6: its own key: the real model's fitting writes the manifest's hand places to userData.hand, which wiped these once the model landed
       me.deployD = me.deploy; vm.userData.cls = vmClass(W_BY_ID[wid] || (wid === 'knife' ? { cat: 'knife' } : null), vm.userData);
       me.inspect = 0;
       // the first time a weapon is drawn after you spawn (or buy / pick it up) the action is worked once (vmanim.js)
@@ -1265,7 +1265,7 @@ export default function start({ cfg, E, N, smoke }) {
         && performance.now() - (me.lastShotAt || 0) > 500 && !mouseBtn[0] && !E.input.touch.buttons.has('fire');
       if (!idle) return;
       const o = vm, n = vmNext; vmNext = null;
-      for (const k of ['base', 'ry', 'hand', 'cls', 'sc', 'remake']) if (o.userData[k] !== undefined) n.userData[k] = o.userData[k];
+      for (const k of ['base', 'ry', 'feel', 'cls', 'sc', 'remake']) if (o.userData[k] !== undefined) n.userData[k] = o.userData[k];
       n.scale.copy(o.scale); n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.visible = o.visible;
       vmScene.remove(o); vmScene.add(n); vm = n; if (vmArms) hideBuiltArms(vm, true);
       vmUpgrade.n = (vmUpgrade.n || 0) + 1;   // (how many swaps: the checks read it)
@@ -2646,7 +2646,7 @@ export default function start({ cfg, E, N, smoke }) {
         const dep = 0, rel = me.reload > 0 && !animReload ? 0.12 : 0;   // (the draw is drawPose below)
         const ud0 = vm.userData; ud0.lhHold = null; ud0.holdSpin = 0;
         if (me.ads > 0.05 || me.reload > 0) { if (!me.inspectStyle) me.inspect = 0; me.flourishT = 0; }   // aiming or reloading cuts an inspect and the flourish
-        const bobK = Math.min(1, sp / 4) * ((vm.userData.hand || {}).bob || 1);   // a heavier gun bounces more with each step
+        const bobK = Math.min(1, sp / 4) * ((vm.userData.feel || {}).bob || 1);   // a heavier gun bounces more with each step
         vm.position.set(base.x + Math.sin(bob) * 0.008 * bobK, base.y + Math.abs(Math.cos(bob)) * 0.006 * bobK - dep - rel - me.crouch * 0.01, base.z + camKick * 1.4);
         { const k = 1 - Math.min(1, me.ads); vm.position.x += (S.vmX || 0) * k; vm.position.y += (S.vmY || 0) * k; vm.position.z += (S.vmZ || 0) * k; }   // the player's viewmodel offsets (not while aiming: sights stay centred)
         // the gun's own camera keeps a 16:9 screen's sideways framing on wider screens (phones in landscape are ~2.2:1):
@@ -2679,7 +2679,7 @@ export default function start({ cfg, E, N, smoke }) {
         me.sprintK = (me.sprintK || 0) + ((me.sprinting ? 1 : 0) - (me.sprintK || 0)) * Math.min(1, dt * 10);
         { // the feel of holding a real gun: it lags behind your aim, breathes, tilts as you strafe, dips when you land,
           // and each shot kicks it back and up with a little roll before it settles
-          const F = me.vmF || (me.vmF = { x: 0, y: 0, vx: 0, vy: 0, t: 0 }), aim = 1 - 0.75 * me.ads, HD = vm.userData.hand || handlingOf(null);
+          const F = me.vmF || (me.vmF = { x: 0, y: 0, vx: 0, vy: 0, t: 0 }), aim = 1 - 0.75 * me.ads, HD = vm.userData.feel || handlingOf(null);
           for (const [a, k] of [['x', -lookDX], ['y', lookDY]]) { F['v' + a] += (k * 0.6 * HD.sway - 90 * HD.swayK * F[a] - 14 * F['v' + a]) * dt; F[a] += F['v' + a] * dt; F[a] = Math.max(-1.2, Math.min(1.2, F[a])); }
           F.t += dt; const br = Math.sin(F.t * 1.7), still = 1 - Math.min(1, sp / 2);
           const side = (me.vx * Math.cos(me.yaw) - me.vz * Math.sin(me.yaw)) / 6;
@@ -2689,7 +2689,7 @@ export default function start({ cfg, E, N, smoke }) {
           vm.rotation.y += F.x * 0.05 * aim; vm.rotation.x += (F.y * 0.035 + br * 0.004 * still) * aim;
           vm.rotation.z += (F.x * 0.06 - Math.max(-1, Math.min(1, side)) * 0.07) * aim;
         }
-        movePose(vm, vm.userData.cls || 'rifle', { sprintK: me.sprintK, bob, vy: me.vy || 0, air: !me.onGround, crouch: me.crouch || 0, hand: S.hand, heft: (vm.userData.hand || {}).heft || 0 });   // sprint carry, jump, crouch (vmanim.js)
+        movePose(vm, vm.userData.cls || 'rifle', { sprintK: me.sprintK, bob, vy: me.vy || 0, air: !me.onGround, crouch: me.crouch || 0, hand: S.hand, heft: (vm.userData.feel || {}).heft || 0 });   // sprint carry, jump, crouch (vmanim.js)
         if (vm.userData.sc == null) vm.userData.sc = vm.scale.x;
         vm.scale.setScalar(vm.userData.sc);
         if (me.inspect > 0 && me.inspectStyle) applyInspect(vm, me.inspectStyle, (2.2 - me.inspect) / 2.2);
@@ -2722,8 +2722,8 @@ export default function start({ cfg, E, N, smoke }) {
         { // draw, the first draw's flourish, inspect (vmanim.js): after the reload and action parts above, which they move too
           const cls = ud.cls || 'rifle';
           if (me.deploy > 0 && me.deployD) { const hD = vmOld ? (me.holsterD || 0) : 0, k = 1 - me.deploy / me.deployD, kh = hD > 0 ? Math.min(1, (me.deployD - me.deploy) / hD) : 1;
-            if (vmOld && kh < 1) { vm.visible = false; vmOld.visible = me.alive && !rp && !spectating && !cine; vmOld.position.copy(vmOld.userData.base); vmOld.rotation.set(0, vmOld.userData.ry || 0, 0); holsterPose(vmOld, vmOld.userData.cls || 'rifle', kh, (vmOld.userData.hand || {}).heft || 0); }
-            else { if (vmOld) { vmScene.remove(vmOld); vmOld = null; } drawPose(vm, cls, hD > 0 ? Math.max(0, (k * me.deployD - hD) / Math.max(1e-3, me.deployD - hD)) : k, (ud.hand || {}).heft || 0); } }
+            if (vmOld && kh < 1) { vm.visible = false; vmOld.visible = me.alive && !rp && !spectating && !cine; vmOld.position.copy(vmOld.userData.base); vmOld.rotation.set(0, vmOld.userData.ry || 0, 0); holsterPose(vmOld, vmOld.userData.cls || 'rifle', kh, (vmOld.userData.feel || {}).heft || 0); }
+            else { if (vmOld) { vmScene.remove(vmOld); vmOld = null; } drawPose(vm, cls, hD > 0 ? Math.max(0, (k * me.deployD - hD) / Math.max(1e-3, me.deployD - hD)) : k, (ud.feel || {}).heft || 0); } }
           else if (vmOld) { vmScene.remove(vmOld); vmOld = null; }
           if (me.deploy <= 0 && me.flourishT > 0 && me.flourishD) { me.flourishT = Math.max(0, me.flourishT - dt); flourishPose(vm, cls, 1 - me.flourishT / me.flourishD, ud); }
           if (me.inspect > 0 && !me.inspectStyle && me.inspectD) inspectPose(vm, cls, 1 - me.inspect / me.inspectD, ud);
@@ -2739,7 +2739,7 @@ export default function start({ cfg, E, N, smoke }) {
           }
         }
         if (me.ads > 0.001 && (vm.userData.sight || vm.userData.iron)) {   // aim down sights: bring the sight line onto the view line
-          const sc = vm.userData.sc, sg = vm.userData.sight || vm.userData.iron, k = lateK(me.ads, (vm.userData.hand || {}).late || 0), pistolV = (W_BY_ID[(curWeapon() || {}).id] || {}).cat === 'pistol';
+          const sc = vm.userData.sc, sg = vm.userData.sight || vm.userData.iron, k = lateK(me.ads, (vm.userData.feel || {}).late || 0), pistolV = (W_BY_ID[(curWeapon() || {}).id] || {}).cat === 'pistol';
           const realS = !vm.userData.optic && vm.userData.sightSrc;   // a real model's own measured sights (models.js realSights)
           const relief = vm.userData.optic ? (EYE_RELIEF[vm.userData.optic] || 0.2) : realS ? (vm.userData.sightRelief || (pistolV ? 0.5 : EYE_RELIEF.iron)) : pistolV ? 0.5 : EYE_RELIEF.iron;
           const drop = realS ? 0 : pistolV ? 0.055 : 0.004;   // real sights sit on the crosshair; the built ones keep the eye a hair above the line so the hands stay under it
