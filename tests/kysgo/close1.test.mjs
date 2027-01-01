@@ -11,5 +11,5 @@ export default async function () {
   { const pj = readFileSync(new URL('people.js', K), 'utf8');
     check('fair upper lids: the lid colour muted towards a brown of the same brightness (it read as an orange band), fair skin only', /pw = 1\.0 - smoothstep\(0\.5, 1\.0, min\(length\(sa \/ vec2\(0\.016, 0\.028\)\)/.test(pj) && /0\.6 \* pw \* smoothstep\(0\.08, 0\.16, pl\)/.test(pj)); }
   { const w = readFileSync(new URL('world.js', K), 'utf8');
-    check('weak tiers: lamp light carried by face corners at half on walls and 0.45 on floors (walls beside lamps stood brighter than Medium draws them, so soldiers in front of them were 1.5 to 2.3x easier to spot)', /light \+= vLampV \* 4\.0 \* \(0\.72 \+ 0\.28 \* N\.y\) \* mix\(1\.0, ao, 0\.6\) \* bakeOn \* mix\(0\.5, 0\.45, abs\(N\.y\)\);/.test(w)); }
+    check('weak tiers: lamp light carried by face corners at half on walls and 0.3 on floors (fingers: 0.45 before) (walls beside lamps stood brighter than Medium draws them, so soldiers in front of them were 1.5 to 2.3x easier to spot)', /light \+= vLampV \* 4\.0 \* \(0\.72 \+ 0\.28 \* N\.y\) \* mix\(1\.0, ao, 0\.6\) \* bakeOn \* mix\(0\.5, 0\.3, abs\(N\.y\)\);/.test(w)); }
 }
