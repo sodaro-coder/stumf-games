@@ -547,6 +547,7 @@ float dynShadowD() {
 	vec2 e = min(q.xy, 1.0 - q.xy); return mix(1.0, s, smoothstep(0.0, 0.08, min(e.x, e.y)) * smoothstep(0.02, 0.2, ndl));
 }`;
 export function litPatch(mat, kind = 'dyn') {
+  if (kind === 'body') { kind = 'dyn'; mat.defines = { ...mat.defines, KYS_BODY: '', KYS_SHEEN: '0.1' }; }   // a person or soldier: 'dyn' with the bodies' own lamp light (below)
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.shTex = LIGHT.shTex; sh.uniforms.shInfo = LIGHT.shInfo; sh.uniforms.macroTex = LIGHT.macro; sh.uniforms.bakeOn = LIGHT.bake; sh.uniforms.prTex = LIGHT.prTex; sh.uniforms.prInfo = LIGHT.prInfo;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;')
@@ -607,7 +608,18 @@ export function litPatch(mat, kind = 'dyn') {
 		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
 		// under a street lamp or in a lit room a body is lit as the floor it stands on. Added after the sky terms: it was inside the irradiance, so the baked
 		// sky visibility (litBk.a, near 0 under a roof) took it away again and soldiers in a lit room stood black against a bright floor
-		if (lampInfo.x > 0.5) reflectedLight.indirectDiffuse += texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn * material.diffuseColor * mix(1.0, litAo, 0.6) * max(0.3, 0.85 + 0.45 * inverseTransformDirection(normal, viewMatrix).y);   // the lamps hang above: shoulders and helmet tops catch more, the underside less
+		if (lampInfo.x > 0.5) {
+			vec3 lampL = texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn * mix(1.0, litAo, 0.6);
+			#ifdef KYS_BODY
+			// bodies (KYS_BODY): the lamp sees the cloth's brightness compressed round 0.2 (a square root): white cloth took 4x the lamp as a flat
+			// wash and read lit from inside (Dale's gown, shoes), black cloth took almost none and stood as a silhouette. The hue is kept.
+			// Shaped from above a little more (side faces 0.7, tops 1.2) and a soft sheen at the outline, where cloth catches the room's light.
+			float la = max(dot(material.diffuseColor, vec3(0.2126, 0.7152, 0.0722)), 1e-4); vec3 nV = inverseTransformDirection(normal, viewMatrix);
+			reflectedLight.indirectDiffuse += lampL * (material.diffuseColor * (0.2 * sqrt(la / 0.2) / la) * max(0.2, 0.7 + 0.5 * nV.y) + KYS_SHEEN * pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 3.0) * max(0.0, 0.6 + 0.4 * nV.y));
+			#else
+			reflectedLight.indirectDiffuse += lampL * material.diffuseColor * max(0.3, 0.85 + 0.45 * inverseTransformDirection(normal, viewMatrix).y);   // the lamps hang above: shoulders and helmet tops catch more, the underside less
+			#endif
+		}
 	}`);
     }
     sh.uniforms.fogX = LIGHT.fogX; sh.uniforms.kysSun = LIGHT.sunDir;

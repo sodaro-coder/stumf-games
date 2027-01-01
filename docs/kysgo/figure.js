@@ -13,7 +13,7 @@ import { litPatch } from './world.js';
 // how much of the rig each part keeps: thigh and shin, upper arm and forearm, the spine's links (all from the rig at rest)
 const K0 = { leg: 0.74, arm: 0.8, fore: 0.78, spine: 1.04 };
 let MAT = null;
-const mat = () => MAT || (MAT = litPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), 'dyn'));
+const mat = () => MAT || (MAT = litPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }), 'body'));
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _n = new THREE.Matrix3();
 
 // a growing list of skinned points: position (world, at rest), normal, colour, up to two bones each
