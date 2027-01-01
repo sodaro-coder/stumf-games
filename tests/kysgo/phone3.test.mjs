@@ -2,6 +2,7 @@
 // dressing to its surfaces, so a material is one draw for most of a map; what is drawn is the same geometry as desktop
 // (the same triangles per material, the same dressing along the same walls). Desktop, Ultra and Xbox keep 32 m chunks.
 import { check } from './env.mjs';
+import { readFileSync, existsSync } from 'node:fs';
 const K = new URL('../../kysgo/', import.meta.url), THREE = await import(new URL('../sdk/three.module.min.js', K));
 const { MAPS } = await import(new URL('maps.js', K)), Wm = await import(new URL('world.js', K)), G = await import(new URL('graphics.js', K));
 const UA = { iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1', desktop: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
@@ -27,4 +28,20 @@ export default async function () {
   check('phone builds: the same number of world triangles as desktop (same walls, same dressing)', rows.every((r) => r.tris[0] === r.tris[1]), rows.map((r) => `${r.id} ${r.tris.join('/')}`).join(', '));
   check('phone builds: no material in more chunks than the 128 m squares of its map', rows.every((r) => r.most <= r.sq), rows.map((r) => `${r.id} ${r.most}/${r.sq}`).join(', '));
   check('joined chunks keep their index: as many vertices as desktop (shared quad corners not unrolled)', rows.every((r) => r.verts[0] === r.verts[1]), rows.map((r) => `${r.id} ${r.verts.join('/')}`).join(', '));
+  // first load on a phone: the light soldiers and their far level are asked for first; the full files only when the game says
+  // (game.js: 1.5 s after the loading card has gone); desktop keeps full-then-light
+  { const C = await import(new URL('chars.js?phone3', K)), GLB = await import(new URL('glb.js', K)), asked = [], real = globalThis.fetch, cib = globalThis.createImageBitmap, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    globalThis.fetch = async (u) => { asked.push(String(u)); const f = new URL(String(u), K); if (!existsSync(f)) return { ok: false }; const b = readFileSync(f); return { ok: true, json: async () => JSON.parse(b.toString()), arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; };
+    globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
+    GLB.forgetModels();   // (a fresh chars.js above: the earlier checks have its soldier files cached)
+    try {
+      check('chars.js offers the full soldiers on their own (loadSoldierFull)', typeof C.loadSoldierFull === 'function');
+      C.loadChars(true, true); for (let k = 0; k < 300 && !asked.some((u) => /operator2?_far/.test(u)); k++) await sleep(10); await sleep(50);
+      const full = (u) => /models\/operator2?\.glb$/.test(u), lo = asked.filter((u) => /operator2?_lo\.glb$/.test(u)), far = asked.filter((u) => /operator2?_far\.glb$/.test(u));
+      check('phone start: both light soldiers and both far levels asked for, no full soldier file yet', lo.length === 2 && far.length === 2 && !asked.some(full), asked.filter((u) => /operator/.test(u)).join(' '));
+      C.loadSoldierFull(); for (let k = 0; k < 100 && asked.filter(full).length < 2; k++) await sleep(10);
+      check('loadSoldierFull then asks for both full soldier files', asked.filter(full).length === 2, asked.filter(full).join(' '));
+    } finally { globalThis.fetch = real; globalThis.createImageBitmap = cib; GLB.forgetModels(); }
+    const G2 = readFileSync(new URL('game.js', K), 'utf8');
+    check('game.js: a phone starts light-first and asks for the full soldiers after the card has gone', /loadChars\(P\.hqModels \? true : undefined, gfx\.mobile\)/.test(G2) && /\(!lc \|\| !lc\.open\)[^\n]*loadSoldierFull\(\)/.test(G2)); }
 }

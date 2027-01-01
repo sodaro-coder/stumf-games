@@ -1,4 +1,4 @@
-{"v":1,"rel":"524cb408213a","files":[
+{"v":1,"rel":"619bd3064fb6","files":[
 ["../sdk/engine.js","a51c84218cc9421cf957",17561,1],
 ["../sdk/net.js","b01853c8eb1a1a7548bc",10397,1],
 ["../sdk/p2p.min.js","8e7bf4b723e494b3d941",78996,1],
@@ -63,7 +63,7 @@
 ["bots.js","f188ce954897c8142a93",45153,1],
 ["cards.js","7783b5bd9da947b96a74",9853,1],
 ["chars.bin","0cae822c3ffeb4b987bc",1081222,0],
-["chars.js","1a462dec3d3b38d179eb",273997,1],
+["chars.js","df732965d7f0b89f6907",274402,1],
 ["chars.json","ab143f1965c7ec0f5490",44961,1],
 ["cloth_cordura.jpg","4c4e681922a5b40e9eb8",123611,0],
 ["cloth_corduran.jpg","1e8107e5e77894e8e69b",69979,0],
@@ -93,7 +93,7 @@
 ["fparms.js","f3407bd658684adfd779",16438,1],
 ["fx.js","4b09095024707b8e15bc",16687,1],
 ["fx2.js","dbd8acce85109dac1e2d",100828,1],
-["game.js","1b5e6075c8d6a9f55ca5",326649,1],
+["game.js","b035d7bbceecba4bf663",327256,1],
 ["gamepad.js","f0aa3c07a74f1fb35c50",36833,1],
 ["glb.js","ca633805e1035cc3fd8d",24163,1],
 ["graphics.js","0957b321e96bce35a0da",51704,1],
