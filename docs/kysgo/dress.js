@@ -37,8 +37,8 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add: add0, ts, de
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
   // a textured box: centre, size, yaw; uvs scaled to the material's tile size
   const box = (m, cx, cy, cz, sx, sy, sz, ry = 0, rx = 0, rz = 0) => {
-    const g = new THREE.BoxGeometry(sx, sy, sz), uv = g.attributes.uv, k = ts(m), big = Math.max(sx, sy, sz) * k;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * big, uv.getY(i) * big);
+    const g = new THREE.BoxGeometry(sx, sy, sz), uv = g.attributes.uv, k = ts(m), su = [sz, sz, sx, sx, sx, sx], sv = [sy, sy, sz, sz, sy, sy];   // +x -x +y -y +z -z
+    for (let i = 0; i < uv.count; i++) { const f = i >> 2; uv.setXY(i, uv.getX(i) * su[f] * k, uv.getY(i) * sv[f] * k); }   // phone6: each face at its own size (both axes took the longest side: a 20 m dado 0.9 m high squeezed the texture 20x into sideways streaks, worst on weak phones)
     _m.compose(_p.set(cx, cy, cz), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(1, 1, 1)); g.applyMatrix4(_m); add(m, g);
   };
   const cyl = (m, x0, y0, z0, x1, y1, z1, r, seg = 8) => {
