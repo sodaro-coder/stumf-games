@@ -741,14 +741,14 @@ export function peopleFrame(list, cam, pp, P) {
 // were never culled: every one was drawn in both passes wherever it stood, behind the camera too).
 export const SOLDIER_FAR = { px: 100, band: 0.12, rad: 1.3 };
 const _cw = new THREE.Vector3(), _cm = new THREE.Matrix4();
-export function soldierLOD(r, dist, near = 9, farPx = SOLDIER_FAR.px) {
+export function soldierLOD(r, dist, near = 9, farPx = SOLDIER_FAR.px, pxPerM = REF_PX) {   // pxPerM: the drawing camera's render height / (2 tan(fov / 2)), as personPick: a scope's narrow view counted (the far level's open seams at the trousers and shoulder are fine only while small on the screen: through a 10x scope, at the 14 m line by metres, a soldier stood a third of the screen tall)
   if (!r.model || !r.body) return;
   if (!r.cull) { r.cull = new THREE.Sphere(new THREE.Vector3(), 1); r.body.frustumCulled = true; r.body.boundingSphere = r.cull; }
   { const b = r.body, h = r.bones.Hips; b.updateWorldMatrix(true, false); h.getWorldPosition(_cw); _cm.copy(b.matrixWorld).invert(); r.cull.center.copy(_cw).applyMatrix4(_cm); r.cull.radius = SOLDIER_FAR.rad / Math.max(1e-6, _cw.setFromMatrixColumn(b.matrixWorld, 0).length()); }   // (in the body mesh's own space, where three tests it)
   if (!r.geoLo) { const far = MODELS.lo[r.team]; if (far) far.scene.traverse((o) => { if (o.isSkinnedMesh && !r.geoLo && o.geometry !== r.geoHi) r.geoLo = o.geometry; }); if (!r.geoLo) return; }
-  const gf = FARG[r.team] || null, px = 1.8 * (r.g.scale.x || 1) * REF_PX / Math.max(dist, 0.01);
+  const gf = FARG[r.team] || null, px = 1.8 * (r.g.scale.x || 1) * pxPerM / Math.max(dist, 0.01), dEq = dist * REF_PX / pxPerM;   // (dEq: the distance at which he looks this size on the reference screen: the light mesh's line in metres goes by that too)
   if (r.sFar === undefined) r.sFar = px < farPx; else if (r.sFar ? px > farPx * (1 + SOLDIER_FAR.band) : px < farPx * (1 - SOLDIER_FAR.band)) r.sFar = !r.sFar;   // (either side of the line by 12%: one standing on it does not flicker)
-  const g = r.sFar && gf ? gf : dist > near ? r.geoLo : r.geoHi; if (r.body.geometry !== g) r.body.geometry = g; r.geoSh = r.sFar && gf ? gf : r.geoLo;
+  const g = r.sFar && gf ? gf : dEq > near ? r.geoLo : r.geoHi; if (r.body.geometry !== g) r.body.geometry = g; r.geoSh = r.sFar && gf ? gf : r.geoLo;
 }
 // swap the looping base animation with a short cross-fade
 const LOCO = new Set(['walk', 'walkBack', 'walkLeft', 'walkRight', 'run', 'runBack', 'runLeft', 'runRight']);

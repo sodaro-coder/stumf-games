@@ -1271,7 +1271,7 @@ function farMat() {   // one material (one program) for every far gun: colour, r
 }
 // the light model and the far one under a LOD that picks by the gun's size on screen (distance scaled by the camera's field of view, so a
 // scoped view keeps the near one); the sun's shadow camera (orthographic) always draws the far one. Only for guns in others' hands.
-function farUpdate(cam) {
+export function farUpdate(cam) {   // (tests call it on a LOD of their own: the far level through a scope)
   const L = this.levels; if (L.length < 2) return; let far = true;
   if (cam.isPerspectiveCamera) { _lv1.setFromMatrixPosition(cam.matrixWorld); _lv2.setFromMatrixPosition(this.matrixWorld); const d = _lv1.distanceTo(_lv2) * Math.tan(cam.fov * Math.PI / 360) / TAN37; far = GUN_FAR > 0 && d > GUN_FAR * (this._currentLevel ? 0.92 : 1.08); }   // (a band either side, so a gun at the line does not flicker)
   L[0].object.visible = !far; L[1].object.visible = far; this._currentLevel = far ? 1 : 0;
