@@ -22,7 +22,7 @@ export const HAND_FIX = {   // points here are millimetres from the left and the
   p90: { hole: 0, bar: 1, drop: 0.02, a: [0.12, -0.99], fore: [198, 171] },   // the grip is the bar between the two holes; the other hand cups the horn under the front one
   zeus: { C: [163, 62], a: [0.2, -0.98], T: 0.045, trig: [152, 56] },   // no guard on the file: the grip's front edge read off the sheet
   m4a1s: { a: [0.42, -0.91] },                     // (the trace ran down the receiver's corner, not the grip's raked front)
-  mp9: { vert: 1 }, mp7: { vert: 1 }, scar20: { vert: 1 }, m4a4: { vert: 1 },   // (the SCAR carries a vertical grip under its rail too; the M4's is 31 cm out, past this body's reach: its hand takes the rail behind it)              // a folding grip under the muzzle is all there is to hold in front
+  mp9: { vert: 1 }, mp7: { vert: 1 }, scar20: { vert: 1 }, m4a4: { vert: 1 }, famas: { vert: 1 },   // (the SCAR carries a vertical grip under its rail too; the M4's is 31 cm out, past this body's reach: its hand takes the rail behind it)              // a folding grip under the muzzle is all there is to hold in front
 };
 for (const w of D.WEAPONS) { const mid = M.REAL_GUN[w.id]; if (!mid || (only && !only.includes(w.id))) continue;
   const g = M.makeGun(w.id, null, '#333', '#222', false, null, { full: true }); sc.add(g); for (let k = 0; k < 200 && !g.userData.real; k++) await sleep(30); sc.updateMatrixWorld(true);

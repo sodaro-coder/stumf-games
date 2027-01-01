@@ -55,7 +55,7 @@ export default async function () {
       const kb = rows.filter((r) => r.knSpread > 0.032).map((r) => r.id + ' ' + mm(r.knSpread));
       check('under a handguard the other hand\'s knuckles lie along it: the four knuckles\' distances to the gun within 3.2 cm of each other (the hand was tipped away: the little finger\'s knuckle 5 to 7 cm off on the M249, UMP and XM1014)', kb.length <= 2, kb.length ? 'over: ' + kb.join(', ') : `worst ${mm(Math.max(...rows.map((r) => r.knSpread)))} mm`);
       const vg = rows.filter((r) => r.vert), vn = vg.filter((r) => !r.vertHeld || (r.hold.Left || 0) > 0.015 || Math.max(...['Index', 'Middle', 'Ring'].map((f) => r.L.gaps[f])) > 0.005).map((r) => r.id);
-      check('a vertical grip is held as a grip (M4A4, SCAR-20, MP7, MP9, AUG): the hand on it within 1.5 cm, index, middle and ring pads on it', vg.length >= 5 && !vn.length, `${vg.length} guns` + (vn.length ? ', not held: ' + vn.join(' ') : ''));
+      check('a vertical grip is held as a grip (M4A4, SCAR-20, MP7, MP9, AUG, FAMAS): the hand on it within 1.5 cm, index, middle and ring pads on it', vg.length >= 6 && !vn.length, `${vg.length} guns` + (vn.length ? ', not held: ' + vn.join(' ') : ''));
       const ix = vg.filter((r) => r.L.ang.Index && r.L.ang.Index[0] < 0.3).map((r) => r.id);
       check('on a vertical grip the index wraps it under the rail (its root joint bent 17 degrees or more), not pointing forward along the gun', !ix.length, ix.length ? 'pointing: ' + ix.join(' ') : 'all wrapped'); }
     // ---- per gun, the other hand on a handguard as a viewer sees it (measured on the posed skin, gripmeasure.mjs): each finger's flesh against the gun's top line where it
