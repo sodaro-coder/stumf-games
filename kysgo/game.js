@@ -1190,7 +1190,7 @@ export default function start({ cfg, E, N, smoke }) {
     const vmPre = new Map();   // first-person guns built ahead of their first draw (warmLoadout)
     let vmOld = null, vmOldKind = 'rifle';   // the weapon being put away while the next comes up
     const vmRec = new VmRecoil();   // the view model's recoil springs (vmanim.js)
-    let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false; const vmProbe = [1, 1, 1], armsBy = new Map();
+    let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false, fpTrig = 0; const vmProbe = [1, 1, 1], armsBy = new Map();
     function setViewModel() {
       const it = me.cur === 4 ? { wid: me.nades[me.nadeSel] } : me.inv[me.cur];
       const wid = it ? it.wid : null;
@@ -2698,7 +2698,7 @@ export default function start({ cfg, E, N, smoke }) {
         }
         { const hk = 1 - 0.6 * me.ads; vm.rotation.x += hurtO.handY * hk; vm.rotation.y += hurtO.handX * hk; vm.rotation.z += hurtO.handR * hk; }   // after a fight or a hit the hands shake (hurt.js): the gun's picture only, the aim is not touched here; less in the sights, which must not lie about where the rounds go
         if (vm.userData.flash && vm.visible && gunFx.heatOf(myId) > 0.25) { fpWorld(vm.userData.flash.position); gunFx.muzzleAt(myId, _fpv.x, _fpv.y, _fpv.z); }   // a hot barrel smokes from where the muzzle is now
-        if (vmArms) { const hold = vmOld && vmOld.visible ? vmOld : vm; vmArms.root.visible = hold.visible; if (hold.visible) poseArms(vmArms, hold, hold === vm ? vmKind : vmOldKind); }   // the hands onto the gun as it now sits (or the one being put away)
+        if (vmArms) { const hold = vmOld && vmOld.visible ? vmOld : vm; vmArms.root.visible = hold.visible; if (hold.visible) { const on = me.alive && me.reload <= 0 && hold === vm && (me.ads > 0.3 || mouseBtn[0] || E.input.touch.buttons.has('fire') || performance.now() - (me.lastShotAt || 0) < 400) ? 1 : 0; fpTrig += (on - fpTrig) * Math.min(1, dt / 0.06); hold.userData.trigK = fpTrig; poseArms(vmArms, hold, hold === vm ? vmKind : vmOldKind); } }   // (the trigger finger: on the trigger while aiming down the sights or firing, along the frame otherwise)   // the hands onto the gun as it now sits (or the one being put away)
         else if (!armsLate && P.hqModels && armsReady()) { armsLate = true; vmKey = ''; setViewModel(); }   // the arms file arrived after the gun was made: once, again with them
       } else if (vmArms) vmArms.root.visible = false;
       if (svmArms) { svmArms.root.visible = !!(spectating && svm && svm.visible); if (svmArms.root.visible) { svm.updateMatrixWorld(true); poseArms(svmArms, svm, svmKind); } }

@@ -34,5 +34,9 @@ export default async function () {
       check(`${r.id}: the trigger finger: in the aim its end in the guard on the trigger (within 2.6 cm of the guard's middle, 4 cm on the stock-wrist guns whose hand sits further back, and on a pistol grip within 1.5 cm of the gun's middle: not laid along the outside of the guard); at the low ready along the frame (pad 2.5 cm or more from the trigger, its flesh on the gun: within 4 mm; pointing within 45 degrees of the bore, not up into the air)`,
         a.trig <= (r.wrist && r.id !== 'p90' ? 0.04 : 0.026) && (r.wrist || Math.abs(a.side) < 0.015) && b.trig >= 0.025 && b.flesh <= 0.004 && Math.abs(b.ang) <= 45,
         `aim: end ${mm(a.trig)} mm from the trigger, ${(a.side * 100).toFixed(1)} cm across; low ready: ${mm(b.trig)} mm from it, flesh ${mm(b.flesh)} mm off the gun, pointing ${b.ang.toFixed(0)} degrees (+ up)`); }
+    // ---- first person (fparms.js: the arms are not loadable without a screen; measured in the picture rig, harness fire_fpmeas.mjs)
+    { const FP = readFileSync(new URL('fparms.js', K), 'utf8'), GJ = readFileSync(new URL('game.js', K), 'utf8');
+      check('first person: the trigger finger follows ud.trigK (on the trigger while aiming down the sights or firing, straight along the frame otherwise: game.js sets it, off while reloading)', /IDX_REST\.curl \+ \(c\[1\] - IDX_REST\.curl\) \* k/.test(FP) && /hold\.userData\.trigK = fpTrig/.test(GJ) && /me\.reload <= 0 && hold === vm && \(me\.ads > 0\.3 \|\| mouseBtn\[0\]/.test(GJ));
+      check('first person: the support thumb is laid along the gun on a handguard, pump or vertical grip (it stood out over the rail as a separate piece)', /layThumb\(A\.L, _tD\)/.test(FP) && /H === HOLD\.fore \|\| H === HOLD\.vgrip \|\| H === HOLD\.pump/.test(FP)); }
   } finally { GLB.forgetModels(); M.forgetRealGuns(); globalThis.fetch = real; globalThis.createImageBitmap = cib; M.setModelQuality(1); G.graspSync(false); }
 }
