@@ -119,7 +119,8 @@ export const XBOX_BOOSTS = [{ maxPx: 2560 * 1440 }, { ssao: true }];
 // the frame cap: draw this screen frame or keep the last picture up. At a 60 cap a 60 Hz screen's frames arrive 14-19 ms
 // apart (timer jitter) and the old 2 ms slack skipped some of them: a dropped frame on a phone that was already at 60
 export function capStep(acc, dt, cap) { const T = 1 / cap; acc += dt; if (acc + dt / 2 < T) return { acc, draw: false }; return { acc: Math.min(Math.max(-dt / 2, acc - T), T), draw: true }; }   // (drawn when now is nearer the cap's period than the next frame would be; at most half a frame of debt carried)
-export const PHONE_FPS = 60;   // (Frame cap 'As the profile' on a phone or tablet; 'None' lifts it, '30 fps' halves it for long sessions)
+// Frame cap on a phone or tablet: none by default, as live (every frame the screen shows); Settings > Frame cap offers 60 and 30
+// (less heat, longer matches before the phone slows itself) and 120. Saves that already hold a gCap keep it (same key and values).
 export const PHONE_TUNE = {
   high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.12, chunkTiles: 8, joinChunks: true, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
   medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.12, chunkTiles: 8, joinChunks: true, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
@@ -256,7 +257,6 @@ export class GraphicsSettingsManager {
     let p = PROFILES[this.tier];
     if (this.tier === 'xbox' && this.boost > 0) { p = { ...p, pixel: { ...p.pixel } }; for (let i = 0; i < this.boost; i++) { const s = XBOX_BOOSTS[i]; if (s.maxPx) p.pixel.maxPx = s.maxPx; if (s.ssao) p.ssao = true; } }
     if (this.mobile && !this.xbox && PHONE_TUNE[this.tier]) p = { ...p, ...PHONE_TUNE[this.tier] };   // a phone's fit of Medium / High (above)
-    if (this.mobile && !this.xbox && !(p.fpsCap > 0)) p = { ...p, fpsCap: PHONE_FPS };   // phones and tablets draw 60 a second at most unless the player picks otherwise (Settings > Frame cap): a 120 Hz screen drew twice the frames for heat, and a long match throttled
     if (this.trim) p = { ...p, texSize: 512, nmSize: 512 };
     p = withOverrides(p, this.ov);
     this.p = p; this.q = p.q; LIGHT.mipBias.value = p.mipBias; return p;
