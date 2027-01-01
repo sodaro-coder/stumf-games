@@ -18,7 +18,8 @@ const box = (w, h, d) => { const k = `${w}|${h}|${d}`; if (!boxGeo.has(k)) boxGe
 export const part = (parent, w, h, d, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(box(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; };
 
 let HQ = true;   // Phong (shiny metal) on Medium and up; plain Lambert on Low/Potato
-export function setModelQuality(q) { HQ = q >= 1; }
+let GUN_FAR = 0;   // a gun in someone else's hands takes its far level (one draw, a tenth of the triangles) beyond this many metres on a 1080-line, 74-degree view (graphics.js profile gunFar); 0: never
+export function setModelQuality(q, far = 0) { HQ = q >= 1; GUN_FAR = +far || 0; }
 
 // ---- geometry helpers ---------------------------------------------------------------------------------------------
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
@@ -1246,8 +1247,44 @@ export function realReady(id) {
   if (realLoaded.has(mid)) return true;
   realGunFile(mid, 'lo').then(() => realLoaded.add(mid)); return false;
 }
+// The far level of a gun someone else holds: models/<id>_far.bin (tools/guns/farpoly.mjs), one mesh with the colour baked into its
+// points, in the light file's own space. With 10 players the guns in their hands were 29-39 draw calls and 69-86k triangles a frame
+// on the Xbox setting (picture rig, Fort Brisket), the M4's light file alone 17k triangles in 4 draws, for a gun 30 pixels long at 20 m.
+const farGeoCache = new Map(), farMats = new Map(), _lv1 = new THREE.Vector3(), _lv2 = new THREE.Vector3(), TAN37 = Math.tan(37 * Math.PI / 180);
+function farGunGeo(mid) {
+  if (!farGeoCache.has(mid)) farGeoCache.set(mid, modelManifest().then((man) => { const f = man[mid] && man[mid].files && man[mid].files.far; return f ? fetch(f).then((r) => (r.ok ? r.arrayBuffer() : null)) : null; }).then((b) => {
+    if (!b || b.byteLength < 24) return null; const dv = new DataView(b); if (dv.getUint32(0, true) !== 0x52414647 || dv.getUint32(4, true) !== 2) return null;   // 'GFAR', version 2
+    const np = dv.getUint32(8, true), ni = dv.getUint32(12, true), pad = (x) => (x + 3) & ~3; let o = 24;
+    const pos = new Float32Array(b.slice(o, o + np * 12)); o += np * 12; const nrm = new Int8Array(b, o, np * 3); o = pad(o + np * 3); const col8 = new Uint8Array(b, o, np * 4); o += np * 4; const mr8 = new Uint8Array(b, o, np * 4), mr = new Uint8Array(np * 2); for (let i = 0; i < np; i++) { mr[i * 2] = mr8[i * 4]; mr[i * 2 + 1] = mr8[i * 4 + 1]; } o += np * 4;   // (each point's roughness and metal from the light file's own maps)
+    const col = new Float32Array(np * 3); for (let i = 0; i < np; i++) for (let k = 0; k < 3; k++) { const c = col8[i * 4 + k] / 255; col[i * 3 + k] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }   // (stored sRGB in 8 bits; three wants linear vertex colours)
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nrm), 3, true)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('fmr', new THREE.BufferAttribute(mr, 2, true));
+    g.setIndex(new THREE.BufferAttribute(np > 65535 ? new Uint32Array(b.slice(o, o + ni * 4)) : new Uint16Array(b.slice(o, o + ni * 2)), 1)); g.computeBoundingSphere(); g.userData.rm = [dv.getFloat32(16, true), dv.getFloat32(20, true)]; return g; }).catch(() => null));
+  return farGeoCache.get(mid);
+}
+function farMat() {   // one material (one program) for every far gun: colour, roughness and metal per point
+  let m = farMats.get(0); if (m) return m; const G = TP_GUN;
+  m = litPatch(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, envMapIntensity: G[1] }), 'dyn'); const lit = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = (sh, r) => { lit(sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 fmr; varying vec2 vFmr;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvFmr = fmr;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vFmr;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFmr.y;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFmr.x;'); };   // (farpoly.mjs baked realMat's limits in: the factor limited, times the map, as the light model draws it
+  m.customProgramCacheKey = () => key + '|gunFar'; farMats.set(0, m); return m;
+}
+// the light model and the far one under a LOD that picks by the gun's size on screen (distance scaled by the camera's field of view, so a
+// scoped view keeps the near one); the sun's shadow camera (orthographic) always draws the far one. Only for guns in others' hands.
+function farUpdate(cam) {
+  const L = this.levels; if (L.length < 2) return; let far = true;
+  if (cam.isPerspectiveCamera) { _lv1.setFromMatrixPosition(cam.matrixWorld); _lv2.setFromMatrixPosition(this.matrixWorld); const d = _lv1.distanceTo(_lv2) * Math.tan(cam.fov * Math.PI / 360) / TAN37; far = GUN_FAR > 0 && d > GUN_FAR * (this._currentLevel ? 0.92 : 1.08); }   // (a band either side, so a gun at the line does not flicker)
+  L[0].object.visible = !far; L[1].object.visible = far; this._currentLevel = far ? 1 : 0;
+}
+function farLevel(src, FG) {
+  const inner = src.parent; if (!inner) return null; let lay = 0; src.traverse((o) => { if (o.isMesh && !lay) lay = o.layers.mask; });
+  const lod = new THREE.LOD(); lod.name = 'gunLOD'; inner.add(lod); lod.addLevel(src, 0);
+  const m = new THREE.Mesh(FG, farMat()); m.name = 'gunFar'; m.position.copy(src.position); m.quaternion.copy(src.quaternion); m.scale.copy(src.scale); m.castShadow = true; if (lay) { m.layers.mask = lay; lod.layers.mask |= lay; }
+  lod.addLevel(m, 1); lod.update = farUpdate; return m;
+}
 function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
-  realGunFile(mid, (hands || full) && HQ ? 'hi' : 'lo').then((R) => {
+  const wantFar = !hands && !full && GUN_FAR > 0;
+  Promise.all([realGunFile(mid, (hands || full) && HQ ? 'hi' : 'lo'), wantFar ? farGunGeo(mid) : null]).then(([R, FG]) => {
     if (!R || !R.auto) return;
     const src = R.m.scene.clone(true), { g: F, box } = canonGun(src, R.auto), cb = cbox ? cbox.clone() : new THREE.Box3();
     if (!cbox) for (const [k, geo] of Object.entries(cg.geos)) if (k !== 'ironpost' && !k.startsWith('o~')) { geo.computeBoundingBox(); cb.union(geo.boundingBox); }
@@ -1294,7 +1331,8 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
       if (cyl) realMerge(ud.cyl, mid, 'hi:cyl', null);
     }
     realMerge(src, mid, hands && HQ ? 'hi' : full && HQ ? 'hi-full' : 'lo', tw.parts ? new RegExp(Object.keys(tw.parts).join('|')) : null);   // what is left never moves: one mesh per material
-    g.updateMatrixWorld(true);   // (the merged meshes are new: the paint below is placed by where each mesh sits in the gun)
+    g.updateMatrixWorld(true);
+    const farM = FG ? farLevel(src, FG) : null; if (farM) g.updateMatrixWorld(true);   // (the merged meshes are new: the paint below is placed by where each mesh sits in the gun)
     if (tex) {   // a skin: painted side-on along the gun (u along the barrel, v up), over the model's own finish
       const du = cb.max.z - cb.min.z || 1, dv = cb.max.y - cb.min.y || 1, inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
       const paint = (o) => {
@@ -1313,7 +1351,7 @@ function realGun(g, mid, id, cg, hands, tex, cbox = null, full = false) {
         m.customProgramCacheKey = () => 'realgun-skin' + (gk ? 'g' : '') + (base.customProgramCacheKey ? base.customProgramCacheKey() : '');
         o.material = m;
       };
-      src.traverse(paint); if (hands) for (const part of [ud.slide, ud.pump]) if (part) part.traverse(paint);   // the slide and the forend are painted with the gun (they were left bare steel in first person); magazine, bolt and cylinder stay bare
+      src.traverse(paint); if (farM) paint(farM); if (hands) for (const part of [ud.slide, ud.pump]) if (part) part.traverse(paint);   // the slide and the forend are painted with the gun (they were left bare steel in first person); magazine, bolt and cylinder stay bare
     }
     ud.real = mid;
   });

@@ -48,7 +48,7 @@ if (EV.NODEF) { for (const k of EV.NODEF.split(',')) delete post.mat.defines[k];
 const scene = new THREE.Scene(), vmScene = new THREE.Scene(); let W = null, sky = null;
 const env = new Function('THREE', 'renderer', 'scene', 'vmScene', 'S', 'fetch', 'let envRT = null, envHdrOf = null; with (S) { ' + cut('    const envCache = new Map();', '    // a player model leaving the scene') + '\nreturn { setEnv, setEnvHDR, has: () => !!envRT, hdr: () => !!envHdrOf }; }')(THREE, renderer, scene, vmScene, { get W() { return W; }, get P() { return P; }, get sky() { return sky; }, lc: null }, fetch);
 // ---- tier switches (game.js applyTier) ----
-M.setModelQuality(P.hqModels ? 1 : 0.75); GLB.setModelTexTier(tier === 'ultra' && !gfx.mobile);
+M.setModelQuality(P.hqModels ? 1 : 0.75, P.gunFar); GLB.setModelTexTier(tier === 'ultra' && !gfx.mobile);
 if (P.chars) C.loadChars(P.hqModels ? true : undefined);
 // the sun shadow map: the game's DynamicShadows, its depth textures swapped for colour targets that hold packed depth (RIG)
 class RigShadows extends G.DynamicShadows {
@@ -121,6 +121,7 @@ for (const [spot, at] of (EV.SPOT === 'near' ? [['near', NEAR]] : EV.SPOT === 'f
   const withP = passes();
   const hideBody = (h) => { for (const r of rigs) { r.g.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && /^person_|^body|^human/.test(o.name)) { if (h) { o.userData.xv = o.visible; o.visible = false; } else o.visible = o.userData.xv; } }); for (const k of ['head', 'chest']) if (r[k]) { if (h) { r[k].userData.xv = r[k].visible; r[k].visible = false; } else r[k].visible = r[k].userData.xv; } } };
   hideBody(true); const noBody = passes(); hideBody(false);
+  const gv = rigs.map((r) => r.tpGun && r.tpGun.visible); rigs.forEach((r) => { if (r.tpGun) r.tpGun.visible = false; }); const noGun = passes(); rigs.forEach((r, i) => { if (r.tpGun) r.tpGun.visible = gv[i]; });   // (worker tone: what the guns in their hands cost)
   const vis = rigs.map((r) => r.g.visible), bv = rigs.map((r) => r.blob.visible); rigs.forEach((r) => { r.g.visible = false; r.blob.visible = false; }); const noP = passes(); rigs.forEach((r, i) => { r.g.visible = vis[i]; r.blob.visible = bv[i]; });
   // the person meshes alone (no gun, gear, blob): their parts as the game made them, with the culling the scene pass applied
   const lv = rigs.map((r) => (r.person ? r.personLod : r.model ? 'model' : 'built')), dist = rigs.map((r) => Math.hypot(r.p.x - cam.position.x, r.p.z - cam.position.z).toFixed(1));
@@ -128,7 +129,8 @@ for (const [spot, at] of (EV.SPOT === 'near' ? [['near', NEAR]] : EV.SPOT === 'f
   if (EV.LIST) for (const r of rigs) { const cat = {}; r.g.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh) return; let vis = true; for (let q = o; q; q = q.parent) if (!q.visible) vis = false; if (!vis) return; const k = /^person_/.test(o.name) ? 'person' : (o.name || o.type).slice(0, 18); const c = cat[k] || (cat[k] = [0, 0]); c[0]++; c[1] += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; }); log('LIST', r.pn, JSON.stringify(cat)); }
   if (EV.NOCULL) { const L = {}; for (const r of rigs) r.g.traverse((o) => { if ((o.isMesh || o.isSprite) && !o.frustumCulled) { let v = true; for (let q = o; q; q = q.parent) if (!q.visible) v = false; if (v) { const k = (o.name || o.type) + (o.isSkinnedMesh ? '*' : ''); L[k] = (L[k] || 0) + 1; } } }); log('NOCULL', JSON.stringify(L)); }
   const df = (a, b) => ({ shadowCalls: a.sh.calls - b.sh.calls, shadowTris: a.sh.tris - b.sh.tris, sceneCalls: a.sc.calls - b.sc.calls, sceneTris: a.sc.tris - b.sc.tris }); const d = df(withP, noBody), all = df(withP, noP);
-  RES[spot] = { rule, levels: lv.join(' '), dist: dist.join(' '), parts: persSkin.join(' '), people: d, peopleTotal: { calls: d.shadowCalls + d.sceneCalls, tris: d.shadowTris + d.sceneTris }, players: all, playersTotal: { calls: all.shadowCalls + all.sceneCalls, tris: all.shadowTris + all.sceneTris }, frame: { shadow: withP.sh, scene: withP.sc }, programs: renderer.info.programs.length, programsWorld: P0 };
+  const gd = df(withP, noGun), gunLv = rigs.map((r) => { let n = 0, f = 0; if (r.tpGun) r.tpGun.traverse((o) => { if (o.isLOD) { n++; if (o.getCurrentLevel() > 0) f++; } }); return n ? (f ? 'far' : 'near') : '-'; });
+  RES[spot] = { guns: gd, gunsTotal: { calls: gd.shadowCalls + gd.sceneCalls, tris: gd.shadowTris + gd.sceneTris }, gunLevels: gunLv.join(' '), rule, levels: lv.join(' '), dist: dist.join(' '), parts: persSkin.join(' '), people: d, peopleTotal: { calls: d.shadowCalls + d.sceneCalls, tris: d.shadowTris + d.sceneTris }, players: all, playersTotal: { calls: all.shadowCalls + all.sceneCalls, tris: all.shadowTris + all.sceneTris }, frame: { shadow: withP.sh, scene: withP.sc }, programs: renderer.info.programs.length, programsWorld: P0 };
   log('MEAS', tier, spot, JSON.stringify(RES[spot]));
   if (!nopic) { const out = pre + '_' + spot + '.png', dbg = (n) => out.replace(/\.png$/, '_' + n + '.png'); renderer.info.autoReset = true; if (dsh) dsh.update(renderer, scene, cam, LIGHT.sunDir.value);
 if (gfx.postOn && EV.POST !== '0') {

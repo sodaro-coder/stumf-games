@@ -20,3 +20,15 @@ export async function knees() {
   check('trousers keep the leg\'s middle at the knee in their fold values (T is unused for them)', /nm === 'legs' && L\[3\] === 1\) \{ const kz = L\[1\]/.test(P) && /T\[0\] = sx \/ n; T\[1\] = sy \/ n;/.test(P));
   check('the knee and hem creases turn with the angle round the leg (wl), not round the body\'s middle (even rings on the padded suits)', /float wl = pFold\.w > 0\.0 \|\| pFold\.x < 0\.5 \? wa : atan\(p\.y - pFold\.y, ax - pFold\.x\)/.test(P) && /sin\(p\.z \* 1\.25 \+ 2\.0 \* sin\(wl \* 2\.0/.test(P) && /sin\(p\.z \* 1\.7 \+ 1\.6 \* sin\(wl \* 3\.0/.test(P));
 }
+export async function guns() {
+  console.log('tone: far level of the guns others hold');
+  const Mj = src('models.js'), Gj = src('graphics.js'), man = JSON.parse(src('models/manifest.json')), { existsSync, readFileSync: rf } = await import('node:fs');
+  const guns = Object.entries(man).filter(([, e]) => e.kind === 'gun' && e.files.lo), miss = guns.filter(([, e]) => !e.files.far || !existsSync(new URL(e.files.far, K)));
+  check('every gun with a light file has a far file (tools/guns/farpoly.mjs)', guns.length > 30 && !miss.length, miss.map(([k]) => k).join(' '));
+  let worst = 0, bad = ''; for (const [k, e] of guns) { if (!e.files.far) continue; const b = rf(new URL(e.files.far, K)), ok = b.toString('ascii', 0, 4) === 'GFAR' && b.readUInt32LE(4) === 2, t = b.readUInt32LE(12) / 3; if (!ok) bad += k + ' '; worst = Math.max(worst, t / (e.tris.lo || 1)); if (t > 1600) bad += k + '(' + t + ') '; }
+  check('far files are version 2, at most 1600 triangles and at most a quarter of the light file', !bad && worst <= 0.25, bad + ' worst ' + worst.toFixed(2));
+  check('only a gun in someone else\'s hands gets the far level (never the first-person gun, never a full model)', /const wantFar = !hands && !full && GUN_FAR > 0;/.test(Mj));
+  check('the far level is picked by size on screen (distance scaled by the camera\'s field of view), with a band against flicker; the shadow camera draws the far one', /\* Math\.tan\(cam\.fov \* Math\.PI \/ 360\) \/ TAN37/.test(Mj) && /this\._currentLevel \? 0\.92 : 1\.08/.test(Mj) && /let far = true;\s*if \(cam\.isPerspectiveCamera\)/.test(Mj));
+  check('one material for every far gun (one program), colour and finish per point', /farMats\.get\(0\)/.test(Mj) && /attribute vec2 fmr/.test(Mj));
+  check('profiles set gunFar (Ultra 14, High 10, Medium 8, Xbox 7 m) and game.js passes it', (Gj.match(/gunFar: \d+/g) || []).join() === 'gunFar: 8,gunFar: 10,gunFar: 14,gunFar: 7' && (src('game.js').match(/setModelQuality\(P\.hqModels \? 1 : 0\.75, P\.gunFar\)/g) || []).length === 2);
+}

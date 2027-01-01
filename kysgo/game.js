@@ -450,7 +450,7 @@ export default function start({ cfg, E, N, smoke }) {
     // ~40 fps even at reduced resolution. Remembered per device.
     const gfx = new GraphicsSettingsManager(S.quality, { overrides: S }), AUTO = gfx.auto;
     let Q = gfx.q, P = gfx.p;
-    setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
+    setModelQuality(P.hqModels ? 1 : 0.75, P.gunFar); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
     if (P.hqModels) { const a = loadArms('hi'); if (lc) lc.track('Arms', a); }   // the real first-person arms (Medium and up; Performance keeps the built ones)
     // Realistic people (people.js) for the looks that are one, where the profile has them (graphics.js `people`: the level of
     // detail within and beyond a distance; a phone takes the mid and the low one). pGen is in every rig's key: when the tier
@@ -703,7 +703,7 @@ export default function start({ cfg, E, N, smoke }) {
     // tier switches that live outside the map: post defines and target, models, the dynamic player shadows
     let dsh = null;
     const applyTier = () => {
-      Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
+      Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75, P.gunFar); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
       if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); dropPeople(); } else setThumbPeople(peo() ? peo().near : null);   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
       applyTier.done = true;
       if (P.chars) loadChars(P.hqModels ? true : undefined);   // a step down from Ultra swaps the 2K soldiers for the 1K ones

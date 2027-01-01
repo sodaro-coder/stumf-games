@@ -14,15 +14,15 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'; import { join
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; }, has = (k) => process.argv.includes('--' + k);
 const GAME = arg('game', 'kysgo'), ONLY = arg('only', ''), RATIO = +arg('ratio', 0.25), TMIN = +arg('min', 4500), TMAX = +arg('max', 12000), TEX = +arg('tex', 256), CAP = +arg('cap', 2e-9);
 const STRICT = /^(g_mag7)$/;   // files whose painted relief leans hard on the old normals: the first round only (more triangles, no dark wedges on the receiver)
-const readGLB = (f) => { const b = readFileSync(f), jl = b.readUInt32LE(12), json = JSON.parse(b.subarray(20, 20 + jl).toString('utf8')), o = 20 + jl; return { json, bin: b.subarray(o + 8, o + 8 + b.readUInt32LE(o)) }; };
-const CT = { 5120: [Int8Array, 1], 5121: [Uint8Array, 1], 5122: [Int16Array, 2], 5123: [Uint16Array, 2], 5125: [Uint32Array, 4], 5126: [Float32Array, 4] }, NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+export const readGLB = (f) => { const b = readFileSync(f), jl = b.readUInt32LE(12), json = JSON.parse(b.subarray(20, 20 + jl).toString('utf8')), o = 20 + jl; return { json, bin: b.subarray(o + 8, o + 8 + b.readUInt32LE(o)) }; };
+export const CT = { 5120: [Int8Array, 1], 5121: [Uint8Array, 1], 5122: [Int16Array, 2], 5123: [Uint16Array, 2], 5125: [Uint32Array, 4], 5126: [Float32Array, 4] }, NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 // an accessor's elements as raw bytes, tightly packed (whatever its type and stride)
-function rawOf(G, ai) { const a = G.json.accessors[ai], bv = G.json.bufferViews[a.bufferView], sz = CT[a.componentType][1] * NC[a.type], st = bv.byteStride || sz, o0 = (bv.byteOffset || 0) + (a.byteOffset || 0), out = Buffer.alloc(a.count * sz);
+export function rawOf(G, ai) { const a = G.json.accessors[ai], bv = G.json.bufferViews[a.bufferView], sz = CT[a.componentType][1] * NC[a.type], st = bv.byteStride || sz, o0 = (bv.byteOffset || 0) + (a.byteOffset || 0), out = Buffer.alloc(a.count * sz);
   if (a.sparse) throw new Error('sparse accessor'); for (let i = 0; i < a.count; i++) G.bin.copy(out, i * sz, o0 + i * st, o0 + i * st + sz); return { raw: out, sz, a }; }
-function floatsOf(G, ai) { const { raw, a } = rawOf(G, ai), [T] = CT[a.componentType], src = new T(raw.buffer, raw.byteOffset, raw.length / T.BYTES_PER_ELEMENT), out = new Float64Array(src.length);
+export function floatsOf(G, ai) { const { raw, a } = rawOf(G, ai), [T] = CT[a.componentType], src = new T(raw.buffer, raw.byteOffset, raw.length / T.BYTES_PER_ELEMENT), out = new Float64Array(src.length);
   const k = a.normalized ? (T === Uint8Array ? 1 / 255 : T === Uint16Array ? 1 / 65535 : T === Int8Array ? 1 / 127 : T === Int16Array ? 1 / 32767 : 1) : 1; for (let i = 0; i < src.length; i++) out[i] = src[i] * k; return out; }
-const mul = (a, b) => { const o = new Float64Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
-const local = (n) => { if (n.matrix) return Float64Array.from(n.matrix); const [x, y, z, w] = n.rotation || [0, 0, 0, 1], [sx, sy, sz] = n.scale || [1, 1, 1], [tx, ty, tz] = n.translation || [0, 0, 0];
+export const mul = (a, b) => { const o = new Float64Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
+export const local = (n) => { if (n.matrix) return Float64Array.from(n.matrix); const [x, y, z, w] = n.rotation || [0, 0, 0, 1], [sx, sy, sz] = n.scale || [1, 1, 1], [tx, ty, tz] = n.translation || [0, 0, 0];
   return Float64Array.from([(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0, 2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0, 2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, tx, ty, tz, 1]); };
 
 // ---- the collapse. wedges: P (the gun's space, 3 each), N, U, prim (which primitive a wedge belongs to); T: triangles as wedge indices
