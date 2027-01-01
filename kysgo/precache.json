@@ -1,4 +1,4 @@
-{"v":1,"rel":"0eee29da4b5b","files":[
+{"v":1,"rel":"a3ea366c0fd6","files":[
 ["../sdk/engine.js","a51c84218cc9421cf957",17561,1],
 ["../sdk/net.js","b01853c8eb1a1a7548bc",10397,1],
 ["../sdk/p2p.min.js","8e7bf4b723e494b3d941",78996,1],
@@ -359,10 +359,10 @@
 ["models/people/man_mascot.2.bin","773097d9a728120eb6ef",133996,0],
 ["models/people/man_mascot.bin","016e4ffb3ba62fa6e7c5",852896,0],
 ["models/people/man_mascot.json","59f97983cda6e25666e2",13741,1],
-["models/people/man_op.1.bin","1196e897dd2a7a7e8e95",336060,0],
-["models/people/man_op.2.bin","6248f033f58f4b232b39",134116,0],
-["models/people/man_op.bin","64ad537495f76754659a",968036,0],
-["models/people/man_op.json","3e02698881d2465f5814",13745,1],
+["models/people/man_op.1.bin","12a6f9a59661b45677c8",329580,0],
+["models/people/man_op.2.bin","067c78d945c225e17c9d",131880,0],
+["models/people/man_op.bin","8004993f0a04fbbd86ec",951252,0],
+["models/people/man_op.json","5e59f45c276010672cae",13742,1],
 ["models/people/man_polo.1.bin","cb164e91d71c5c1e0c1a",450744,0],
 ["models/people/man_polo.2.bin","8b3d802031c24fb5df38",188536,0],
 ["models/people/man_polo.bin","9f7d80adf26d5262fc65",984564,0],
