@@ -84,7 +84,7 @@ for (const c of ROUND) { const a = pick(c.who); const pn = a.look.person ? a.loo
 const pose = (dt) => { for (const r of rigs) { const p = r.p; r.g.position.set(p.x, p.y, p.z); r.g.rotation.order = 'YXZ'; r.g.rotation.y = p.yaw; r.g.rotation.x = 0; M.setTpGun(r, p.wid || 'knife', null); r.t += dt;
   const dCam = Math.hypot(p.x - cam.position.x, p.z - cam.position.z), run = p.pose === 'run';
   const po = { dt, vx: run ? -Math.sin(p.yaw) * 4.6 : 0, vz: run ? -Math.cos(p.yaw) * 4.6 : 0, vy: 0, yaw: p.yaw, crouch: p.pose === 'crouch' ? 1 : 0, pitch: 0, dead: 0, emote: null, lean: 0, prone: 0, plant: 0, defuse: 0, near: dCam < 14, air: false };
-  if (p.pose === 'aim') po.aim = 1; C.poseSoldier(r, po); if (r.model) C.soldierLOD(r, dCam, P.charLod); blobStep(r, p, W, dsh); const gf = r.tpGun && r.tpGun.children[0]; if (gf && gf.userData.flash) gf.userData.flash.visible = false; } };
+  if (p.pose === 'aim') po.aim = 1; C.poseSoldier(r, po); if (r.model) C.soldierLOD(r, dCam, P.charLod, P.charFar); blobStep(r, p, W, dsh); const gf = r.tpGun && r.tpGun.children[0]; if (gf && gf.userData.flash) gf.userData.flash.visible = false; } };
 // the level each person takes from where the camera is: the game's own per-frame code where it exists
 const levels = () => { scene.updateMatrixWorld(true);
   if (EV.FORCE) { for (const r of rigs) if (r.person && r.personLod !== +EV.FORCE && C.personLevel(r, +EV.FORCE)) G.markCaster(r.g); return 'forced ' + EV.FORCE; }
@@ -103,7 +103,7 @@ const refreeze = () => { for (const f of frozenList) { f.parent.remove(f); f.geo
   scene.updateMatrixWorld(true);
   for (const r of rigs) { const list = []; r.g.traverse((o) => { if (o.isSkinnedMesh && o.visible) list.push(o); });
     for (const m of list) { let mask = m.layers.mask; m.userData.wasVis = true;
-      if (dsh && P.shadowLo && m === r.body && r.model && r.geoLo) { const g0 = m.geometry; m.geometry = r.geoLo; frozenList.push(freeze(m, 1 << G.CASTER_LAYER)); m.geometry = g0; mask &= ~(1 << G.CASTER_LAYER); }
+      if (dsh && P.shadowLo && m === r.body && r.model && r.geoLo) { const g0 = m.geometry; m.geometry = r.geoSh || r.geoLo; frozenList.push(freeze(m, 1 << G.CASTER_LAYER)); m.geometry = g0; mask &= ~(1 << G.CASTER_LAYER); }
       frozenList.push(freeze(m, mask)); m.visible = false; } }
   scene.traverse((o) => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) { m.extensions = m.extensions || {}; m.extensions.derivatives = true; m.extensions.shaderTextureLOD = true; } }); scene.updateMatrixWorld(true); };
 renderer.info.autoReset = false;

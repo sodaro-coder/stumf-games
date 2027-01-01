@@ -3,8 +3,8 @@ Models used by KYS:GO (built by browserdev/assetbuild.py). All free to use under
 barrel: "Barrel 01" by Jorge Camacho, CC0, https://polyhaven.com/a/Barrel_01
 crate: "Wooden Crate 01" by James Ray Cock, CC0, https://polyhaven.com/a/wooden_crate_01
 ar15: "AR-15 style rifle" by SpatialNeglect, CC BY 4.0, https://sketchfab.com/3d-models/ar-15-style-rifle-50d33435445e439c95e3b36e9d4bd798
-operator: "S.W.A.T. Operator" by SpatialNeglect, CC BY 4.0, https://sketchfab.com/3d-models/swat-operator-9e82fabf26194896b5ad4a364d864eab
-operator2: "S.W.A.T. Operator- 4k Followers Special Remaster" by SpatialNeglect, CC BY 4.0, https://sketchfab.com/3d-models/swat-operator-4k-followers-special-remaster-f6923917c8014578b1c1cb2b4c249268
+operator: "S.W.A.T. Operator" by SpatialNeglect, CC BY 4.0, https://sketchfab.com/3d-models/swat-operator-9e82fabf26194896b5ad4a364d864eab (operator_far.glb: its light file cut down by tools/people/soldierfar.mjs)
+operator2: "S.W.A.T. Operator- 4k Followers Special Remaster" by SpatialNeglect, CC BY 4.0, https://sketchfab.com/3d-models/swat-operator-4k-followers-special-remaster-f6923917c8014578b1c1cb2b4c249268 (operator2_far.glb: its light file cut down by tools/people/soldierfar.mjs)
 m4a1: "Assault rifle M4A1" by bobeer, CC BY 4.0, https://sketchfab.com/3d-models/assault-rifle-m4a1-1b858701dd7142d9b82bbe3fd121a97b
 aks: "AKS" by SpatialNeglect, CC BY 4.0, https://sketchfab.com/3d-models/aks-67eaf310bffa46698ac8e71d3a76e773
 ak_tactical: "AK 47 Tactical Upgrade" by SpatialNeglect, CC BY 4.0, https://sketchfab.com/3d-models/ak-47-tactical-upgrade-b15d69e8a5a948819c8c388f97930b9c

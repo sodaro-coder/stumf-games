@@ -28,6 +28,9 @@ function loadSoldierModels(tier) {
   return MP[key] || (MP[key] = modelManifest().then((man) => Promise.all(Object.entries(SOLDIER_MODEL).map(([team, id]) => (man[id]
     ? loadGLB(modelFile(man[id], tier)).then((m) => { if (texTierKey(tier) !== key) return; m.scene.traverse((o) => { if (o.material && o.material.isMeshStandardMaterial) { o.material.envMapIntensity = 1.8; o.material.aoMapIntensity = 0.6; } }); const old = MODELS[tier][team]; MODELS[tier][team] = m; MV++; if (old && old !== m) setTimeout(() => old.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (o.material[k]) o.material[k].dispose(); }), 3000); }).catch((e) => console.warn('soldier model', id, e.message)) : null)))));
 }
+// the far level (tools/people/soldierfar.mjs: the light file cut to 2000-2600 triangles, geometry and skin only): put on the soldier's own body mesh past FAR_PX, drawn with its own material
+const FARG = {}; let FARP = null;
+function loadSoldierFar() { return FARP || (FARP = modelManifest().then((man) => Promise.all(Object.entries(SOLDIER_MODEL).map(([team, id]) => (man[id] && man[id].files.far ? loadGLB(man[id].files.far).then((m) => { m.scene.traverse((o) => { if (o.isSkinnedMesh && !FARG[team]) FARG[team] = o.geometry; }); MV++; }) : null)))).catch(() => null)); }
 // hq: true / false = also fetch the real soldier models for that tier (the game does); left out = the built soldier only
 // (menu pictures never trigger the big download)
 // a step down: the real soldiers' textures leave the GPU (they upload again if a soldier still wears them)
@@ -35,7 +38,7 @@ export function releaseSoldiers() { for (const t of ['hi', 'lo']) for (const m o
 export function loadChars(hq) {
   if (!P) P = Promise.all([fetch('chars.json').then((r) => (r.ok ? r.json() : null)), fetch('chars.bin').then((r) => (r.ok ? r.arrayBuffer() : null))])
     .then(([j, b]) => { D = j && b ? build(j, b) : null; return D; }).catch(() => null);
-  if (hq !== undefined) loadSoldierModels(hq ? 'hi' : 'lo').then(() => hq && loadSoldierModels('lo'));   // High and up: the light one too, for soldiers far away
+  if (hq !== undefined) loadSoldierModels(hq ? 'hi' : 'lo').then(() => { if (hq) loadSoldierModels('lo'); loadSoldierFar(); });   // High and up: the light one too, for soldiers far away; every tier: the far geometry
   return P;
 }
 // a working copy of a loaded model: its own bones, the skinned mesh bound to them; geometry and material shared
@@ -733,10 +736,19 @@ export function peopleFrame(list, cam, pp, P) {
 }
 // distance detail: beyond the tier's charLod (graphics.js; 9 m by default) the soldier swaps to the light mesh (same skeleton and atlas layout, about a sixth of the
 // triangles). A frame's work: one comparison
-export function soldierLOD(r, dist, near = 9) {
+// Past farPx pixels tall on the reference screen (a 1080-line 74-degree view, as the person bodies go: personPick) it takes the far level, and its shadow is cast with it
+// too (r.geoSh: game.js casts with it on the light-shadow tiers). It is culled with one sphere round its hips, against the camera and the sun's shadow camera (the operators
+// were never culled: every one was drawn in both passes wherever it stood, behind the camera too).
+export const SOLDIER_FAR = { px: 100, band: 0.12, rad: 1.3 };
+const _cw = new THREE.Vector3(), _cm = new THREE.Matrix4();
+export function soldierLOD(r, dist, near = 9, farPx = SOLDIER_FAR.px) {
   if (!r.model || !r.body) return;
+  if (!r.cull) { r.cull = new THREE.Sphere(new THREE.Vector3(), 1); r.body.frustumCulled = true; r.body.boundingSphere = r.cull; }
+  { const b = r.body, h = r.bones.Hips; b.updateWorldMatrix(true, false); h.getWorldPosition(_cw); _cm.copy(b.matrixWorld).invert(); r.cull.center.copy(_cw).applyMatrix4(_cm); r.cull.radius = SOLDIER_FAR.rad / Math.max(1e-6, _cw.setFromMatrixColumn(b.matrixWorld, 0).length()); }   // (in the body mesh's own space, where three tests it)
   if (!r.geoLo) { const far = MODELS.lo[r.team]; if (far) far.scene.traverse((o) => { if (o.isSkinnedMesh && !r.geoLo && o.geometry !== r.geoHi) r.geoLo = o.geometry; }); if (!r.geoLo) return; }
-  const g = dist > near ? r.geoLo : r.geoHi; if (r.body.geometry !== g) r.body.geometry = g;
+  const gf = FARG[r.team] || null, px = 1.8 * (r.g.scale.x || 1) * REF_PX / Math.max(dist, 0.01);
+  if (r.sFar === undefined) r.sFar = px < farPx; else if (r.sFar ? px > farPx * (1 + SOLDIER_FAR.band) : px < farPx * (1 - SOLDIER_FAR.band)) r.sFar = !r.sFar;   // (either side of the line by 12%: one standing on it does not flicker)
+  const g = r.sFar && gf ? gf : dist > near ? r.geoLo : r.geoHi; if (r.body.geometry !== g) r.body.geometry = g; r.geoSh = r.sFar && gf ? gf : r.geoLo;
 }
 // swap the looping base animation with a short cross-fade
 const LOCO = new Set(['walk', 'walkBack', 'walkLeft', 'walkRight', 'run', 'runBack', 'runLeft', 'runRight']);

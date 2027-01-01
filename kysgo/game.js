@@ -2517,7 +2517,7 @@ export default function start({ cfg, E, N, smoke }) {
           if (SC) { const pn = SC.pin(p.id); if (pn) Object.assign(po, pn); }   // a pose a story scene asks for (story_client.js pin)
           if (r.wound) woundUndo(r, po.dead);   // a hit body's extra turns come off before it is posed again (hurt.js), unless it is being let go this frame
           poseSoldier(r, po); }
-        if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh
+        if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod, P.charFar);   // far away: the light mesh, further the far one
         { const want = personPick(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), ppm, r.pn ? ppl : null);   // the level for the size this body is drawn at (chars.js personPick; it also moves the body's cull sphere to its hips)
           if (r.pn && ppl && r.person && r.personLod !== want) { if (!personReady(r.pn, want)) needPerson(r.pn, want); else if (personLevel(r, want)) markCaster(r.g); } }   // (the other level's materials are the same ones: nothing to compile)
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off
@@ -2715,7 +2715,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (culler) culler.update(cam.position, (x, z) => W.groundAt(x, z, cam.position.y));
       if (W.models && (pmT -= dt) <= 0) { pmT = 0.25; W.models.userData.update(cam.position.x, cam.position.z); }   // real props: full detail near, light far
       if (dsh && W && draw) {   // the player shadow map: on High and below every soldier casts with his light mesh
-        if (P.shadowLo) for (const r of rigs.values()) if (r.model && r.body && r.geoLo) { r.shG = r.body.geometry; r.body.geometry = r.geoLo; }
+        if (P.shadowLo) for (const r of rigs.values()) if (r.model && r.body && r.geoLo) { r.shG = r.body.geometry; r.body.geometry = r.geoSh || r.geoLo; }   // (the far level casts with itself: chars.js soldierLOD)
         dsh.update(renderer, scene, cam, LIGHT.sunDir.value);
         if (P.shadowLo) for (const r of rigs.values()) if (r.shG) { r.body.geometry = r.shG; r.shG = null; }
       }
