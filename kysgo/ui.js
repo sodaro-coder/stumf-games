@@ -529,6 +529,22 @@ const MENU_CSS = `
 .cs-jump button:hover{border-color:#f2a33a;color:#fff}.cs-jump button:active{background:rgba(242,163,58,.2)}
 .cs-page .cs-h{scroll-margin-top:72px}body.kc-tv .cs-jump button{font-size:var(--kc-s);padding:9px 18px}body.kc-tv .cs-page .cs-h{scroll-margin-top:max(90px,10vh)}
 @media (prefers-reduced-motion:reduce){.cs-page.cs-in>*{animation:none}}
+
+/* Phones in landscape (touch HUD, screens up to 520 px tall): nothing on top of anything else. Worked out for 844x390,
+   932x430 and 667x375 with the notch and home-bar insets (tools/phone/hudlayout.mjs, tests/kysgo/phone.test.mjs): the kill
+   feed sat over the ammo, the round banner over the feed, the chat ran under the notch and across the move stick and the
+   left fire button, and the plant / defuse bar ran into the use hint. Now the feed starts under the health and ammo row,
+   the plant bar sits just under the crosshair (narrower on small phones, clear of the lean buttons), the banner lower but
+   still above the crosshair, and the chat beside the radar (the one empty corner), three lines at most.
+   The frosted-glass blur behind the plates goes: over a canvas that changes every frame the browser has to blur again
+   every frame (GPU time a phone needs for the game; estimated, not measured), and the plates are dark enough without it. */
+@media (orientation:landscape) and (max-height:520px){
+ .cs-hud.touch .feed{top:74px}
+ .cs-hud.touch .center{top:38%}.cs-hud.touch .prog{top:54%;width:min(260px,36vw)}
+ .cs-hud.touch .chat{left:calc(env(safe-area-inset-left,0px) + 116px);top:74px;bottom:auto;width:min(22vw,240px);font-size:11px}.cs-hud.touch .chat div:nth-last-child(n+4){display:none}
+}
+.cs-hud.touch .stat,.cs-hud.touch .ammo,.cs-hud.touch .timer,.cs-hud.touch .scoreb,.cs-hud.touch .hint,.cs-hud.touch .spec,.cs-hud.touch .kf{backdrop-filter:none;-webkit-backdrop-filter:none}
+.cs-hud.touch .kf,.cs-hud.touch .spec{background:rgba(6,8,11,.72)}
 `;
 export function injectCss() { if (document.getElementById('cs-css')) return; const s = document.createElement('style'); s.id = 'cs-css'; s.textContent = CSS + MENU_CSS; document.head.appendChild(s); }
 

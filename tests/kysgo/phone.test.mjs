@@ -54,6 +54,13 @@ export default async function () {
   check('a phone with room climbs above the start toward 2.25x', fine.scale > 1.75 && !fine.capped, JSON.stringify(fine));
   { let s = 0; const g = G.phoneGovernor((x) => { s = x; }, { start: 1.75, max: 2.25, min: 1, targetMs: 17 }); for (let i = 0; i < 60 * 20; i++) g(1 / 30); const held = s; for (let i = 0; i < 60 * 10; i++) g(1 / 60);
     check('when the cap lifts (charger, Low Power off) the governor leaves the capped state', !g.capped && near(held, 1.75)); }
+  // the in-match HUD and the touch buttons at phone sizes, laid out from the style sheets (tools/phone/hudlayout.mjs):
+  // positions from the cascade, text box sizes estimated. iPhone 14/15 (47 px notch side), Pro Max (59), SE (no notch)
+  { const { execFileSync } = await import('node:child_process'), { readFileSync } = await import('node:fs'), { tmpdir } = await import('node:os');
+    const tool = new URL('../../tools/phone/hudlayout.mjs', import.meta.url).pathname, root = new URL('../../kysgo', import.meta.url).pathname;
+    for (const [w, h, ins] of [[844, 390, '47,0,47,21'], [932, 430, '59,0,59,21'], [667, 375, '0,0,0,0']]) for (const aim of ['', 'aiming']) {
+      const f = tmpdir() + `/kysgo_hud_${w}${aim}.json`; execFileSync(process.execPath, [tool, root, String(w), String(h), ins, f, ...(aim ? [aim] : [])]); const r = JSON.parse(readFileSync(f, 'utf8'));
+      check(`phone HUD ${w}x${h}${aim ? ' aiming' : ''}: nothing overlaps, nothing under the notch or home bar, every button 44 px or more`, r.overlaps.length === 0 && r.outsideSafeArea.length === 0 && r.touchUnder44.length === 0 && r.boxes.filter((b) => !b.hidden).length >= 18, [...r.overlaps, ...r.outsideSafeArea].join('; ')); } }
   const GJ = (await import('node:fs')).readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8');
   check('game: phones use the phone governor, and Auto does not step a capped phone down', /gfx\.mobile && !gfx\.xbox && b\.max > b\.min \? phoneGovernor\(set, o\)/.test(GJ) && /if \(gov\.capped\) return;/.test(GJ));
   check('game: the composite sharpens for Ultra and for the phone fit', /#if defined\(ULTRA_HQ\) \|\| defined\(SHARPEN\)/.test(GJ) && /wgt = -amp \* SHARP_K/.test(GJ));
