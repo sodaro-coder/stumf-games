@@ -812,7 +812,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // was), on the tiers that draw weathering (Performance tiers keep their three texture reads): street lamps once
   // the map is dark (dusk and night), and in a map whose rooms are lit (B.indoor from 0.2) a lamp every seven metres
   // under each ceiling, B.lampColor or warm tungsten. Baked once here (lightbake.js bakeLamps); `fixtures` are drawn below.
-  let lampT = null, lampV = null; const fixtures = [];   // lampV: the same bake kept on the CPU for the Performance tiers (corner values, see vLamp below)
+  let lampT = null, lampV = null, lampB = null; const fixtures = [];   // lampV: the same bake kept on the CPU for the Performance tiers (corner values, see vLamp below)
   const lumOf = (hex, k) => { _wc.set(hex ?? 0xffffff); return (_wc.r * 0.2126 + _wc.g * 0.7152 + _wc.b * 0.0722) * k; }, bright = lumOf(B.sunColor, (B.sunI || 2.4) / Math.PI) * 0.6 + lumOf((B.amb || [])[0], 1.45 * (B.ambI || 1.1) / Math.PI);   // how bright this map's light is (about 0.9 at noon, 0.4 at night)
   // the Performance tiers read no lamp texture (their two or three reads per pixel are the budget), so there the same bake is
   // laid on the corners of each face instead: without it a night map's lit rooms were black at Potato
@@ -827,7 +827,9 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
         const lk = Math.round(x * 4) + ':' + Math.round(z * 4); if (rh - fl < 1.9 || rh - fl > 9 || Math.abs(roofAt(x, z) - rh) > 0.01 || seenL.has(lk)) continue;   // a wall or a taller room stands here; a house lists its roof twice
         seenL.add(lk); lights.push([x, rh - 0.25, z, lc[0] * ik * 1.25, lc[1] * ik * 1.25, lc[2] * ik * 1.25, 8.5]); fixtures.push([x, rh - 0.04, z]); }
     }
-    if (lights.length && !lampTier) lampV = bakeLamps({ w, d, topR, roofAt }, lights);
+    if (lights.length && !lampTier) { lampV = bakeLamps({ w, d, topR, roofAt }, lights);   // phone5: the same bake as a texture for bodies, guns and props only (litPatch reads it where lampInfo.x is set):
+      // on the Performance tiers (weak Android phones land there) they stood pure black in a lit room. Their few pixels take one read; the walls keep the corner values
+      lampB = new THREE.DataTexture(lampV.data, lampV.LW, lampV.LD, THREE.RGBAFormat, THREE.UnsignedByteType); lampB.magFilter = lampB.minFilter = THREE.LinearFilter; lampB.needsUpdate = true; }
     else if (lights.length) { const lb = bakeLamps({ w, d, topR, roofAt }, lights); lampT = new THREE.DataTexture(lb.data, lb.LW, lb.LD, THREE.RGBAFormat, THREE.UnsignedByteType); lampT.magFilter = lampT.minFilter = THREE.LinearFilter; lampT.needsUpdate = true; }
   }
   const lampOff = grey1(); lampOff.image.data.set([0, 0, 0, 255]);
@@ -843,7 +845,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, 0);
   }
   const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);   // the tiers that draw weathering (Medium and up)
-  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampOff; LIGHT.lampInfo.value.set(lampT ? 1 : 0, 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
+  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampB || lampOff; LIGHT.lampInfo.value.set(lampT || lampB ? 1 : 0, 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
     LIGHT.wxG.value.set(B.weathering ?? 0.6, B.precip === 'rain' ? 1 : B.damp || 0, B.puddles ?? 0.6, 0);
     const hz = B.haze || [0, 0, 0]; LIGHT.fogX.value.set(hz[0], hz[1], hz[2] || 0, B.air ?? 0.3 / (B.fogFar || 260));
     THREE.UniformsLib.kysPost.bloom.value.set(Math.min(0.64, Math.max(0.42, 0.72 * bright)), 0);
@@ -1265,7 +1267,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     // leaving this map: the light bake, the probe grid, the placeholder pictures, sign pictures and this build's own materials leave the GPU
     // (photo textures are shared between maps and pruned by the caller; placed models keep their shared materials)
     dispose() { if (gone) return 0; gone = true; let n = 0; const free = (o) => { if (o && o.dispose) { o.dispose(); n++; } };
-      free(bakeTex); free(probeTex); free(lampT); free(lampOff); for (const t of Object.values(texCache)) { free(t.map); free(t.bump); }
+      free(bakeTex); free(probeTex); free(lampT); free(lampB); free(lampOff); for (const t of Object.values(texCache)) { free(t.map); free(t.bump); }
       for (const m of matCache.values()) free(m); free(roofM); if (ceilM) free(ceilM); free(boardM); for (const o of own) free(o); own.length = 0; return n; },
     topAt, cellTop, sunAt, probeAt, roofAt, useLight, bakeOut, chunks, sortChunks, density: (m) => MATS[MAT_LIST[m]]?.d ?? 6, matName: (m) => MAT_LIST[m], matTex: (k) => matTex(k).map };
 }
