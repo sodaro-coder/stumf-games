@@ -439,7 +439,7 @@ void main() {
     light += lp.rgb * 4.0 * (0.72 + 0.28 * N.y) * (1.0 - smoothstep(top - 0.02, top + 0.12, lh)) * (1.0 - 0.6 * smoothstep(2.5, 7.0, lh)) * mix(1.0, ao, 0.6) * bakeOn; }
   #endif
   #ifdef VLAMP
-  light += vLampV * 4.0 * (0.72 + 0.28 * N.y) * mix(1.0, ao, 0.6) * bakeOn * mix(0.5, 0.45, abs(N.y));   // (its height cut-off is in the corners' values)   // close1: walls at half: a wall beside a lamp, lit by its face's corners, stood brighter than the same wall lit per pixel on Medium (rig, L* behind a soldier at 7 m: night barracks hut 30.3 vs 22.2, stadium 18.5 vs 11.5), so a soldier in front of it was 1.5 to 2.3 times easier to see on Potato/Performance; lamp-lit street under him the same (floors at 0.45). After: CT |dL*| Potato/Performance/Medium night barracks 13.2/11.5/14.6, stadium 7.4/6.8/5.5; rooms still lit (mansion, hospital, Wiener house stills)
+  light += vLampV * 4.0 * (0.72 + 0.28 * N.y) * mix(1.0, ao, 0.6) * bakeOn * mix(0.5, 0.3, abs(N.y));   // (its height cut-off is in the corners' values)   // fingers: floors 0.45 -> 0.3: the lamp-lit road behind soldiers at the stadium still made them 2.4x easier to see on weak phones than on Ultra (rig, stadium CT |dL*| Potato 14.1 -> 12.1, live 9.2; Medium and up do not use this line)   // close1: walls at half: a wall beside a lamp, lit by its face's corners, stood brighter than the same wall lit per pixel on Medium (rig, L* behind a soldier at 7 m: night barracks hut 30.3 vs 22.2, stadium 18.5 vs 11.5), so a soldier in front of it was 1.5 to 2.3 times easier to see on Potato/Performance; lamp-lit street under him the same (floors at 0.45). After: CT |dL*| Potato/Performance/Medium night barracks 13.2/11.5/14.6, stadium 7.4/6.8/5.5; rooms still lit (mansion, hospital, Wiener house stills)
   #endif
   vec3 col = alb * light;
   #ifdef NMAP
@@ -609,11 +609,12 @@ export function litPatch(mat, kind = 'dyn') {
 		${LIGHTS_BEGIN ? '' : 'reflectedLight.directDiffuse *= litSun; reflectedLight.directSpecular *= litVis;'}
 		// lampInfo.y: a map kept as live (AS_LIVE, the club): its props under the roof keep the sky live gave them. The bake counts the club's whole floor as
 		// roofed (sky visibility near 0), so the roller shutter and pots restored from live drew near black where live's were grey-green (bodies keep the bake)
+		// (the sky in their reflections alone brings the shutter back; 40% of the sky light as well made the lamp post beside it a pale lilac: rig Ultra post 88/60/100 vs live 40/29/49, now 61/42/72, shutter unchanged)
 		float litLive = 0.0;
 		#ifndef KYS_BODY
 		litLive = lampInfo.y;
 		#endif
-		reflectedLight.indirectDiffuse *= litAo * mix(mix(1.0, litBk.a * 2.0, bakeOn), 1.0, 0.4 * litLive);
+		reflectedLight.indirectDiffuse *= litAo * mix(1.0, litBk.a * 2.0, bakeOn);
 		float litOpen = 1.0;
 		if (prInfo.z > 0.5) {   // light probes: the baked sky openness + bounce colour around this point, interpolated
 			vec4 pr = texture2D(prTex, vWP.xz * prInfo.xy + 0.5 * prInfo.xy);

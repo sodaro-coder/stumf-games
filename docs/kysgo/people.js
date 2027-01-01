@@ -124,9 +124,16 @@ const DARK_SKIN = new THREE.Color(1.55, 1.95, 2.25);
 // The pale skin photos are orange in linear light (cheek green 0.54 of red, blue 0.33; skin is nearer 0.6 and 0.45) and were darkened evenly (x0.76): times the warm light and
 // ACES's shoulder, a sunlit fair cheek clipped to a flat orange (measured in the picture rig, Dust: 225 164 114 beside a grey card at 117 108 94). Same brightness, less orange.
 const FAIR_SKIN = new THREE.Color(0.7, 0.8, 0.96);
+// the inside of a dress (its back faces): the cloth's colour greyed and darkened to a slip's, so under the skirt reads as shade, whatever the pose (the printed inside showed between the knees sitting, and pink read as underwear)
+const LINING = 'if (!gl_FrontFacing) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, 0.25) * vec3(0.2, 0.19, 0.2);';
+// (and, on the part's own picture, the dress's pale pink underlayer, its corner of the print's sheet, is the slip on either face: seen under a seated skirt it read as underwear. Not on the joined far level, whose picture is an atlas)
+const LINING_UV = '\n#ifdef USE_MAP\nif (vMapUv.x < 0.6 && vMapUv.y > 0.765) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, 0.25) * vec3(0.2, 0.19, 0.2);\n#endif\n';
+// and the underside of each tier's hem (its rolled lip faces straight down, seen edge-on standing): lit more and more as if it faced the eye the more it faces the ground, but only seen edge-on; it drew as a hard black line under every tier.
+// (Seen from below, where the cloth faces the eye, it stays as lit)
+const HEM_UP = 'if (gl_FrontFacing) { vec3 pUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), pV = normalize(vViewPosition); float pDn = dot(normal, pUp); if (pDn < 0.0) { float pDv = dot(normal, pV); normal = normalize(mix(normal, pV, smoothstep(0.0, -0.9, pDn) * (1.0 - smoothstep(0.15, 0.4, pDv)) * 0.85)); } }';
 function shade(m, kind, lv, o = {}) {
   litPatch(m, 'body');   // the world's baked sun and shade fall on them as on every other body
-  const std = !!m.isMeshStandardMaterial && lv > 0, lev = kind === 'cloth' && o.med ? o : null; if (!std && !o.pattern && !lev && !o.hatClip) return m;
+  const std = !!m.isMeshStandardMaterial && lv > 0, lev = kind === 'cloth' && o.med ? o : null; if (!std && !o.pattern && !lev && !o.hatClip && !o.lining) return m;
   const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', nrm = '', vert = null;
   if (!std) kind = '';   // Performance tiers (Lambert): only a pattern is added
   if (kind === 'skin') { U.pTone = { value: tex('skin_tone.webp') }; pars += 'uniform sampler2D pTone;\n';   // skin is not one colour: blood shows at the cheeks, the end of the nose, the ears, the knuckles (redder, a little darker); the forehead is paler
@@ -170,6 +177,7 @@ void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const i
     out += '{ vec3 pI = reflectedLight.indirectDiffuse / max(material.diffuseColor, vec3(0.03)); outgoingLight += pI * (material.diffuseColor * 0.5 + 0.012) * (pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), ' + (o.pile || 4).toFixed(1) + ') * ' + o.sheen.toFixed(3) + '); }'; }
   if (o.pattern && patCode(o.pattern)) { pars += 'varying vec3 vRest;'; map += patCode(o.pattern); if (std && o.pattern === 'bands') rough += 'roughnessFactor = mix(roughnessFactor, 0.38, pb);';
     vert = (v) => v.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvRest = position;'); }
+  if (o.lining) { map += LINING + LINING_UV; if (std) nrm += HEM_UP; }   // a long skirt's inside: a dark slip, not its printed face (seen from below in the floor emotes, the print between the knees read as underwear)
   if (o.soft) map += 'diffuseColor.a = clamp(diffuseColor.a * ' + o.soft.toFixed(1) + ', 0.0, 1.0);';   // a brow hair is a few faint texels: full strength at its middle
   if (kind === 'cloth' && o.fold) {   // a top hangs in folds: pulled in a fan from each armpit across the chest and the back, gathered in rolls at the waist, creased over the shoulder. A height in the garment's own space (centimetres), so the folds stay in the cloth as the body moves; it tips the shading and darkens the valleys
     U.pFold = { value: new THREE.Vector4(...o.fold.slice(0, 4)) }; U.pFold2 = { value: new THREE.Vector4(...o.fold.slice(4, 8)) }; pars += `uniform vec4 pFold; uniform vec4 pFold2; varying vec3 vRest; float pFh = 0.0;
@@ -189,7 +197,7 @@ ${FOLD_H}`;
     f = f.replace('void main() {', pars + '\nvoid main() {'); if (map) f = f.replace('#include <map_fragment>', '#include <map_fragment>\n\t' + map); if (rough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\t' + rough); if (nrm) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\t' + nrm);
     if (light) f = f.replace(HOOK, HOOK + '\n\t\t' + light); if (out) f = f.replace('#include <opaque_fragment>', out + '\n\t#include <opaque_fragment>');
     sh.fragmentShader = f; if (vert) sh.vertexShader = vert(sh.vertexShader); };
-  const pk = key + '|p' + kind + lv + (o.key || '') + (o.hatClip && o.headRest ? '|H' + o.hatClip.join() + '@' + o.headRest.map((x) => x.toFixed(2)).join() : ''); m.customProgramCacheKey = () => pk;
+  const pk = key + '|p' + kind + lv + (o.key || '') + (o.lining ? '|L' : '') + (o.hatClip && o.headRest ? '|H' + o.hatClip.join() + '@' + o.headRest.map((x) => x.toFixed(2)).join() : ''); m.customProgramCacheKey = () => pk;
   m.onBeforeCompile.toString = () => pk;   // three's default key is this function's text: a copy of the material that keeps the hook but not the key function (a tool that clones materials) still gets its own program
   return m;
 }
@@ -245,7 +253,7 @@ function material(P, part, hq, look, fringe = false, far = false) {   // far: th
   let scalp = null; if (part.kind === 'skin' && part.sc !== undefined && hq && far) { const hp = P.meta.parts.find((q) => q.kind === 'hair' && !q.soft), hd = hp && look && look.tint && look.tint[hp.dye || hp.name], c = new THREE.Color(hd || 0x3a3028).multiplyScalar(0.42); scalp = [c.r + 0.012, c.g + 0.01, c.b + 0.009]; }
   const pal = part.kind === 'skin' && look && look.pallor ? +look.pallor : 0;
   const hc = part.kind === 'hair' && look && look.hatClip && part.name !== 'brows' && part.name !== 'lashes' && part.name !== 'beard' ? look.hatClip : null;
-  shade(m, look && look.veil && part.kind === 'skin' ? 'veil' : part.kind, lv, { hatClip: hc, headRest: hc ? P.headRest : null, pallor: pal, iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pile: fab ? fab.pile : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, shaved, stubCol, goatee, scalp, fold: fab && hq ? foldOf(P, part) : null, key: (pal ? 'P' + pal : '') + (fab && hq && foldOf(P, part) ? 'F' + foldOf(P, part)[7] + (foldOf(P, part)[3] ? 't' : '') : '') + (scalp ? 'h' + scalp.map((x) => x.toFixed(3)).join() : '') + (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + (part.med ? 'm' : '') : '') + pat + (stub || shaved || goatee ? 'b' + stub + 's' + shaved + 'g' + goatee + (stubCol ? 'c' + stubCol.map((x) => x.toFixed(3)).join() : '') : '') });
+  shade(m, look && look.veil && part.kind === 'skin' ? 'veil' : part.kind, lv, { lining: part.name === 'dress' && !!part.two, hatClip: hc, headRest: hc ? P.headRest : null, pallor: pal, iris: part.iris, soft: part.soft ? (part.name === 'brows' ? 2.2 : 0.8) : 0, fringe, sheen: fab ? fab.sheen : 0, pile: fab ? fab.pile : 0, pattern: pat, med: fab && part.med ? part.med : 0, fade: fab ? fab.fade : undefined, stubble: stub, shaved, stubCol, goatee, scalp, fold: fab && hq ? foldOf(P, part) : null, key: (pal ? 'P' + pal : '') + (fab && hq && foldOf(P, part) ? 'F' + foldOf(P, part)[7] + (foldOf(P, part)[3] ? 't' : '') : '') + (scalp ? 'h' + scalp.map((x) => x.toFixed(3)).join() : '') + (part.soft ? 's' + part.name : fringe ? 'f' : '') + (fab ? 'c' + fab.sheen + (part.med ? 'm' : '') : '') + pat + (stub || shaved || goatee ? 'b' + stub + 's' + shaved + 'g' + goatee + (stubCol ? 'c' + stubCol.map((x) => x.toFixed(3)).join() : '') : '') });
   if (gl) glowify(m, glowMask({ t: gl.t || 'circuit', glow: gl.color }, 3), 0.6);
   if (look && look.veil && part.kind !== 'cloth') { m.color.multiplyScalar(0.012); if (m.roughness !== undefined) { m.roughness = 1; m.envMapIntensity = 0; } }   // Death's face in its hood: skin, eyes, brows and teeth all but black, with no shine (the hood's shadow alone left a lit face; nobody should see one there)   // a Mythic outfit: energy veins in its cloth that crawl and pulse (models.js animateGlow), as the old armour's did
   MATS.set(key, m); return m;
@@ -333,7 +341,7 @@ function joinedMat(P, J, look, mats, atlas) {
   const hc = look && look.hatClip && P.headRest && J.parts.some((p) => kindOf(p, look) === 2) ? look.hatClip : null, key = 'J|' + atlas.key + (hc ? '|' + hc.join() : '');
   let m = MATS.get(key); if (m) return m;
   const C = [], FA = [], FB = []; for (let q = 0; q < JOIN_N; q++) { const p = J.parts[q], pm = mats[q], f = p && p.kind === 'cloth' && foldOf(P, p);
-    C.push(new THREE.Vector4(pm ? pm.roughness : 1, p ? kindOf(p, look) : 0, pm ? pm.envMapIntensity : 1, 0)); FA.push(new THREE.Vector4(...(f ? f.slice(0, 4) : [0, 0, 0, 0]))); FB.push(new THREE.Vector4(...(f ? f.slice(4, 8) : [0, 0, 0, 0]))); }
+    C.push(new THREE.Vector4(pm ? pm.roughness : 1, p ? kindOf(p, look) + (p.name === 'dress' && p.two ? 10 : 0) : 0, pm ? pm.envMapIntensity : 1, 0)); FA.push(new THREE.Vector4(...(f ? f.slice(0, 4) : [0, 0, 0, 0]))); FB.push(new THREE.Vector4(...(f ? f.slice(4, 8) : [0, 0, 0, 0]))); }   // (kind +10: a dress, whose inside is drawn as a dark slip, LINING)
   const hp = P.meta.parts.find((q) => q.kind === 'hair' && !q.soft), hd = hp && look && look.tint && look.tint[hp.dye || hp.name], scc = new THREE.Color(hd || 0x3a3028).multiplyScalar(0.42);
   m = new THREE.MeshStandardMaterial({ map: atlas.rt.texture, metalness: 0, roughness: 1, alphaTest: 0.5, side: THREE.DoubleSide }); litPatch(m, 'body'); m.extensions = { derivatives: true };
   const U = { pC: { value: C }, pFA: { value: FA }, pFB: { value: FB }, pScalp: { value: new THREE.Vector3(scc.r + 0.012, scc.g + 0.01, scc.b + 0.009) } };
@@ -348,7 +356,8 @@ function joinedMat(P, J, look, mats, atlas) {
 	diffuseColor.rgb = mix(diffuseColor.rgb, pScalp, smoothstep(0.3, 0.8, vPI.w) * 0.9 * pSkin);
 	${hc ? '{ if (abs(vPI.y - 2.0) < 0.5) { vec3 hq = vec3((vRest.x - pHat.x) * 0.01, (vRest.z - pHat.z) * 0.01 + 0.12, -(vRest.y - pHat.y) * 0.01); float hr = max(length(vec2(hq.x, hq.z - pHat2.z)), 1e-4); if (hr < 0.2 && hq.y > pHat2.x - pHat2.y * pow(max(0.0, (hq.z - pHat2.z) / hr), 1.4) - pHat2.w) discard; } }' : ''}
 	${patSrc}
-	pFh = pFoldH(vRest); diffuseColor.rgb *= 1.0 - 0.2 * clamp(-pFh * 2.0, 0.0, 1.0);`);
+	pFh = pFoldH(vRest); diffuseColor.rgb *= 1.0 - 0.2 * clamp(-pFh * 2.0, 0.0, 1.0);
+	if (vPI.y > 5.0) { ${LINING.replace('vec3(0.2, 0.19, 0.2)', 'vec3(0.42, 0.4, 0.42)')} }`);   // (lighter at the far level: its coarse tiers show their insides in broad patches, which at 0.2 read as holes)
     f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = vPI.x;');
     f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\t{ vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), p1 = cross(py, normal), p2 = cross(normal, px); float pdet = dot(px, p1); vec2 pdh = vec2(dFdx(pFh), dFdy(pFh)) * 0.01; normal = normalize(abs(pdet) * normal - sign(pdet) * (pdh.x * p1 + pdh.y * p2)); }');
     f = f.replace(HOOK, HOOK + '\n\t\tpDirect(directLight, geometryNormal, geometryViewDir, material, reflectedLight);');
