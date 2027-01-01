@@ -79,8 +79,9 @@ const FOLD_H = `float pFoldH(vec3 p) {
 	if (pFold2.w > 0.5 && pFold2.w < 1.5) {   // trousers: pulled from the crotch out to the hips and down the thigh, creased round the knee, stacked on the shoe
 		vec2 d = vec2(ax, p.z - pFold2.x); float r = length(d) + 0.001, ph = atan(d.y, d.x);
 		h += sin(ph * 8.0 + 1.1 * sin(r * 0.4 + p.y * 0.2)) * exp(-r / 11.0) * smoothstep(1.5, 5.0, r) * (pFold.w > 0.0 ? 1.0 - smoothstep(pFold2.x + 5.0, pFold2.x + 11.0, p.z) : 1.0) * 0.45;   // (under a jacket the pull stops at its hem)
-		if (pFold2.y > 0.5) { h += sin(p.z * 1.25 + 2.0 * sin(wa * 2.0 + p.z * 0.3)) * exp(-pow((p.z - pFold2.y) / 5.5, 2.0)) * (0.6 + 0.4 * sin(wa * 3.0 + 0.5)) * 0.42;
-			h += sin(p.z * 1.7 + 1.6 * sin(wa * 3.0 - p.z * 0.4)) * exp(-pow((p.z - pFold2.z - 3.5) / 4.5, 2.0)) * 0.5; } }
+		float wl = pFold.w > 0.0 || pFold.x < 0.5 ? wa : atan(p.y - pFold.y, ax - pFold.x);   // the angle round the leg itself (pFold.xy: the leg's middle at the knee; trousers alone). Round the body's middle it hardly changes across a leg, so the knee and hem creases came out as even rings one under the other (worst on the padded suits' wide legs)
+		if (pFold2.y > 0.5) { h += sin(p.z * 1.25 + 2.0 * sin(wl * 2.0 + p.z * 0.3) + 0.9 * sin(wl * 5.0 + 1.7)) * exp(-pow((p.z - pFold2.y) / 5.5, 2.0)) * (0.6 + 0.4 * sin(wl * 3.0 + 0.5)) * 0.42;
+			h += sin(p.z * 1.7 + 1.6 * sin(wl * 3.0 - p.z * 0.4) + 0.8 * sin(wl * 2.0 + 0.6)) * exp(-pow((p.z - pFold2.z - 3.5) / 4.5, 2.0)) * (0.65 + 0.35 * sin(wl * 4.0 + 2.2)) * 0.5; } }
 	if (pFold2.w > 1.5) h += sin(wa * 13.0 + 1.4 * sin(p.z * 0.13 + wa * 2.0)) * (0.55 + 0.35 * sin(wa * 5.0 + 1.0)) * (1.0 - smoothstep(pFold2.x - 14.0, pFold2.x, p.z)) * 0.85;   // a skirt: gathers that hang from the waist and deepen toward the hem
 	return h;
 }
@@ -92,15 +93,18 @@ const KIND = { skin: { roughness: 0.62 }, eye: { roughness: 0.1 }, teeth: { roug
 const HOOK = 'directLight.color *= litSun;';
 const SKIN_LIGHT = (lv) => `
 void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
-	float nl = dot(N, L.direction);
-	// light scattered under the skin comes back out past the terminator: red travels furthest, blue hardly at all
-	vec3 w = vec3(0.2, 0.1, 0.06)${lv > 1 ? ' * (1.0 + 1.5 * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
-	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(0.85, 0.66, 0.58);
+	float nl = dot(N, L.direction), fair = smoothstep(0.14, 0.3, dot(mat.diffuseColor, vec3(0.2126, 0.7152, 0.0722)));
+	// light scattered under the skin comes back out past the terminator: red travels furthest, blue hardly at all. On fair skin the three spread closer together: with red
+	// reaching three times as far as blue the band past every terminator (the upper lids under the brow, the side of the nose, the jaw) was red light alone, blue
+	// at 4 to 11 of 255 (measured in the picture rig, a fair face in sun at 0.6 m): a flat orange stripe, where a real lid in sun is only a warmer, darker skin
+	vec3 w = mix(vec3(0.2, 0.1, 0.06), vec3(0.17, 0.13, 0.11), fair)${lv > 1 ? ' * (1.0 + mix(1.5, 0.9, fair) * pz.g)' : ''}, wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * mix(vec3(0.85, 0.66, 0.58), vec3(0.9, 0.7, 0.62), fair);
 	// the sunlit ground throws light back up: about a sixth of what falls on it, warm, onto whatever faces down or sideways. It is most of what lights a face turned
 	// from the sun (the sky alone left dark skin a blue-black there: 5% of very little)
 	rl.indirectDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.88, 0.74) * ((0.5 - 0.5 * inverseTransformDirection(N, viewMatrix).y) * 0.17);
-	// fair skin in full sun: blood under it warms the lit side and the light is not all thrown straight back (it came out flat and paper-pale, its tones washed out)
-	{ float fair = smoothstep(0.14, 0.3, dot(mat.diffuseColor, vec3(0.2126, 0.7152, 0.0722))), sun = clamp(nl, 0.0, 1.0); rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * sun * fair * vec3(-0.05, -0.2, -0.3); }
+	// fair skin in full sun: the light is not all thrown straight back (it came out flat and paper-pale). Even across the three colours: this term took 20% of the green and 30%
+	// of the blue, which with the warm light and ACES's shoulder made a sunlit fair face one flat orange
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * clamp(nl, 0.0, 1.0) * fair * vec3(-0.1);
 	${lv > 1 ? `// thin parts (ears, nostril wings) glow when the light is behind them
 	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.16, 0.06) * (pz.g * (0.04 + 0.96 * pow(clamp(dot(V, -L.direction), 0.0, 1.0), 2.0)) * clamp(0.12 - nl, 0.0, 1.0) * 0.8);   // (only seen against the light: lit from the front, a nose's shaded side is not red)
 	// the oil on the surface: a second, tighter highlight over the broad one
@@ -114,6 +118,9 @@ const WHITE_MAX = 0.6;
 // The dark skin photos give back 9% of red light and 3.6% of green (measured: mean sRGB 87 56 40), under the darkest skin there is, and
 // were then darkened with the pale ones: a face nearly black in sun and black in shade. Brought to 14% / 7% / 4.7% (about sRGB 106 76 59), less red than the photos.
 const DARK_SKIN = new THREE.Color(1.55, 1.95, 2.25);
+// The pale skin photos are orange in linear light (cheek green 0.54 of red, blue 0.33; skin is nearer 0.6 and 0.45) and were darkened evenly (x0.76): times the warm light and
+// ACES's shoulder, a sunlit fair cheek clipped to a flat orange (measured in the picture rig, Dust: 225 164 114 beside a grey card at 117 108 94). Same brightness, less orange.
+const FAIR_SKIN = new THREE.Color(0.7, 0.8, 0.96);
 function shade(m, kind, lv, o = {}) {
   litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
   const std = !!m.isMeshStandardMaterial && lv > 0, lev = kind === 'cloth' && o.med ? o : null; if (!std && !o.pattern && !lev && !o.hatClip) return m;
@@ -205,6 +212,7 @@ function foldOf(P, part) {   // [top: half width at the chest, armpit height, wa
     if (nm === 'dress') { let wz = zb + 0.6 * (z1 - zb), wm = 1e9; for (let k = 0; k < 12; k++) { const za = zb + (0.45 + 0.03 * k) * (z1 - zb); let w = 0; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i + 2] - za) < 1.5 && Math.abs(a[i]) < 30) w = Math.max(w, Math.abs(a[i])); if (w > 0 && w < wm) { wm = w; wz = za; } } L[0] = wz; L[3] = 2; z0 = wz - 4; }   // (a dress is narrowest at its waist)
     if (nm !== 'legs') { let wT = 0; for (let i = 0; i < a.length; i += 3) if (a[i + 2] > z0 && a[i + 2] < z0 + 0.4 * (z1 - z0)) wT = Math.max(wT, Math.abs(a[i])); let zA = 1e9; for (let i = 0; i < a.length; i += 3) { const ax = Math.abs(a[i]); if (a[i + 2] > z0 && ax > wT + 2 && ax < wT + 7 && a[i + 2] < zA) zA = a[i + 2]; }
       if (zA > 1e8 || zA < z0 + 0.45 * (z1 - z0)) zA = z1 - 17; T[0] = wT - 1; T[1] = zA; T[2] = z0 + Math.min(12, 0.22 * (z1 - z0)); T[3] = nm === 'dress' ? 0.7 : 1; }
+    if (nm === 'legs' && L[3] === 1) { const kz = L[1] || zb + 0.5 * (zc - zb); let sx = 0, sy = 0, n = 0; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i + 2] - kz) < 3 && Math.abs(a[i]) > 2) { sx += Math.abs(a[i]); sy += a[i + 1]; n++; } if (n > 8) { T[0] = sx / n; T[1] = sy / n; } }   // the leg's middle at the knee (T is unused for trousers): the knee's creases go round the leg, not round the body
     part._fold = [...T, ...L]; break; }
   return part._fold;
 }
@@ -222,7 +230,7 @@ function material(P, part, hq, look, fringe = false, far = false) {   // far: th
     if (part.kind !== 'hair' && part.kind !== 'skin' && part.kind !== 'eye') { const lum = 0.2126 * dc.r + 0.7152 * dc.g + 0.0722 * dc.b; if (lum > WHITE_MAX) dc.multiplyScalar(WHITE_MAX / lum); }   // white cloth: see WHITE_MAX   // black cloth still gives back three or four per cent of the light: under that its folds, seams and weave cannot be seen at all
     m.color.multiply(dc); if (part.kind === 'hair' && !part.soft && lv) { m.color.multiplyScalar(0.85); m.color.r += 0.024; m.color.g += 0.02; m.color.b += 0.017; } }   // the darkest dyes are nearly black in linear light: real dark hair still reflects a few per cent
   if (st) m.color.multiply(new THREE.Color(st));
-  if (part.kind === 'skin') { if (/darkskinned/.test(skin || part.tex || '')) m.color.multiply(DARK_SKIN); else m.color.multiplyScalar(0.76); }   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
+  if (part.kind === 'skin') { if (/darkskinned/.test(skin || part.tex || '')) m.color.multiply(DARK_SKIN); else m.color.multiply(FAIR_SKIN); }   // the painted skins are paler than skin is (light skin gives back about half the red light, they 0.84): in sun they burned out to wax
   if (lv > 1 && part.kind === 'skin') { const n = pores(); n.repeat.set(64, 64); m.normalMap = n; m.normalScale = new THREE.Vector2(0.42, 0.42); }   // (at 0.17 no pore could be seen at any distance: plastic)
   if (fab && hq) { m.roughness = fab.rough; if (fab.env) m.envMapIntensity = fab.env; if (lv > 1 && fab.weave) { m.normalMap = weave(fab.weave, fab.rep); m.normalScale = new THREE.Vector2(fab.nrm, fab.nrm); } }
   if (part.nmap && hq && lv > 1) { m.normalMap = nrmTex(part.nmap, part.tw, want); m.normalScale = new THREE.Vector2(1, 1); }   // a part's own normal map (the log costume's bark)
@@ -310,10 +318,10 @@ function atlasFor(P, J, look, mats) {
 const kindOf = (p, look) => (p.kind === 'skin' ? (look && look.veil ? 0 : 1) : p.kind === 'hair' ? (p.name === 'beard' ? 4 : 2) : p.kind === 'eye' ? 3 : 0);
 const JOIN_LIGHT = `float pSkin = 0.0, pHair = 0.0;
 void pDirect(const in IncidentLight L, const in vec3 N, const in vec3 V, const in PhysicalMaterial mat, inout ReflectedLight rl) {
-	float nl = dot(N, L.direction); vec3 w = vec3(0.2, 0.1, 0.06), wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
-	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * vec3(0.85, 0.66, 0.58) * pSkin;
+	float nl = dot(N, L.direction), fair = smoothstep(0.14, 0.3, dot(mat.diffuseColor, vec3(0.2126, 0.7152, 0.0722))); vec3 w = mix(vec3(0.2, 0.1, 0.06), vec3(0.17, 0.13, 0.11), fair), wr = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (wr - clamp(nl, 0.0, 1.0)) * mix(vec3(0.85, 0.66, 0.58), vec3(0.9, 0.7, 0.62), fair) * pSkin;
 	rl.indirectDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 0.88, 0.74) * ((0.5 - 0.5 * inverseTransformDirection(N, viewMatrix).y) * 0.17) * pSkin;
-	{ float fair = smoothstep(0.14, 0.3, dot(mat.diffuseColor, vec3(0.2126, 0.7152, 0.0722))), sun = clamp(nl, 0.0, 1.0); rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * sun * fair * vec3(-0.05, -0.2, -0.3) * pSkin; }
+	rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * clamp(nl, 0.0, 1.0) * fair * vec3(-0.1) * pSkin;
 	float hw = clamp((nl + 0.45) / 1.45, 0.0, 1.0); rl.directDiffuse += L.color * BRDF_Lambert(mat.diffuseColor) * (hw - clamp(nl, 0.0, 1.0)) * pHair;
 }`;   // (SKIN_LIGHT at level 1 for skin, the hair's wrap at level 1 for hair: the same terms, weighted by the part's kind)
 function joinedMat(P, J, look, mats, atlas) {

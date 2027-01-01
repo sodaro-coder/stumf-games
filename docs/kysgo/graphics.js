@@ -47,6 +47,8 @@ const XBOX_LADDER = ['potato', 'low', 'medium', 'xbox'];   // what Auto walks on
 //               triangles, 1 mid ~12k, 2 low ~4k, drawn as one joined mesh) within and beyond the size an ordinary man has at `at`
 //               metres on a 1080-line 74-degree view (chars.js personPick), full: only the nearest this many may take the
 //               near level (0 = all) }; null: the built body stays (no download)
+//  gunFar       a gun in another player's hands switches to its far level (models/<id>_far.bin: one draw, ~500-1500 triangles) beyond
+//               this many metres on a 1080-line 74-degree view (scaled by the camera's field of view); 0/absent: never (models.js)
 //  ragdolls     bodies that may be falling limp at once (ragdoll.js); more deaths at the same moment use the death clip
 //  pixel        render scale band for the frame-time governor: start / max as multiples of the screen's pixel ratio;
 //               or { px, maxPx, minPx }: a number of pixels to draw whatever the screen reports (the console: a TV);
@@ -68,20 +70,20 @@ export const PROFILES = {
   low: { ...BASE, q: 0.75, lite: true, precip: 1200, mipBias: 1, nearestMip: true, clouds: false, pixel: { start: 0.75, max: 0.75, min: 0.4 } },
   // MEDIUM: balanced. Full-resolution textures (bias 0), short-range player shadows, colour grade + quarter-res bloom, FXAA
   medium: { ...BASE, q: 1, texSize: 1024, normalMaps: true, aniso: 4, shadows: { cascades: [{ r: 9, size: 1024 }], pcf: 1 },
-    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 45 }, people: { near: 1, far: 2, at: 6 }, charLod: 3.5, ragdolls: 4, env: true, casings: 24, drops: 6, pixel: { start: 1, max: 1, min: 0.55 }, targetMs: 16.7 },
+    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 45 }, people: { near: 1, far: 2, at: 6 }, gunFar: 8, charLod: 3.5, ragdolls: 4, env: true, casings: 24, drops: 6, pixel: { start: 1, max: 1, min: 0.55 }, targetMs: 16.7 },
   // HIGH: built for integrated graphics (a Ryzen 3200U / Vega 3 mini PC holds it): the realism comes from what is nearly
   // free at run time. Baked lightmaps and light probes, a photographed HDR sky for reflections (PMREM, once per map),
   // scanned PBR textures with detail normals, ONE soft sun cascade for players only, and one composite pass (ACES, grade,
   // quarter-resolution bloom, vignette, grain, FXAA). No SSAO, no SSR, no MSAA: those cost bandwidth an iGPU hasn't got.
   // The render scale drops (to 0.6) before the frame rate does.
   high: { ...BASE, q: 1.5, texSize: 1024, normalMaps: true, detail: true, aniso: 8, bakeK: 6, shadows: { cascades: [{ r: 10, size: 2048 }], pcf: 4 },
-    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 55 }, people: { near: 0, far: 1, at: 7 }, charLod: 4, ragdolls: 6, env: true, casings: 24, drops: 8, pixel: { start: 1, max: 1, min: 0.6 }, targetMs: 17 },
+    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 55 }, people: { near: 0, far: 1, at: 7 }, gunFar: 10, charLod: 4, ragdolls: 6, env: true, casings: 24, drops: 8, pixel: { start: 1, max: 1, min: 0.6 }, targetMs: 17 },
   // ULTRA: the showcase, for a real graphics card (picked by hand; Auto never starts here, not on a console either).
   // Everything High has, plus one big soft sun cascade (9-tap filtered), SSAO, screen-space reflections on wet and
   // polished floors, 2x MSAA, 16x filtering, the finest lightmap, more blood and debris, and up to 1.5x the screen's
   // pixels where the frame time allows it.
   ultra: { ...BASE, q: 2, texSize: 1024, normalMaps: true, detail: true, aniso: 16, bakeK: 8, shadows: { cascades: [{ r: 14, size: 4096 }], pcf: 9 },
-    post: true, bloom: 1, grade: true, ssao: true, ssr: 32, msaa: 2, hqModels: true, nmSize: 1024, props: { hq: true, near: 12, max: 1e9 }, people: { near: 0, far: 1, at: 10 }, charLod: 10, shadowLo: false, ragdolls: 10, env: true, gore: 2, casings: 40, drops: 12, pixel: { start: 1, max: 1.5, min: 0.75 }, targetMs: 16.7 },
+    post: true, bloom: 1, grade: true, ssao: true, ssr: 32, msaa: 2, hqModels: true, nmSize: 1024, props: { hq: true, near: 12, max: 1e9 }, people: { near: 0, far: 1, at: 10 }, gunFar: 14, charLod: 10, shadowLo: false, ragdolls: 10, env: true, gore: 2, casings: 40, drops: 12, pixel: { start: 1, max: 1.5, min: 0.75 }, targetMs: 16.7 },
   // XBOX OPTIMIZED: what Auto picks in Edge on an Xbox, built to hold 60 fps on a Series S as well as a Series X.
   // Nothing here was measured on a console: it assumes a GPU that is short of memory bandwidth at 4K, a browser tab
   // the system closes when it grows too large, and a TV that may report 1080p or 4K. So it is High's nearly-free
@@ -90,7 +92,7 @@ export const PROFILES = {
   // fewer bodies, cases and tumbling guns at once, and 1080p worth of pixels that gives ground (down to 720p worth)
   // before the frame rate does. Auto may add to it on measured headroom (boosts below) and takes that back at once.
   xbox: { ...BASE, q: 1.5, texSize: 1024, normalMaps: true, detail: true, aniso: 4, bakeK: 6, shadows: { cascades: [{ r: 10, size: 2048 }], pcf: 4 },
-    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 50 }, people: { near: 1, far: 2, at: 6, full: 4 }, charLod: 3.5, ragdolls: 4, env: true, casings: 16, drops: 6, precip: 2000,
+    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 50 }, people: { near: 1, far: 2, at: 6, full: 4 }, gunFar: 7, charLod: 3.5, ragdolls: 4, env: true, casings: 16, drops: 6, precip: 2000,
     pixel: { px: 1920 * 1080, maxPx: 1920 * 1080, minPx: 1280 * 720 }, targetMs: 16.7, budget: { texMB: 640, geoMB: 128 } },   // budget: a guess at what a console's browser tab holds comfortably, not a measured limit
   // BATTERY SAVER: a laptop or phone off the charger. Half the frames (30 a second), about a third of the pixels, no
   // dynamic shadows, no post-processing, the light sound set. Picked by hand only.
