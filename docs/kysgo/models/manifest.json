@@ -180,17 +180,20 @@
   "files": {
    "uhd": "models/operator_uhd.glb",
    "hi": "models/operator.glb",
-   "lo": "models/operator_lo.glb"
+   "lo": "models/operator_lo.glb",
+   "far": "models/operator_far.glb"
   },
   "tris": {
    "uhd": 48367,
    "hi": 48367,
-   "lo": 6495
+   "lo": 6495,
+   "far": 2000
   },
   "bytes": {
    "uhd": 6655956,
    "hi": 5158484,
-   "lo": 1615060
+   "lo": 1615060,
+   "far": 183408
   },
   "scale": 1,
   "fit": {},
@@ -207,17 +210,20 @@
   "files": {
    "uhd": "models/operator2_uhd.glb",
    "hi": "models/operator2.glb",
-   "lo": "models/operator2_lo.glb"
+   "lo": "models/operator2_lo.glb",
+   "far": "models/operator2_far.glb"
   },
   "tris": {
    "uhd": 50517,
    "hi": 50517,
-   "lo": 8498
+   "lo": 8498,
+   "far": 2600
   },
   "bytes": {
    "uhd": 4737464,
    "hi": 3701220,
-   "lo": 651360
+   "lo": 651360,
+   "far": 146580
   },
   "scale": 1,
   "fit": {},

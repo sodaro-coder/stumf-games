@@ -1190,7 +1190,7 @@ export default function start({ cfg, E, N, smoke }) {
     const vmPre = new Map();   // first-person guns built ahead of their first draw (warmLoadout)
     let vmOld = null, vmOldKind = 'rifle';   // the weapon being put away while the next comes up
     const vmRec = new VmRecoil();   // the view model's recoil springs (vmanim.js)
-    let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false; const vmProbe = [1, 1, 1], armsBy = new Map();
+    let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false, fpTrig = 0; const vmProbe = [1, 1, 1], armsBy = new Map();
     function setViewModel() {
       const it = me.cur === 4 ? { wid: me.nades[me.nadeSel] } : me.inv[me.cur];
       const wid = it ? it.wid : null;
@@ -2517,7 +2517,7 @@ export default function start({ cfg, E, N, smoke }) {
           if (SC) { const pn = SC.pin(p.id); if (pn) Object.assign(po, pn); }   // a pose a story scene asks for (story_client.js pin)
           if (r.wound) woundUndo(r, po.dead);   // a hit body's extra turns come off before it is posed again (hurt.js), unless it is being let go this frame
           poseSoldier(r, po); }
-        if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod);   // far away: the light mesh
+        if (r.model) soldierLOD(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), P.charLod, P.charFar);   // far away: the light mesh, further the far one
         { const want = personPick(r, Math.hypot(p.x - cam.position.x, p.z - cam.position.z), ppm, r.pn ? ppl : null);   // the level for the size this body is drawn at (chars.js personPick; it also moves the body's cull sphere to its hips)
           if (r.pn && ppl && r.person && r.personLod !== want) { if (!personReady(r.pn, want)) needPerson(r.pn, want); else if (personLevel(r, want)) markCaster(r.g); } }   // (the other level's materials are the same ones: nothing to compile)
         if (r.lost && r.bones) for (const b of r.lost) if (r.bones[b]) r.bones[b].scale.setScalar(0.001);   // gore: what came off stays off
@@ -2698,7 +2698,7 @@ export default function start({ cfg, E, N, smoke }) {
         }
         { const hk = 1 - 0.6 * me.ads; vm.rotation.x += hurtO.handY * hk; vm.rotation.y += hurtO.handX * hk; vm.rotation.z += hurtO.handR * hk; }   // after a fight or a hit the hands shake (hurt.js): the gun's picture only, the aim is not touched here; less in the sights, which must not lie about where the rounds go
         if (vm.userData.flash && vm.visible && gunFx.heatOf(myId) > 0.25) { fpWorld(vm.userData.flash.position); gunFx.muzzleAt(myId, _fpv.x, _fpv.y, _fpv.z); }   // a hot barrel smokes from where the muzzle is now
-        if (vmArms) { const hold = vmOld && vmOld.visible ? vmOld : vm; vmArms.root.visible = hold.visible; if (hold.visible) poseArms(vmArms, hold, hold === vm ? vmKind : vmOldKind); }   // the hands onto the gun as it now sits (or the one being put away)
+        if (vmArms) { const hold = vmOld && vmOld.visible ? vmOld : vm; vmArms.root.visible = hold.visible; if (hold.visible) { const on = me.alive && me.reload <= 0 && hold === vm && (me.ads > 0.3 || mouseBtn[0] || E.input.touch.buttons.has('fire') || performance.now() - (me.lastShotAt || 0) < 400) ? 1 : 0; fpTrig += (on - fpTrig) * Math.min(1, dt / 0.06); hold.userData.trigK = fpTrig; poseArms(vmArms, hold, hold === vm ? vmKind : vmOldKind); } }   // (the trigger finger: on the trigger while aiming down the sights or firing, along the frame otherwise)   // the hands onto the gun as it now sits (or the one being put away)
         else if (!armsLate && P.hqModels && armsReady()) { armsLate = true; vmKey = ''; setViewModel(); }   // the arms file arrived after the gun was made: once, again with them
       } else if (vmArms) vmArms.root.visible = false;
       if (svmArms) { svmArms.root.visible = !!(spectating && svm && svm.visible); if (svmArms.root.visible) { svm.updateMatrixWorld(true); poseArms(svmArms, svm, svmKind); } }
@@ -2715,7 +2715,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (culler) culler.update(cam.position, (x, z) => W.groundAt(x, z, cam.position.y));
       if (W.models && (pmT -= dt) <= 0) { pmT = 0.25; W.models.userData.update(cam.position.x, cam.position.z); }   // real props: full detail near, light far
       if (dsh && W && draw) {   // the player shadow map: on High and below every soldier casts with his light mesh
-        if (P.shadowLo) for (const r of rigs.values()) if (r.model && r.body && r.geoLo) { r.shG = r.body.geometry; r.body.geometry = r.geoLo; }
+        if (P.shadowLo) for (const r of rigs.values()) if (r.model && r.body && r.geoLo) { r.shG = r.body.geometry; r.body.geometry = r.geoSh || r.geoLo; }   // (the far level casts with itself: chars.js soldierLOD)
         dsh.update(renderer, scene, cam, LIGHT.sunDir.value);
         if (P.shadowLo) for (const r of rigs.values()) if (r.shG) { r.body.geometry = r.shG; r.shG = null; }
       }

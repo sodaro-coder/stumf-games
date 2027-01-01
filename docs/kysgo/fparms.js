@@ -39,7 +39,8 @@ function sleeveMat(col) {
 export const HOLD = {
   // the trigger hand: the web of the hand high on the back of the grip, palm on its right side, knuckles down the front
   // strap; the fingers wrap round to the left side, the index finger lies on the trigger
-  grip: { at: [0.022, 0.03, 0.052], fwd: [-0.22, -0.32, -0.92], palm: [-1, 0, 0.1], curl: [0.55, 0.42, 0.95, 1.0, 1.0] },
+  // (the hand's line 9 degrees out to the right and 1.5 cm higher than it was: turned 13 degrees in, its knuckles stood on the grip's far side, the index 4 to 5 cm across behind the grip, never at the trigger)
+  grip: { at: [0.03, 0.045, 0.055], fwd: [0.15, -0.2, -0.95], palm: [-1, 0, 0.1], curl: [0.55, 0.42, 0.95, 1.0, 1.0] },
   // the support hand under a handguard: palm up against it, the hand turned forward-right, fingers up round the far
   // side, thumb along the near side
   fore: { at: [-0.03, -0.045, 0.07], fwd: [0.5, 0.2, -0.84], palm: [0, 1, 0.2], curl: [0.35, 0.7, 0.8, 0.85, 0.9] },
@@ -60,6 +61,9 @@ export const HOLD = {
   // a grenade or the bomb: the hand round it
   ball: { at: [0.03, -0.01, 0.05], fwd: [-0.3, -0.15, -0.94], palm: [-1, 0.2, 0], curl: [0.6, 0.6, 0.65, 0.7, 0.75] },
 };
+// the trigger finger off the trigger: how far it curls (0 straight: it then lies along the frame above the guard)
+export const IDX_REST = { curl: 0.05 };
+const _curlR = [0, 0, 0, 0, 0];
 export const SIGN = { R: -1, L: -1 };   // measured: which way the knuckle line runs for a given palm, per hand
 const FING = ['Finger_1', 'Finger_2', 'Finger_3', 'Finger_4', 'Finger_5'];   // thumb, index, middle, ring, little (from the bind pose: 1 sits by the wrist)
 
@@ -142,6 +146,11 @@ function aim(b, from, to) {   // turn b so its child at `from` points at `to`
   _tq.setFromUnitVectors(u, v); b.getWorldQuaternion(_tq2); _tq.multiply(_tq2); b.parent.getWorldQuaternion(_tq2).invert(); b.quaternion.copy(_tq2.multiply(_tq)); b.updateMatrixWorld(true);
 }
 
+// the support thumb along the gun: its two outer bones turned to point along dir (world); in: towards the gun's middle, up: towards its top, as parts of the way down the barrel
+export const THUMB_LAY = { in: 0.3, up: 0.12, upV: -0.35 };   // (upV: on a vertical grip the hand sits up under the rail, so the thumb runs a little down its side: level it stood over the top at the front)
+const _tD = new THREE.Vector3(), _tP = new THREE.Vector3(), _tC = new THREE.Vector3(), _tT = new THREE.Vector3();
+function layThumb(S, dir) { const ch = S.fingers[0]; S.hand.updateMatrixWorld(true);
+  for (let i = 1; i < ch.length - 1; i++) { const b = ch[i].b, c = ch[i + 1].b; b.getWorldPosition(_tP); c.getWorldPosition(_tC); const len = _tC.distanceTo(_tP); aim(b, _tC.clone(), _tT.copy(_tP).addScaledVector(dir, len)); } }
 const _hm = new THREE.Matrix4(), _href = { updateWorldMatrix() {}, matrixWorld: null };
 const _tR = new THREE.Vector3(), _fR = new THREE.Vector3(), _aR = new THREE.Vector3(), _tL = new THREE.Vector3(), _fL = new THREE.Vector3(), _aL = new THREE.Vector3(), _pole = new THREE.Vector3();
 // per frame, after the gun group has been posed: kind 'rifle' | 'pistol' | 'shotgun' | 'knife' | 'ball'
@@ -163,11 +172,14 @@ export function poseArms(A, vm, kind, cam) {
     return;
   }
   holdWorld(vm, grip, HOLD.grip, _tR, _fR, _aR, 1 / sc);
-  solve(A.R, _tR, _fR, _aR, _pole.set(0.7, -0.9, 0.35).add(_tR), HOLD.grip.curl);
+  { const k = ud.trigK === undefined ? 1 : Math.max(0, Math.min(1, ud.trigK)), c = HOLD.grip.curl; _curlR[0] = c[0]; _curlR[1] = IDX_REST.curl + (c[1] - IDX_REST.curl) * k; _curlR[2] = c[2]; _curlR[3] = c[3]; _curlR[4] = c[4];   // the trigger finger: on the trigger (the hold's own curl) while aiming or firing, laid straight along the frame otherwise (game.js sets ud.trigK)
+    solve(A.R, _tR, _fR, _aR, _pole.set(0.7, -0.9, 0.35).add(_tR), _curlR); }
   const arm = ud.leftArm, lh = ud.leftHand || grip;
   const H = ud.lhHold && HOLD[ud.lhHold] ? HOLD[ud.lhHold] : kind === 'pistol' ? HOLD.pistol : kind === 'shotgun' ? HOLD.pump : ud.vgrip ? HOLD.vgrip : HOLD.fore;   // (a reload or an inspect turns the hand for what it is doing)
   if (arm) holdWorld(arm, lh, H, _tL, _fL, _aL, 1 / sc); else holdWorld(vm, lh, H, _tL, _fL, _aL, 1 / sc);
   solve(A.L, _tL, _fL, _aL, _pole.set(-0.75, -0.9, 0.25).add(_tL), H.curl);
+  if (H === HOLD.fore || H === HOLD.vgrip || H === HOLD.pump) {   // the support thumb laid along the near side of the gun, pointing down the barrel (turned by the hold's fixed curl it stood out over the rail or under it, a separate piece)
+    vm.updateWorldMatrix(true, false); _tD.set(THUMB_LAY.in, H === HOLD.vgrip ? THUMB_LAY.upV : THUMB_LAY.up, -1).transformDirection(vm.matrixWorld); layThumb(A.L, _tD); }
 }
 // the gun's built arm meshes: hidden while the real arms hold it (they come back if the real arms go)
 export function hideBuiltArms(vm, hide = true) {

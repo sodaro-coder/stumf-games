@@ -41,7 +41,7 @@ const XBOX_LADDER = ['potato', 'low', 'medium', 'xbox'];   // what Auto walks on
 //  dress        set dressing geometry (beams, pipes, rubble);   clouds;   env: per-map reflection map
 //  props        real placed models (glb.js placeModels): hq = load the full files at all (else only the light ones),
 //               near = full detail within this many metres, max = nothing drawn beyond (litter has its own 30 m)
-//  charLod      metres: soldiers nearer than this draw the full mesh, further the light one;  shadowLo: the player shadow
+//  charLod      metres: soldiers nearer than this draw the full mesh, further the light one; charFar: pixels tall (1080-line screen) under which they draw the far one (chars.js SOLDIER_FAR, 100 unset);  shadowLo: the player shadow
 //               map draws every soldier with the light mesh (a shadow 10 m wide cannot show 48k triangles of detail)
 //  people       realistic people (people.js) for the looks that are one: { near, far: level of detail (0 full ~35k
 //               triangles, 1 mid ~12k, 2 low ~4k, drawn as one joined mesh) within and beyond the size an ordinary man has at `at`
@@ -77,13 +77,13 @@ export const PROFILES = {
   // quarter-resolution bloom, vignette, grain, FXAA). No SSAO, no SSR, no MSAA: those cost bandwidth an iGPU hasn't got.
   // The render scale drops (to 0.6) before the frame rate does.
   high: { ...BASE, q: 1.5, texSize: 1024, normalMaps: true, detail: true, aniso: 8, bakeK: 6, shadows: { cascades: [{ r: 10, size: 2048 }], pcf: 4 },
-    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 55 }, people: { near: 0, far: 1, at: 7 }, gunFar: 10, charLod: 4, ragdolls: 6, env: true, casings: 24, drops: 8, pixel: { start: 1, max: 1, min: 0.6 }, targetMs: 17 },
+    post: true, bloom: 1, grade: true, fxaa: true, hqModels: true, props: { hq: false, near: 0, max: 55 }, people: { near: 0, far: 1, at: 7 }, gunFar: 10, charLod: 4, charFar: 80, ragdolls: 6, env: true, casings: 24, drops: 8, pixel: { start: 1, max: 1, min: 0.6 }, targetMs: 17 },
   // ULTRA: the showcase, for a real graphics card (picked by hand; Auto never starts here, not on a console either).
   // Everything High has, plus one big soft sun cascade (9-tap filtered), SSAO, screen-space reflections on wet and
   // polished floors, 2x MSAA, 16x filtering, the finest lightmap, more blood and debris, and up to 1.5x the screen's
   // pixels where the frame time allows it.
   ultra: { ...BASE, q: 2, texSize: 1024, normalMaps: true, detail: true, aniso: 16, bakeK: 8, shadows: { cascades: [{ r: 14, size: 4096 }], pcf: 9 },
-    post: true, bloom: 1, grade: true, ssao: true, ssr: 32, msaa: 2, hqModels: true, nmSize: 1024, props: { hq: true, near: 12, max: 1e9 }, people: { near: 0, far: 1, at: 10 }, gunFar: 14, charLod: 10, shadowLo: false, ragdolls: 10, env: true, gore: 2, casings: 40, drops: 12, pixel: { start: 1, max: 1.5, min: 0.75 }, targetMs: 16.7 },
+    post: true, bloom: 1, grade: true, ssao: true, ssr: 32, msaa: 2, hqModels: true, nmSize: 1024, props: { hq: true, near: 12, max: 1e9 }, people: { near: 0, far: 1, at: 10 }, gunFar: 14, charLod: 10, charFar: 60, shadowLo: false, ragdolls: 10, env: true, gore: 2, casings: 40, drops: 12, pixel: { start: 1, max: 1.5, min: 0.75 }, targetMs: 16.7 },
   // XBOX OPTIMIZED: what Auto picks in Edge on an Xbox, built to hold 60 fps on a Series S as well as a Series X.
   // Nothing here was measured on a console: it assumes a GPU that is short of memory bandwidth at 4K, a browser tab
   // the system closes when it grows too large, and a TV that may report 1080p or 4K. So it is High's nearly-free
