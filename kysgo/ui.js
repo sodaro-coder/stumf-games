@@ -718,6 +718,7 @@ export class Menu {
   // icon, full screen, no browser bars); iPhone / iPad: Safari's Add to Home Screen; an Android APK when one is published
   downloadPanel() {
     const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/.test(ua);
+    if (ios && window.__kysgoShell) { window.__kysgoShell.installScreen(); return; }   // iPhone / iPad: the app shell's own screen (steps with icons, and the save code for moving to the app)
     const ip = window.__installPrompt, ov = document.createElement('div'); ov.className = 'cs'; ov.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,92vw);max-height:90vh;overflow:auto;z-index:500;background:#15191f;border:1px solid #2a313b;border-radius:10px;padding:18px 20px;color:#e8ecf0;box-shadow:0 20px 60px rgba(0,0,0,.6);font-family:inherit';
     const step = (n, t) => `<div style="display:flex;gap:6px;align-items:flex-start;margin:7px 0"><b style="color:#ff9a3a;flex:0 0 22px">${n}.</b><span style="flex:1;min-width:0">${t}</span></div>`;
     ov.innerHTML = `<b style="font-size:20px">⬇ Get KYS:GO</b>

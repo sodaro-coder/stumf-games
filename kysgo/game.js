@@ -44,6 +44,7 @@ import { HURT, EV as HEV, RING_CAP, makeHurt, hurtReset, hurtHit, hurtBlast, hur
 import { loadArms, armsReady, makeArms, poseArms, hideBuiltArms } from './fparms.js';
 import { createGunFx, portOf } from './gunfx.js';
 import { budgetCache } from './lru.js';
+import { PROTO, compat, mine, refusal, TOO_NEW_FOR_OLD, app } from './netver.js';
 // how much room a prop has under a roof (0 = open sky): tall plants are potted and sized to the room
 const roomAbove = (Wx, p) => { const y = Wx.H(Math.floor(p.x), Math.floor(p.z)), r = Wx.roofAt ? Wx.roofAt(p.x, p.z) : -99; return r > y + 1 ? r - y : 0; };
 import { vmClass, drawPose, holsterPose, flourishPose, inspectPose, movePose, FLOURISH, INSPECT, handlingOf, VmRecoil, lateK, tpKick, tpReloadOf } from './vmanim.js';
@@ -346,11 +347,11 @@ export default function start({ cfg, E, N, smoke }) {
   // installable app (Android / PC: Chrome or Edge install it; iPhone: Add to Home Screen): manifest, icon, offline cache
   // (a preview copy on the same site is never installed and never gets a service worker: tools/preview builds it without sw.js)
   if (!smoke && !cfg.preview) {
-    try { if (!document.querySelector('link[rel=manifest]')) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; document.head.appendChild(l);
-      const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = 'icon_192.png'; document.head.appendChild(a);
-      const m = document.createElement('meta'); m.name = 'apple-mobile-web-app-capable'; m.content = 'yes'; document.head.appendChild(m); } } catch (e) { /* no head */ }
-    try { if (navigator.serviceWorker && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* not supported */ }
+    try { if (!document.querySelector('link[rel=manifest]')) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; document.head.appendChild(l); } } catch (e) { /* no head */ }
     addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__installPrompt = e; });
+    // appshell.js: the service worker and its safe-moment updates, iPhone icons / launch screens / status bar, the
+    // iPhone install screen and moving saves from Safari into the app (a preview never loads it: tools/preview leaves it out)
+    if (location.protocol !== 'file:') import('./appshell.js').then((m) => m.boot({ cfg, toast: (t) => toast(t) })).catch(() => {});
   }
   let S = loadSet();
   applyTv(S);   // TV-safe margin and couch-distance text (consoles by default) from the first screen, not from the first match
@@ -397,7 +398,8 @@ export default function start({ cfg, E, N, smoke }) {
   // seconds on a console); story missions have their own chapter card
   const playWithCard = (o) => { const lc = o && !o.story && !o.smoke ? loadingCard({ THREE, title: cfg.title || 'KYS:GO', map: (MAPS[o.map] || {}).name || '', mode: (MODES[o.mode] || {}).name || '', first: o.host ? '' : 'Connecting to the host…' }) : null;
     if (!lc) return runMatch(o); requestAnimationFrame(() => setTimeout(() => { try { runMatch({ ...o, lc }); } catch (e) { lc.close(); throw e; } }, 0)); };
-  const showMenu = () => { menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); playWithCard(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); applyTv(s); const fx = window.__cs && window.__cs.cfx; if (fx) { fx.setGore(S.gore ?? 2); fx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); } }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
+  const showMenu = () => { if (app.setSafe) app.setSafe(true);   // the menu: a safe moment to switch to a downloaded update (appshell.js)
+    menu = new Menu(cfg, profile, { play: (o) => { menu.hide(); playWithCard(o); }, lobbies: (fn) => N.lobbyBrowser(cfg.id, fn), toast, audio, sound: (n) => audio.play(n), mapPreview, settings: () => S, saveSettings: (s) => { S = s; saveSet(s); applyTv(s); const fx = window.__cs && window.__cs.cfx; if (fx) { fx.setGore(S.gore ?? 2); fx.setFx({ density: S.fxDensity ?? 1, decalLife: S.decalLife ?? 30 }); } }, announce: (k) => { const l = line(S.voicePack, k); audio.say(l.text, l.pitch, l.rate, { who: 'announcer:' + S.voicePack }); } }); menu.show(); gamepadControls(E.input, { playing: () => false, onActive: () => audio.wake() }); };
   if (smoke) { let m = 'dust', md = '5v5'; try { const u = new URLSearchParams(location.search), q = u.get('map'), qm = u.get('mode'); if (MAPS[q]) m = q; if (MODES[qm] && !MODES[qm].hidden) md = qm; var wq = u.get('weather'), sm = u.get('story'), so = +u.get('obj') || 0; } catch (e) { /* no page */ }
     // ?smoke&story=<mission>: a story mission straight away (the scripted chapter checks use it)
     if (sm != null && sm !== '') runMatch({ story: { mission: +sm, obj: so, diff: 'normal', host: 'ricky' }, mode: md, map: m, bot: 'normal', host: true, solo: true, smoke: true });
@@ -406,6 +408,7 @@ export default function start({ cfg, E, N, smoke }) {
 
   // ====================================================================================================================
   function runMatch(opt) {
+    if (app.setSafe) app.setSafe(false);   // never switch the game's files under a running match
     const solo = !!opt.solo, isHost = !!opt.host, lc = opt.lc || null;   // lc: the loading card (loading.js), when Play put one up
     const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || (() => { try { return localStorage.getItem('bd:name'); } catch (e) { return null; } })() || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
     let session = null, lobby = null, myId = 'me';
@@ -422,7 +425,7 @@ export default function start({ cfg, E, N, smoke }) {
           voiceMute();
         } catch (e) { /* peer gone */ }
       }, 3000);
-      if (isHost && opt.pub) { lobby = N.lobbyBrowser(cfg.id, () => {}); lobby.announce({ code: session.code, name: (opt.ranked ? 'RANKED · ' : '') + myName + "'s lobby", players: 1, max: MODES[opt.mode].size * 2, mode: opt.mode, map: opt.map, ranked: !!opt.ranked, region: myRegion(), rr: ((profile.d.rank || {}).rr) | 0 }); }
+      if (isHost && opt.pub) { lobby = N.lobbyBrowser(cfg.id, () => {}); lobby.announce({ code: session.code, name: (opt.ranked ? 'RANKED · ' : '') + myName + "'s lobby", players: 1, max: MODES[opt.mode].size * 2, mode: opt.mode, map: opt.map, ranked: !!opt.ranked, region: myRegion(), rr: ((profile.d.rank || {}).rr) | 0, pv: PROTO }); }
     }
     const loadout = { T: profile.loadoutFor('T'), CT: profile.loadoutFor('CT') };
     const myAtt = (wid) => ((loadout[me.team] || {}).att || {})[wid] || null;
@@ -442,7 +445,7 @@ export default function start({ cfg, E, N, smoke }) {
     const rhK = () => (touchPlayer || (typeof pad !== 'undefined' && pad.active) || (S.recoilHelp && profile.admin) ? 0.4 : 1);
     const story = opt.story || null;   // co-op story mission: { mission, diff, host: character }
     if (story) { opt.mode = 'story'; opt.map = (MISSIONS[story.mission] || MISSIONS[0]).map; }
-    const hello = { kit: KIT_BY_ID[S.kit] && profile.level >= KIT_BY_ID[S.kit].lv ? S.kit : 'default', char: story ? story.host : (() => { try { return localStorage.getItem('cs:story:char') || undefined; } catch (e) { return undefined; } })(), name: myName, loadout, agent: { T: loadout.T.agent, CT: loadout.CT.agent }, knife: { T: loadout.T.knife, CT: loadout.CT.knife } };
+    const hello = { kit: KIT_BY_ID[S.kit] && profile.level >= KIT_BY_ID[S.kit].lv ? S.kit : 'default', char: story ? story.host : (() => { try { return localStorage.getItem('cs:story:char') || undefined; } catch (e) { return undefined; } })(), name: myName, loadout, agent: { T: loadout.T.agent, CT: loadout.CT.agent }, knife: { T: loadout.T.knife, CT: loadout.CT.knife }, ...mine() };   // ...mine(): which builds this one plays with (netver.js)
 
     // ---- renderer & scene ----
     // graphics: one GraphicsSettingsManager decides every switch (graphics.js). A fixed tier, or Auto (setting 0): start
@@ -1515,6 +1518,7 @@ export default function start({ cfg, E, N, smoke }) {
 
     // ---- networking ----
     const send = (t, d, to) => { if (session) session.send(t, d, to); };
+    const refusedVer = new Set();   // peers already refused for their version (their hello repeats)
     const toHost = (t, d) => { if (isHost) hostRecv(t, d, myId); else if (session) session.toHost(t, d); };
     // host: messages from peers
     function hostRecv(t, d, peer) {
@@ -1523,6 +1527,11 @@ export default function start({ cfg, E, N, smoke }) {
       if (t === 'hello') {
         if (p) return;
         const info = d && typeof d === 'object' ? d : {};
+        if (!compat(info)) {   // another version (netver.js): refused before it gets the map; the live build shows toasts only, newer builds read 'ver'
+          if (!(info.proto > PROTO)) send('toast', TOO_NEW_FOR_OLD, peer);
+          send('ver', mine(), peer); if (!refusedVer.has(peer)) { refusedVer.add(peer); toast('A player on another version of KYS:GO could not join'); }
+          return;
+        }
         const clean = { kit: KIT_BY_ID[info.kit] ? info.kit : null, char: SQUAD.includes(info.char) ? info.char : undefined, name: String(info.name || 'Player').slice(0, 20), loadout: sanitizeLoadout(info.loadout), agent: sanitizeAgent(info.agent), knife: sanitizeKnife(info.knife) };
         if (ranked && !started) { const n = MODES[mode].size, onT = [...match.players.values()].filter((q) => !q.bot && q.team === 'T').length; clean.team = onT < n ? 'T' : 'CT'; }
         if (started && mode !== 'story') {  // replace a bot on the team that needs a human most
@@ -1533,7 +1542,7 @@ export default function start({ cfg, E, N, smoke }) {
         }
         if (mode === 'story') { camp.info.set(peer, clean); const hp = camp.party.get(peer); if (hp) clean.char = hp.char; }
         match.add(peer, clean);
-        send('lobby', { mode, map: mapId, bot: botLevel, started, ranked, weather, cmap: cmapOf(mapId) }, peer);
+        send('lobby', { mode, map: mapId, bot: botLevel, started, ranked, weather, cmap: cmapOf(mapId), ...mine() }, peer);
         { const s = match.destruct ? match.destruct.snapshot() : []; if (s.length) send('ev', { type: 'brks', data: { m: mapId, s } }, peer); }
         { const s = match.movables ? match.movables.snapshot() : []; if (s.length) send('ev', { type: 'movs', data: { m: mapId, s } }, peer); }   // and where every loose thing that was moved lies now   // joining late: what is already cracked or broken
         if (mode === 'story' && started) campWelcome(peer);
@@ -1985,7 +1994,12 @@ export default function start({ cfg, E, N, smoke }) {
       if (solo) startMatch(); else showLobbyPanel();
     } else {
       hud.banner('Joining…', 'connecting to the host', 0);
+      let verSeen = false;
+      const verStop = (d) => { if (ended) return; toast(refusal(d)); quit(); };   // the host runs a build this one cannot play with: say so and go back to the menu
+      session.on('ver', (d, peer) => { if (peer === session.hostId && !compat(d)) verStop(d); });
       session.on('lobby', (d, peer) => {
+        if (peer === session.hostId && d && !compat(d)) { verStop(d); return; }
+        if (peer === session.hostId && d && !verSeen) { verSeen = true; const b = mine().build; if (d.build && b !== 'dev' && d.build !== 'dev' && d.build !== b) { toast('You and the host run different updates of KYS:GO: it works, but update when you can'); if (app.behind) app.behind(); } }
         if (d && peer === session.hostId && d.cmap && !MAPS[d.map] && /^c_[a-z0-9]+$/.test(String(d.map))) { try { if (registerCustom(d.cmap) !== d.map) delete MAPS[d.map]; } catch (e) { /* a broken map: not joined */ } }   // the host's own map travels in the lobby message
         if (peer !== session.hostId || !d || !MODES[d.mode] || !MAPS[d.map]) return;
         mode = d.mode; botLevel = d.bot; ranked = !!d.ranked; const wx = WEATHER[d.weather] ? d.weather : 'day';

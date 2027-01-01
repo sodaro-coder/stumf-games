@@ -26,7 +26,7 @@ const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, '../.
 const TEXT = new Set(['js', 'json', 'html', 'txt']), HEAVY = new Set(['jpg', 'png', 'webp', 'glb', 'bin', 'lmz', 'rgbe', 'mp3']);
 // never copied (the reason is the rule): the service worker and app manifest (the live game's stay the only ones on the
 // site), database scripts (not needed to play), and the files this tool writes its own version of
-const LEFT_OUT = { 'kysgo/sw.js': 'service worker', 'kysgo/manifest.json': 'app manifest', 'sdk/qrcode.js': 'only the top-up screen used it' };
+const LEFT_OUT = { 'kysgo/sw.js': 'service worker', 'kysgo/manifest.json': 'app manifest', 'kysgo/appshell.js': 'installed-app shell (registers the service worker)', 'kysgo/precache.json': 'release list for the service worker', 'kysgo/release.json': 'release id for the service worker', 'sdk/qrcode.js': 'only the top-up screen used it' };
 const REWRITTEN = new Set(['kysgo/index.html', 'kysgo/config.json', 'kysgo/wallet.js', 'sdk/topup.js']);
 const CFG_KEEP = ['kit', 'title', 'tagline', 'menu', 'maxPlayers', 'seed'];   // any other key in config.json stops the build: someone has to decide whether the preview may carry it
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -178,7 +178,8 @@ export function verify(dir, { src = ROOT } = {}) {
     if (!/^\.\.?\//.test(spec)) { bad.push(`${from} imports "${spec}", which is not a file in the folder`); continue; }
     const p = posix.normalize(posix.join(posix.dirname(from), spec)); if (p.startsWith('..')) { bad.push(`${from} imports "${spec}" from outside the folder`); continue; }
     if (seen.has(p)) continue; seen.add(p); if (!has(p)) { bad.push(`${from} imports ${p}, which is not shipped`); continue; }
-    for (const m of rd(p).matchAll(/(?:^|[;}\n])\s*(?:import|export)\b[^'"\n;]*?\bfrom\s*['"]([^'"\n]+)['"]|(?:^|[;}\n])\s*import\s*['"]([^'"\n]+)['"]|\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g)) todo.push([p, m[1] || m[2] || m[3]]); }
+    const src = p === 'play/game.js' ? g.slice(0, g0) + g.slice(g1) : rd(p);   // (game.js's install block never runs in a preview: cfg.preview skips it, so what it loads is not shipped)
+    for (const m of src.matchAll(/(?:^|[;}\n])\s*(?:import|export)\b[^'"\n;]*?\bfrom\s*['"]([^'"\n]+)['"]|(?:^|[;}\n])\s*import\s*['"]([^'"\n]+)['"]|\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g)) todo.push([p, m[1] || m[2] || m[3]]); }
   need(seen.has('play/game.js') && seen.has('sdk/net.js') && seen.has('sdk/three.module.min.js') && seen.has('play/backend.js'), 'the import walk did not reach the game (the check itself is broken)');
   for (const p of all.filter((f) => /\.(js|html)$/.test(f) && !/\.min\.js$/.test(f))) need(!/['"`]\/(?:kysgo|sdk|docs)\//.test(rd(p)), p + ' names a live folder by absolute path');
   // 6. the tag, and the numbers the owner reads
