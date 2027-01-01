@@ -37,7 +37,7 @@ import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMy
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
 import { releaseSoldiers, loadChars, loadSoldierFull, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, personLevel, peopleRank, personPick, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
-import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
+import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, setFpLightFirst, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded, model as propModel } from './glb.js';
 import { setPeopleTier, loadPerson, personReady, releasePeople, setPeopleRenderer } from './people.js';
 import { calOf, goreOf, momentum } from './ballistics.js';
@@ -455,7 +455,7 @@ export default function start({ cfg, E, N, smoke }) {
     // ~40 fps even at reduced resolution. Remembered per device.
     const gfx = new GraphicsSettingsManager(S.quality, { overrides: S }), AUTO = gfx.auto;
     let Q = gfx.q, P = gfx.p;
-    setModelQuality(P.hqModels ? 1 : 0.75, P.gunFar); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
+    setModelQuality(P.hqModels ? 1 : 0.75, P.gunFar); setFpLightFirst(gfx.mobile); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
     if (P.hqModels) { const a = loadArms('hi'); if (lc) lc.track('Arms', a); }   // the real first-person arms (Medium and up; Performance keeps the built ones)
     // Realistic people (people.js) for the looks that are one, where the profile has them (graphics.js `people`: the level of
     // detail within and beyond a distance; a phone takes the mid and the low one). pGen is in every rig's key: when the tier
@@ -1206,6 +1206,7 @@ export default function start({ cfg, E, N, smoke }) {
     const vmPre = new Map();   // first-person guns built ahead of their first draw (warmLoadout)
     let vmOld = null, vmOldKind = 'rifle';   // the weapon being put away while the next comes up
     const vmRec = new VmRecoil();   // the view model's recoil springs (vmanim.js)
+    let vmNext = null;   // phones: the full-file copy of the gun in your hands, fitted off screen until it can be swapped in (vmUpgrade)
     let vm = null, vmKey = '', vmSunK = 1, vmProbeK = 1, vmArms = null, vmKind = 'rifle', armsLate = false, fpTrig = 0; const vmProbe = [1, 1, 1], armsBy = new Map();
     function setViewModel() {
       const it = me.cur === 4 ? { wid: me.nades[me.nadeSel] } : me.inv[me.cur];
@@ -1226,7 +1227,7 @@ export default function start({ cfg, E, N, smoke }) {
       else if (G_BY_ID[wid]) { vm = makeGrenade(wid, sleeve, glove, true); vm.scale.setScalar(1.25); }
       else if (wid === 'c4') { vm = makeBomb(sleeve, glove, true); vm.scale.setScalar(0.9); }
       else if (it.skin && /:Finger Gun$/.test(it.skin.def)) vm = makeFingerGun(sleeve);   // the Finger Gun is literally a finger gun
-      else { const pre = vmPre.get(key); vmPre.delete(key); const sk = it.skin, si = sk ? itemInfo(sk) : null; vm = pre || makeGun(wid, sk && si ? skinTexture(sk, si) : null, sleeve, glove, true, att); }
+      else { const pre = vmPre.get(key); vmPre.delete(key); const sk = it.skin, si = sk ? itemInfo(sk) : null, mk = () => makeGun(wid, sk && si ? skinTexture(sk, si) : null, sleeve, glove, true, att); vm = pre || mk(); vm.userData.remake = mk; }   // (remake: the same gun again, for vmUpgrade)
       const small = (W_BY_ID[wid] || {}).cat === 'pistol' || wid === 'zeus';
       vm.userData.base = small ? new THREE.Vector3(0.17 * S.hand, -0.16, -0.44) : new THREE.Vector3(0.19 * S.hand, -0.2, -0.46); vm.userData.ry = (small ? 0.28 : 0.16) * S.hand; vm.scale.multiplyScalar(small ? 0.62 : 0.85);
       vm.position.copy(vm.userData.base); vmScene.add(vm);
@@ -1248,6 +1249,26 @@ export default function start({ cfg, E, N, smoke }) {
       if (!me.drawn) me.drawn = new Set();
       if (!me.drawn.has(fk) && FLOURISH[vm.userData.cls] && !vm.userData.flop) { me.drawn.add(fk); me.flourishD = FLOURISH[vm.userData.cls]; me.flourishT = me.flourishD; }
       me.holsterD = vmOld ? Math.min(0.2, me.deploy * 0.35) : 0;
+    }
+
+    // phones (models.js setFpLightFirst): your own gun comes up built from its light file (the M4: 1.5 MB, not 7.1) and the full file follows. A copy
+    // of the same gun is then built from the full file off screen, and once it is fitted (its magazine, bolt, slide and hand places found) it takes
+    // the light one's place at an idle moment only: not drawing, holstering, reloading, inspecting, throwing or swinging, not aimed in or scoped, the
+    // trigger up and 0.5 s after the last shot. It keeps the light gun's place, scale and handling, so nothing moves; the arms take its hand places.
+    function vmUpgrade() {
+      if (vmNext && (!vm || vmNext.userData.forKey !== vmKey)) vmNext = null;   // the weapon changed: that copy is not wanted any more
+      if (!vm || !vm.userData.fpLight || !vm.userData.fpFull || !vm.userData.remake) return;
+      if (!vmNext) { vmNext = vm.userData.remake(); vmNext.userData.forKey = vmKey; return; }
+      if (!vmNext.userData.real) return;   // still fitting: the built stand-in must never show
+      if (vmNext.userData.fpLight) { vm.userData.fpLight = null; vmNext = null; return; }   // (no full file after all: keep the light gun)
+      const idle = me.deploy <= 0 && !vmOld && me.reload <= 0 && !(me.inspect > 0) && !(me.flourishT > 0) && !(me.ads > 0.005) && !(me.scoped > 0) && !(me.throwK > 0) && !(me.knifeSwing > 0)
+        && performance.now() - (me.lastShotAt || 0) > 500 && !mouseBtn[0] && !E.input.touch.buttons.has('fire');
+      if (!idle) return;
+      const o = vm, n = vmNext; vmNext = null;
+      for (const k of ['base', 'ry', 'hand', 'cls', 'sc', 'remake']) if (o.userData[k] !== undefined) n.userData[k] = o.userData[k];
+      n.scale.copy(o.scale); n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.visible = o.visible;
+      vmScene.remove(o); vmScene.add(n); vm = n; if (vmArms) hideBuiltArms(vm, true);
+      vmUpgrade.n = (vmUpgrade.n || 0) + 1;   // (how many swaps: the checks read it)
     }
 
     // ---- reload animations: tilt the gun, drop the mag, bring a fresh one up, seat it, rack it -----------------------
@@ -2617,6 +2638,7 @@ export default function start({ cfg, E, N, smoke }) {
       const b = st.bomb; bombObj.visible = !!b && (b.s === 'planted' || b.s === 'dropped');
       if (bombObj.visible) { bombLcd(b.s === 'planted' ? b.t : null); bombObj.position.set(b.x, b.y + 0.02, b.z); bombObj.userData.led.visible = b.s !== 'planted' || (now * (1 + (40 - (b.t || 40)) / 8)) % 1 < 0.5; }
       // ---- view model ----
+      vmUpgrade();
       if (vm) {
         vm.visible = me.alive && !rp && !(me.scoped && w && w.zoom) && !spectating && !me.emote && !cine && !(me.ads > 0.9 && ['acog', 'reddot', 'holo'].includes(vm.userData.optic));   // aimed through an optic: you look through the glass, not at the gun
         const base = vm.userData.base, sp = speedOf(me);
