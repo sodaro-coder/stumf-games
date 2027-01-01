@@ -792,8 +792,11 @@ export function staggerTick(s, dt, planted = true) {
   if (s.live <= 0) { s.ox = s.oz = s.vx = s.vz = 0; for (const k of ['Left', 'Right']) Object.assign(F[k], { x: 0, z: 0, t: 0, lift: 0 }); }
   return true;
 }
+// what the support hand has found about its hold on this gun over the frames (where along the handguard, how far across, the palm's turn, the reach of the shoulder): kept from the start
+// of a reload and put back at its end, so the hand comes back to the grip it had (found again from the lowered pose of the reload, it settled up to 11 mm off along the handguard)
+const HOLD_KEEP_T = 0.6, HOLD_KEEP = ['slPrev', 'slGun', 'reachX', 'reachGun', 'lphi', 'lkE', 'lkT', 'lkLock', 'lkSh', 'snapL', 'extraL', 'extraGun'];
 export function soldierEvent(r, kind) {   // one-shot upper-body moves: 'fire' | 'reload' | 'throw' | 'hit'
-  if (kind === 'reload') r.reloadT = r.reloadD = (r.reloadS && r.reloadS.t) || 1.6;   // the left hand leaves the gun to swap the mag (how long and where to: vmanim.js tpReloadOf, set by the caller as r.reloadS)
+  if (kind === 'reload') { if (!(r.reloadT > 0)) { const K = {}; for (const k of HOLD_KEEP) K[k] = r[k]; r.holdKeep = K; } r.reloadT = r.reloadD = (r.reloadS && r.reloadS.t) || 1.6; }   // the left hand leaves the gun to swap the mag (how long and where to: vmanim.js tpReloadOf, set by the caller as r.reloadS)
   if (kind === 'throw' && r.human !== undefined) { r.throwT = THROW_T; return; }   // the real soldiers throw by IK (heldPose); the clip is for the simple rigs
   const a = r.act[kind + 'Up']; if (!a || r.dead) return;
   const speed = { fire: 1.6, reload: 1.1, throw: 2.2, hit: 1.4 }[kind] || 1;
@@ -1466,7 +1469,8 @@ export function poseSoldier(r, { dt = 1 / 60, vx = 0, vz = 0, vy = 0, yaw = 0, c
     if (!gR && r._gd && r._gun === gm && !swap && r.wrapR) triggerFinger(r, fireK);   // off the trigger until he fires
   }
   r.restGrip = false; r.wrapL = r.wrapR = null; r.graspGun = null;
-  if (r.reloadT > 0) r.reloadT -= dt;
+  if (r.reloadT > 0) { r.reloadT -= dt; if (r.reloadT <= 0 && r.holdKeep) r.holdKeepT = HOLD_KEEP_T; }
+  else if (r.holdKeep) { if (r.holdKeep.slGun && r.slGun !== r.holdKeep.slGun) r.holdKeep = null; else { Object.assign(r, r.holdKeep); r.holdKeepT -= dt; if (!(r.holdKeepT > 0)) r.holdKeep = null; } }   // (held while the gun comes back up into the aim: found again on the way up, it settled elsewhere)
   if (!r.dead && !emote && B.Head) limitJoints(r, NECK_ROM);   // the neck and head inside a person's range, whatever the holds asked of them
   if (r.wound && !emote) { woundPose(r, dt, ik2, turnWorld, rotateWorld); if (r.wound.fd > 0 && !r.rd) ragdollTrack(r, dt); }   // hit: a hand to the wound, a body that gives at the knees (hurt.js); while it folds, where its joints are is noted, so the limp body starts with their speed
   // head props follow the head bone

@@ -43,6 +43,9 @@ export const HOLD = {
   // the support hand under a handguard: palm up against it, the hand turned forward-right, fingers up round the far
   // side, thumb along the near side
   fore: { at: [-0.03, -0.045, 0.07], fwd: [0.5, 0.2, -0.84], palm: [0, 1, 0.2], curl: [0.35, 0.7, 0.8, 0.85, 0.9] },
+  // a vertical foregrip (M4A4, SCAR-20, FAMAS, AUG, MP7, MP9): the support hand wraps it as the trigger hand wraps the pistol grip, from the other
+  // side: palm on its left side, web of the hand up under the rail, fingers round the front to the right side, thumb over the top along the left
+  vgrip: { at: [-0.025, 0.016, 0.075], fwd: [0.2, -0.25, -0.95], palm: [-1, 0, -0.1], curl: [0.2, 0.9, 0.95, 1.0, 1.0] },
   // a pump: the same, a fuller grip round the forend
   pump: { at: [-0.032, -0.042, 0.025], fwd: [0.45, 0.25, -0.86], palm: [0, 1, 0.2], curl: [0.45, 0.85, 0.95, 1.0, 1.0] },
   // a pistol's support hand: palm on the left of the grip over the firing hand's fingers, thumb forward along the frame
@@ -162,7 +165,7 @@ export function poseArms(A, vm, kind, cam) {
   holdWorld(vm, grip, HOLD.grip, _tR, _fR, _aR, 1 / sc);
   solve(A.R, _tR, _fR, _aR, _pole.set(0.7, -0.9, 0.35).add(_tR), HOLD.grip.curl);
   const arm = ud.leftArm, lh = ud.leftHand || grip;
-  const H = ud.lhHold && HOLD[ud.lhHold] ? HOLD[ud.lhHold] : kind === 'pistol' ? HOLD.pistol : kind === 'shotgun' ? HOLD.pump : HOLD.fore;   // (a reload or an inspect turns the hand for what it is doing)
+  const H = ud.lhHold && HOLD[ud.lhHold] ? HOLD[ud.lhHold] : kind === 'pistol' ? HOLD.pistol : kind === 'shotgun' ? HOLD.pump : ud.vgrip ? HOLD.vgrip : HOLD.fore;   // (a reload or an inspect turns the hand for what it is doing)
   if (arm) holdWorld(arm, lh, H, _tL, _fL, _aL, 1 / sc); else holdWorld(vm, lh, H, _tL, _fL, _aL, 1 / sc);
   solve(A.L, _tL, _fL, _aL, _pole.set(-0.75, -0.9, 0.25).add(_tL), H.curl);
 }
