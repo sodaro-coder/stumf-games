@@ -605,7 +605,14 @@ export function litPatch(mat, kind = 'dyn') {
 	#include <lights_fragment_end>
 	{
 		${LIGHTS_BEGIN ? '' : 'reflectedLight.directDiffuse *= litSun; reflectedLight.directSpecular *= litVis;'}
-		reflectedLight.indirectDiffuse *= litAo * mix(1.0, litBk.a * 2.0, bakeOn);
+		// lampInfo.y: a map kept as live (AS_LIVE, the club): its props under the roof keep the sky live gave them. The bake counts the club's whole floor as
+		// roofed (sky visibility near 0), so the roller shutter and pots restored from live drew near black where live's were grey-green (bodies keep the bake)
+		#ifdef KYS_BODY
+		float litLive = 0.0;
+		#else
+		float litLive = lampInfo.y;
+		#endif
+		reflectedLight.indirectDiffuse *= litAo * mix(1.0, litBk.a * 2.0, bakeOn * (1.0 - 0.4 * litLive));
 		float litOpen = 1.0;
 		if (prInfo.z > 0.5) {   // light probes: the baked sky openness + bounce colour around this point, interpolated
 			vec4 pr = texture2D(prTex, vWP.xz * prInfo.xy + 0.5 * prInfo.xy);
@@ -613,7 +620,7 @@ export function litPatch(mat, kind = 'dyn') {
 			reflectedLight.indirectDiffuse *= pk;
 			litOpen = clamp((dot(pk, vec3(0.2126, 0.7152, 0.0722)) - 0.45) * 1.9, 0.25, 1.0);
 		}
-		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
+		reflectedLight.indirectSpecular *= mix(litOpen, 1.0, litLive) * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
 		// under a street lamp or in a lit room a body is lit as the floor it stands on. Added after the sky terms: it was inside the irradiance, so the baked
 		// sky visibility (litBk.a, near 0 under a roof) took it away again and soldiers in a lit room stood black against a bright floor
 		vec3 kysRimL = vec3(0.0);
@@ -866,7 +873,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, opt.bodyRim ?? 0);   // w: the bodies' outline sheen (graphics.js bodyRim; game.js keeps it with the composite each frame)
   }
   const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);   // the tiers that draw weathering (Medium and up)
-  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampB || lampOff; LIGHT.lampInfo.value.set(lampT || lampB ? 1 : 0, 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
+  let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampB || lampOff; LIGHT.lampInfo.value.set(lampT || lampB ? 1 : 0, AS_LIVE.has(def.id) ? 1 : 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
     LIGHT.wxG.value.set(B.weathering ?? 0.6, B.precip === 'rain' ? 1 : B.damp || 0, B.puddles ?? 0.6, 0);
     const hz = B.haze || [0, 0, 0]; LIGHT.fogX.value.set(hz[0], hz[1], hz[2] || 0, B.air ?? 0.3 / (B.fogFar || 260));
     THREE.UniformsLib.kysPost.bloom.value.set(Math.min(0.64, Math.max(0.42, 0.72 * bright)), 0);

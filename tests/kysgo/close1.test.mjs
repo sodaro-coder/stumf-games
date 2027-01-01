@@ -6,4 +6,6 @@ export default async function () {
   console.log('close1: first-person support palm');
   { const FP = readFileSync(new URL('fparms.js', K), 'utf8'), hold = (k) => JSON.parse('[' + new RegExp(`^  ${k}: \\{[^\\n]*palm: \\[([^\\]]+)\\]`, 'm').exec(FP)[1] + ']');
     check('first person: the support palm under a handguard or a pump faces up (for the mirrored left hand the hold gives [0, -1]; [0, 1] closed it into a fist hanging under the gun)', hold('fore')[1] < -0.5 && hold('pump')[1] < -0.5); }
+  { const w = readFileSync(new URL('world.js', K), 'utf8');
+    check('club (kept as live): props under its roof keep the sky live gave them (the shutter drew near black), bodies keep the bake', /LIGHT\.lampInfo\.value\.set\(lampT \|\| lampB \? 1 : 0, AS_LIVE\.has\(def\.id\) \? 1 : 0, 0, 0\)/.test(w) && /#ifdef KYS_BODY\s*float litLive = 0\.0;\s*#else\s*float litLive = lampInfo\.y;/.test(w)); }
 }
