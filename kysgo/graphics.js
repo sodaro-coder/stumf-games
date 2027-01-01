@@ -110,13 +110,17 @@ export const XBOX_BOOSTS = [{ maxPx: 2560 * 1440 }, { ssao: true }];
 // low level with only the two nearest allowed the full body (at 683 lines a mid or low body is as many pixels tall as the
 // full one shows detail for), and the light gun mesh from 7 m. A player's own single settings still win (withOverrides).
 // Nothing here was measured on a phone: the frame cost was counted in the software rig (phone-audit.md).
+// The world is bucketed in 128 m chunks (chunkTiles 8: a material is one draw for the whole of most maps, where desktop
+// keeps 32 m chunks that frustum and visibility culling can drop) and a material's set dressing joins its surfaces
+// (joinChunks). Rig, three maps at phone size: world draws less than half, scene triangles +15-30% (vertex work is cheap
+// next to a draw call in a phone browser: an estimate, not measured on a phone). The picture is the same (phone3_NOTES.txt).
 // the frame cap: draw this screen frame or keep the last picture up. At a 60 cap a 60 Hz screen's frames arrive 14-19 ms
 // apart (timer jitter) and the old 2 ms slack skipped some of them: a dropped frame on a phone that was already at 60
 export function capStep(acc, dt, cap) { const T = 1 / cap; acc += dt; if (acc + dt / 2 < T) return { acc, draw: false }; return { acc: Math.min(Math.max(-dt / 2, acc - T), T), draw: true }; }   // (drawn when now is nearer the cap's period than the next frame would be; at most half a frame of debt carried)
 export const PHONE_FPS = 60;   // (Frame cap 'As the profile' on a phone or tablet; 'None' lifts it, '30 fps' halves it for long sessions)
 export const PHONE_TUNE = {
-  high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.2, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
-  medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.2, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
+  high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.2, chunkTiles: 8, joinChunks: true, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
+  medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.2, chunkTiles: 8, joinChunks: true, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
 };
 // ---- single settings a player can change on top of whichever profile is in use (Settings > Graphics details) ---------
 // Each is saved with the game's other settings under its key. The first value of a list means "as the profile says".
@@ -293,7 +297,7 @@ export class GraphicsSettingsManager {
   // everything buildWorld needs to compile a map for this tier
   worldOpts() {
     const p = this.p;
-    return { quality: p.q, texSize: p.texSize, nmSize: p.nmSize, normalMaps: p.normalMaps, detail: p.detail, macro: p.macro, dress: p.dress, realProps: p.dress, nearestMip: p.nearestMip,
+    return { chunkTiles: p.chunkTiles, joinChunks: !!p.joinChunks, quality: p.q, texSize: p.texSize, nmSize: p.nmSize, normalMaps: p.normalMaps, detail: p.detail, macro: p.macro, dress: p.dress, realProps: p.dress, nearestMip: p.nearestMip,
       aniso: this.aniso, bakeK: p.bakeK, probes: p.probes, dynShadows: p.shadows ? p.shadows.cascades.length : 0, pcf: p.shadows ? p.shadows.pcf : 0 };
   }
   // the HDR target's options (MSAA samples, depth texture for SSAO)
