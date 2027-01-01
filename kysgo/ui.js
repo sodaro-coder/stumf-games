@@ -14,6 +14,7 @@ import { thumb, stage, viewer, caseShot } from './thumbs.js';
 import { cardInto, cardImage, gradeBadge } from './cards.js';
 import { PAD_LAYOUTS, padMap } from './gamepad.js';
 import { GFX_UI, GFX_RANGES, GFX_DEFAULTS, isCustomGfx } from './graphics.js';
+import { touchLayoutEditor } from './mobile.js';
 import { MapEditor, registerCustom, localMaps, deleteLocal, cleanDef } from './mapedit.js';
 import * as WAL from './wallet.js';
 import { VOICE_PACKS } from './voices.js';
@@ -1344,6 +1345,7 @@ export class Menu {
         <label class="cs-card"><div class="cs-small cs-mut">Gyro direction</div><select data-k="gyroInv"><option value="0">Normal</option><option value="1">Inverted</option></select></label>
         ${sl('tSize', 'Touch button size', 0.75, 1.3, 0.05)}${sl('tAlpha', 'Touch button opacity', 0.25, 1, 0.05)}
         <label class="cs-card"><div class="cs-small cs-mut">Touch layout</div><select data-k="tLefty"><option value="0">Right-handed (fire on the right)</option><option value="1">Left-handed (mirrored)</option></select></label>
+        <div class="cs-card"><div class="cs-small cs-mut">Touch buttons: drag fire, aim, jump, crouch, reload and the small-button block where your thumbs want them</div><button class="cs-btn" id="tArrange" style="min-height:44px;margin-top:6px">Arrange touch buttons</button></div>
         <label class="cs-card"><div class="cs-small cs-mut">Vibration (phones)</div><select data-k="haptics"><option value="1">On</option><option value="0">Off</option></select></label>
 </div>
       <div class="cs-h">HUD</div><div class="cs-grid">
@@ -1363,6 +1365,7 @@ export class Menu {
     B.querySelectorAll('[data-kit]').forEach((b) => (b.onclick = () => { S.kit = b.dataset.kit; this.h.saveSettings(S); this.render(); }));
     B.querySelectorAll('[data-spray]').forEach((b) => (b.onclick = () => { S.spray = b.dataset.spray; this.h.saveSettings(S); this.render(); }));
     { const cb = $('#credBox', B); if (cb) Promise.all(['models/CREDITS.txt', 'snd/CREDITS.txt'].map((u) => fetch(u).then((r) => (r.ok ? r.text() : '')).catch(() => ''))).then(([t, s]) => { cb.textContent = 'Real 3D models in KYS:GO and the artists who made them (thank you):\n\n' + t.split('\n').slice(2).join('\n') + (s ? '\nGun sounds (real recordings):\n' + s.split('\n').slice(2).join('\n') : '') + '\nSkies and textures: Poly Haven (CC0). Body for the built soldier: MakeHuman (CC0). Animations: Mixamo.'; }); }
+    { const ta = $('#tArrange', B); if (ta) ta.onclick = () => touchLayoutEditor(S.tPos, (L) => { S.tPos = L; this.h.saveSettings(S); this.h.toast(Object.keys(L).length ? 'Touch layout saved' : 'Touch buttons are back in their standard places'); }, { lefty: () => !!+S.tLefty, size: S.tSize }); }
     const xl = $('#xLoad', B); if (xl) xl.onclick = () => { try { Object.assign(S, xhParse($('#xCode', B).value)); this.h.saveSettings(S); this.render(); this.h.toast('Crosshair loaded'); } catch (e) { this.h.toast('That code isn\'t a crosshair code'); } };
     drawXh($('#xPrev', B), S, 0);
     $('#vTry', B).onclick = (e) => { e.preventDefault(); this.h.announce('planted'); };

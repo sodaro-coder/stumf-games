@@ -8,12 +8,13 @@ import { buildWorld, LIGHT, pruneTx } from './world.js';
 import { WEATHER, applyWeather, Precip, EnvFx } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
 import { KIT_BY_ID, playKit } from './musickits.js';
-import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate, FrameStats, phoneGovernor } from './graphics.js';
+import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate, FrameStats, phoneGovernor, capStep } from './graphics.js';
 import { PVSCuller, decodePVS, mapHash } from './pvs.js';
 import { PVS_DATA } from './pvs_data.js';
 import { BAKE } from './bake_data.js';
 import { MAPS } from './maps.js';
 import { mobileControls } from './mobile.js';
+import { hostAway, AwayWatch } from './away.js';
 import { gamepadControls, applyTv } from './gamepad.js';
 import { loadingCard } from './loading.js';
 import { registerCustom, registerLocal } from './mapedit.js';
@@ -409,7 +410,8 @@ export default function start({ cfg, E, N, smoke }) {
   // ====================================================================================================================
   function runMatch(opt) {
     if (app.setSafe) app.setSafe(false);   // never switch the game's files under a running match
-    const solo = !!opt.solo, isHost = !!opt.host, lc = opt.lc || null;   // lc: the loading card (loading.js), when Play put one up
+    const solo = !!opt.solo, isHost = !!opt.host, lc = opt.lc || null;
+    const hostWatch = new AwayWatch(); let awayOn = 0;   // a client's view of a host that went quiet (away.js)   // lc: the loading card (loading.js), when Play put one up
     const myName = ((profile.d.clan ? `[${profile.d.clan}] ` : '') + (profile.d.name || (() => { try { return localStorage.getItem('bd:name'); } catch (e) { return null; } })() || 'Player' + Math.floor(Math.random() * 900 + 100))).slice(0, 20);
     let session = null, lobby = null, myId = 'me';
     if (!solo) {
@@ -1492,7 +1494,7 @@ export default function start({ cfg, E, N, smoke }) {
     document.addEventListener('pointerlockchange', onLock);
     // raw mouse where the browser supports it (no OS acceleration, lower latency), else the plain lock
     const lock = () => { try { let r = null; try { r = renderer.domElement.requestPointerLock({ unadjustedMovement: true }); } catch (e1) { r = null; } if (r && r.catch) r = r.catch(() => renderer.domElement.requestPointerLock()); else if (!r && !document.pointerLockElement) r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed yet */ } if (navigator.keyboard && navigator.keyboard.lock && document.fullscreenElement) navigator.keyboard.lock(['ControlLeft', 'KeyW', 'Tab']).catch(() => {}); };
-    let mob = null; try { if (matchMedia('(pointer: coarse)').matches) mob = mobileControls(E.input, { lefty: () => S.tLefty, haptics: () => S.haptics }); } catch (e) { /* no touch */ }
+    let mob = null; try { if (matchMedia('(pointer: coarse)').matches) mob = mobileControls(E.input, { lefty: () => S.tLefty, haptics: () => S.haptics, layout: () => S.tPos }); } catch (e) { /* no touch */ }
     if (mob) mob.style(S.tSize, S.tAlpha, S.tLefty);
     // gyro aiming (phones): turning the phone turns the view, 1:1 at gyro speed 1; always, or only while aiming
     const onMotion = (e) => {
@@ -2015,8 +2017,10 @@ export default function start({ cfg, E, N, smoke }) {
       const msgTypes = { inv: onInv, spawn: onSpawn, tp: onTp, hurt: onHurt, hitconfirm: onHitConfirm, ev: onEvent, fire: onFire, bomb: onBomb, drops: onDrops, fx: onFx, nade: onNade, chat: onChat, toast: (t) => toast(String(t).slice(0, 80)), camp: onCamp };
       for (const [k, fn] of Object.entries(msgTypes)) session.on(k, (d, peer) => { if (peer === session.hostId) fn(d); });
       session.on('roster', (list, peer) => { if (peer === session.hostId && Array.isArray(list)) setRoster(list); });
-      session.on('snap', (s, peer) => { if (peer === session.hostId) applySnap(s); });
-      session.on('_host', () => { if (!ended) { toast('The host left: match over'); quit(); } });
+      session.on('snap', (s, peer) => { if (peer === session.hostId) { hostWatch.snap(performance.now() / 1000); applySnap(s); } });
+      session.on('away', (d, peer) => { if (peer === session.hostId) hostWatch.away(performance.now() / 1000, d && +d.t); });
+      session.on('back', (d, peer) => { if (peer === session.hostId) hostWatch.back(performance.now() / 1000); });
+      session.on('_host', () => { if (!ended) { toast(hostWatch.hostAway ? 'The host switched apps and did not come back: match over' : 'The host left: match over'); quit(); } });
       session.on('_roster', () => {});
       const sayHello = () => { if (session.hostId) session.toHost('hello', hello); };
       session.on('_join', (_, peer) => { if (peer === session.hostId) sayHello(); });
@@ -2272,6 +2276,8 @@ export default function start({ cfg, E, N, smoke }) {
           dt = Math.min(0.25, (now - lastSim) / 1000); while (dt > 0) { const step = Math.min(dt, 1 / 60); simHost(step); dt -= step; } };
       } catch (e) { hiddenTick = null; }
     }
+    // a phone host that switches apps stops its page, worker and all: it tells the clients as it goes and when it is back (away.js), so they hold a clean pause
+    const awayH = isHost && !solo && session ? hostAway((t, d) => { if (session && !ended) session.send(t, d); }) : null;
     // ---- loop ----
     let lookDX = 0, lookDY = 0, netT = 0, hudT = 0, radarT = 0, flashT = 0, camKick = 0, camShake = 0, viewY = 0, bob = 0, ammoT = 0, sbT = 0, timeAlive = 0;
     let radioOpen = null;
@@ -2293,6 +2299,10 @@ export default function start({ cfg, E, N, smoke }) {
           if (p.tyaw != null) { let dy = p.tyaw - p.yaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2; const ka = Math.min(1, dt * 18); p.yaw += dy * ka; p.pitch += (p.tpitch - p.pitch) * ka; p.crouch += (p.tcrouch - p.crouch) * Math.min(1, dt * 12); }
         }
         netT += dt; ammoT += dt;
+        if (session && started && !ended) { const a = hostWatch.tick(performance.now() / 1000), on = a.state === 'paused' || a.state === 'waiting';   // the host went quiet (away.js): say so instead of a frozen match
+          if (a.state === 'gone') { toast('The host switched apps and did not come back: match over'); quit(); return; }
+          if (on) { const s2 = Math.ceil(a.left); if (s2 !== awayOn) { awayOn = s2; hud.banner(a.state === 'paused' ? 'Paused: the host switched apps' : 'Waiting for the host…', a.state === 'paused' ? `The match goes on when they are back (${s2} s)` : 'Their game has stopped sending', 0); } }
+          else if (awayOn) { awayOn = 0; hud.banner(''); } }
         if (session && netT >= 1 / 30) { netT = 0; const fl = (me.cur === 5 && (mouseBtn[0] || kd('KeyE') || E.input.touch.buttons.has('use') || E.input.touch.buttons.has('fire')) ? 1 : 0) |   /* touch and pad clients could not plant: the flag only read the mouse and E */ (((kd('KeyE') && me.ads < 0.5) || E.input.touch.buttons.has('use')) && me.team === 'CT' ? 2 : 0) | (me.onGround ? 4 : 0) | (me.reload > 0 ? 8 : 0);
           session.toHost('pose', [+me.x.toFixed(2), +me.y.toFixed(2), +me.z.toFixed(2), +me.yaw.toFixed(3), +me.pitch.toFixed(3), +me.crouch.toFixed(2), fl, me.cur, +me.lean.toFixed(2), +(me.prone || 0).toFixed(2)]); }
         if (ammoT > 1) { ammoT = 0; sendAmmo(); }
@@ -2444,7 +2454,7 @@ export default function start({ cfg, E, N, smoke }) {
       // frame cap (Battery Saver): the game still steps and reads input on every screen frame, only the drawing is
       // skipped, so the last picture stays up and the GPU rests
       if (memT > 0 && (memT -= dt) <= 0) memCheck();
-      let draw = true; if (P.fpsCap > 0) { capAcc += dt; if (capAcc + 0.002 < 1 / P.fpsCap) draw = false; else capAcc = Math.min(capAcc - 1 / P.fpsCap, 1 / P.fpsCap); }
+      let draw = true; if (P.fpsCap > 0) { const r = capStep(capAcc, dt, P.fpsCap); capAcc = r.acc; draw = r.draw; }
       fpsM(dt, draw);
       const kcNow = performance.now() / 1000; if (!rp && (!kc || kcNow < kc.start)) kcRecord(kcNow);
       if (!rp && mode !== 'story') mRecord(kcNow);
@@ -2860,7 +2870,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (lc) lc.close(); ended = true; saveGunXp(); audio.background(false);
       try { if (session) session.micOff(); talkTag.remove(); pingTag.remove(); for (const a of voiceEls.values()) a.srcObject = null; } catch (e) { /* already gone */ }
       try { loopH.stop(); } catch (e) { /* already stopped */ }
-      if (hiddenTick) hiddenTick.terminate();
+      if (hiddenTick) hiddenTick.terminate(); if (awayH) awayH.dispose(); if (awayOn) hud.banner('');
       try { document.exitPointerLock && document.exitPointerLock(); } catch (e) { /* not locked */ }
       if (mob) mob.destroy(); removeEventListener('keydown', onKey); removeEventListener('keyup', onKeyUp); removeEventListener('mousemove', onMove); removeEventListener('mouseup', onUp); removeEventListener('resize', resize);
       document.removeEventListener('pointerlockchange', onLock);

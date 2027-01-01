@@ -107,15 +107,59 @@ export function mobileControls(input, o = {}) {
   btn(row, '', 'buy', 'BUY'); btn(row, '', 'score', 'TAB', 'hold'); btn(row, '', 'menu', '❚❚');
   const row2 = document.createElement('div'); row2.className = 'row2'; root.appendChild(row2);
   btn(row2, '', 'prone', 'PRONE'); btn(row2, '', 'sprint', 'RUN', 'hold'); btn(row2, '', 'swap', 'SWAP'); btn(row2, '', 'nade', 'NADE'); btn(row2, '', 'use', 'USE', 'hold'); btn(row2, '', 'inspect', 'LOOK');
+  // the player's own layout (Settings > Arrange touch buttons): each moved button's middle as a share of the screen
+  const movable = { fire: root.querySelector('b.fire'), fire2: root.querySelector('b.fire2'), aim: root.querySelector('b.aim'), jump: root.querySelector('b.jump'), crouch: crouchB, reload: root.querySelector('b.reload'), row2 };
+  const place = (L) => { for (const [k, el] of Object.entries(movable)) { const at = L && L[k]; el.style.left = el.style.top = el.style.right = el.style.bottom = ''; if (!at) continue; const w = el.offsetWidth || SIZE[k][0], h = el.offsetHeight || SIZE[k][1]; Object.assign(el.style, placeStyle(at, w, h)); } };
+  place(cleanLayout(o.layout && o.layout()));
   let aiming = false;
   return {
+    movable, place,
     root,
     setAiming(on) { if (on !== aiming) { aiming = on; root.classList.toggle('aiming', on); } },
     setCrouch(on) { if (!on && t.buttons.has('crouch')) { t.buttons.delete('crouch'); crouchB.classList.remove('tog'); } },
     setSens(k) { sens.k = k; },
     style(size, alpha, left) { root.style.setProperty('--ks', String(size || 1)); root.style.opacity = String(alpha || 1); root.classList.toggle('lefty', !!left); },
     buzz,
-    show(on) { root.style.display = on ? '' : 'none'; resetTouches(); if (!on) { t.buttons.clear(); crouchB.classList.remove('tog'); } },
+    show(on) { root.style.display = on ? '' : 'none'; resetTouches(); if (!on) { t.buttons.clear(); crouchB.classList.remove('tog'); } else place(cleanLayout(o.layout && o.layout())); },   // (shown again after a menu: a layout arranged in the pause menu's settings takes effect)
     destroy() { document.body.classList.remove('kc-touch'); root.remove(); rot.remove(); css.remove(); t.buttons.clear(); t.active = false; document.removeEventListener('visibilitychange', onHide); removeEventListener('blur', resetTouches); removeEventListener('orientationchange', resetTouches); },
   };
+}
+
+// ---- the player's own button layout --------------------------------------------------------------------------------
+// Saved as { name: [x, y] }: the button's middle as a share of the screen's width and height (so it fits any phone),
+// clamped so every button stays whole on the screen. Only these can move; the top row (buy, score, pause) stays put.
+export const MOVABLE = ['fire', 'fire2', 'aim', 'jump', 'crouch', 'reload', 'row2'];
+const SIZE = { fire: [76, 76], fire2: [56, 56], aim: [52, 52], jump: [46, 46], crouch: [46, 46], reload: [44, 44], row2: [144, 94] };
+export function cleanLayout(L) {   // what comes out of storage is someone's text: known names, two numbers each, on the screen
+  const o = {}; if (!L || typeof L !== 'object') return o;
+  for (const k of MOVABLE) { const v = L[k]; if (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number' && Number.isFinite(x))) o[k] = [Math.min(0.98, Math.max(0.02, v[0])), Math.min(0.98, Math.max(0.02, v[1]))]; }
+  return o;
+}
+// inline style for a button whose middle sits at [x, y] (shares of the screen), kept whole inside it and off the notch
+export function placeStyle(at, w, h) {
+  const l = `clamp(env(safe-area-inset-left,0px), calc(${(at[0] * 100).toFixed(2)}% - ${w / 2}px), calc(100% - env(safe-area-inset-right,0px) - ${w}px))`, t = `clamp(env(safe-area-inset-top,0px), calc(${(at[1] * 100).toFixed(2)}% - ${h / 2}px), calc(100% - env(safe-area-inset-bottom,0px) - ${h}px))`;
+  return { left: l, top: t, right: 'auto', bottom: 'auto' };
+}
+// Settings > Arrange touch buttons: the controls over the menu, each movable one dragged where the thumb wants it. Done
+// saves (onDone(layout)), Reset puts the standard places back, Cancel leaves it as it was.
+export function touchLayoutEditor(saved, onDone, o = {}) {
+  const input = { touch: { active: false, buttons: new Set(), tapped: new Set(), move: { x: 0, y: 0 }, look: { dx: 0, dy: 0 } } };
+  const mc = mobileControls(input, { layout: () => saved, lefty: o.lefty }); mc.root.classList.add('kc-edit'); mc.style(o.size, 1, o.lefty && o.lefty());
+  const css = document.createElement('style'); css.textContent = `.kc-t.kc-edit{z-index:205;background:rgba(6,8,12,.55)}.kc-t.kc-edit b{outline:2px dashed rgba(242,163,58,.8);outline-offset:3px}.kc-t.kc-edit .row2{pointer-events:auto;outline:2px dashed rgba(242,163,58,.8);outline-offset:4px;border-radius:12px}
+  .kc-ebar{position:fixed;z-index:210;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);transform:translateX(-50%);display:flex;gap:8px;align-items:center;background:rgba(14,17,22,.92);border:1px solid #2c3442;border-radius:12px;padding:6px 8px;font:600 13px system-ui;color:#dfe6ee}
+  .kc-ebar button{min-width:64px;min-height:44px;border-radius:10px;border:0;font:700 14px system-ui;color:#fff;background:#253246}.kc-ebar button.ok{background:#f2a33a;color:#111}`;
+  document.head.appendChild(css);
+  const bar = document.createElement('div'); bar.className = 'kc-ebar'; bar.innerHTML = '<span>Drag a button to move it</span><button class="rs">Reset</button><button class="cx">Cancel</button><button class="ok">Done</button>'; document.body.appendChild(bar);
+  const L = cleanLayout(saved), mir = () => !!(o.lefty && o.lefty());
+  let drag = null;
+  const keyOf = (t) => { for (const [k, el] of Object.entries(mc.movable)) if (el === t || el.contains(t)) return k; return null; };
+  const down = (e) => { const k = keyOf(e.target); e.preventDefault(); e.stopPropagation(); if (!k) return; const el = mc.movable[k], r = el.getBoundingClientRect(); drag = { k, el, id: e.pointerId, dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2) }; try { el.setPointerCapture(e.pointerId); } catch (x) { /* fine */ } };
+  const move = (e) => { if (!drag || e.pointerId !== drag.id) return; e.preventDefault(); e.stopPropagation(); let x = (e.clientX - drag.dx) / innerWidth; const y = (e.clientY - drag.dy) / innerHeight; if (mir()) x = 1 - x; L[drag.k] = cleanLayout({ [drag.k]: [x, y] })[drag.k]; mc.place(L); };
+  const up = (e) => { if (drag && e.pointerId === drag.id) { e.stopPropagation(); drag = null; } };
+  mc.root.addEventListener('pointerdown', down, true); mc.root.addEventListener('pointermove', move, true); mc.root.addEventListener('pointerup', up, true); mc.root.addEventListener('pointercancel', up, true);
+  const had = document.body.classList.contains('kc-touch'), close = () => { mc.destroy(); if (had) document.body.classList.add('kc-touch'); bar.remove(); css.remove(); };   // (opened from the pause menu: the match's own controls keep their class)
+  bar.querySelector('.rs').onclick = () => { for (const k of Object.keys(L)) delete L[k]; mc.place(L); };
+  bar.querySelector('.cx').onclick = () => close();
+  bar.querySelector('.ok').onclick = () => { close(); onDone(cleanLayout(L)); };
+  return { close, layout: L };
 }
