@@ -644,6 +644,8 @@ function joinIndexed(list) { const out = new THREE.BufferGeometry(), n = list.re
   out.setIndex(new THREE.BufferAttribute(ix, 1)); return out; }
 
 // ---- the world built from a map ----------------------------------------------------------------------------------
+// the ten maps copied from another game: game-wide fixes only, never a look of their own (their roof undersides stay tiles, as live)
+export const COPIED = new Set(['dust', 'spaghettown', 'bazaar', 'overpants', 'nuke', 'ship', 'crust', 'yacht', 'range', 'town']);
 export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   const B = def.build();
   const { w, d, h, mat, flag } = B;
@@ -997,7 +999,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // near chunks first (call every frame with the camera): cheap, and it lets the GPU skip pixels hidden behind them
   const sortChunks = (cam) => { const p = cam.position; for (const c of chunks) { const s2 = c.geometry.boundingSphere; c.renderOrder = Math.floor(Math.max(0, Math.hypot(s2.center.x - p.x, s2.center.z - p.z) - s2.radius) / 4); } };
   // roofs over buildings (look only: walls are too tall to climb)
-  const roofM = worldMat('roof'), ceilM = worldMat('plaster', '^plaster');   // the underside of a tiled roof is a plaster ceiling (it was roof tiles from inside too). phone5: every tier: Performance / Potato (weak Android) showed the red-brown tiles overhead, read as stretched dark wood; one more draw where a map has plain roofs
+  const roofM = worldMat('roof'), ceilM = COPIED.has(def.id) ? null : worldMat('plaster', '^plaster');   // the underside of a tiled roof is a plaster ceiling (it was roof tiles from inside too). phone5: every tier: Performance / Potato (weak Android) showed the red-brown tiles overhead, read as stretched dark wood; one more draw where a map has plain roofs. phone6: not on the ten copied maps, whose roofs live showed as dark red tiles from below too (Nuke's alcove went flat plaster)
   const roofMats = new Map(), roofMat = (rm) => roofMats.get(rm) || (roofMats.set(rm, own[own.push(worldMat(rm, '^' + rm)) - 1]), roofMats.get(rm));   // one material per named roof kind (it was one per roof)
   const roofParts = new Map(), roofLog = [], roofs = B.roofs || [], covered = (r) => !r[5] && roofs.some((o) => o[5] && o[5] !== 'roof' && o[0] === r[0] && o[1] === r[1] && o[2] === r[2] && o[3] === r[3] && o[4] === r[4]);
   for (const R of roofs) {

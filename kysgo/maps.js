@@ -598,6 +598,7 @@ function club() {
   for (let z = 10; z <= 18; z += 2) B.prop('stool', 44.6, z + 0.5);
   B.sky = 0x140a1e; B.fog = 0x2a1434; B.sunColor = 0xffc8f0; B.amb = [0xf4c0f4, 0x7a4a80]; B.sunDir = [0.3, 0.8, 0.2]; B.sunI = 1.7; B.ambI = 2.1; B.fogNear = 18; B.fogFar = 80;
   B.photo = 'night'; B.photoTint = [0.55, 0.62, 0.95];   // the real sky over it (sky_<name>_*.jpg)
+  B.photos = { '^plaster': ['ceiling', 2.4] };   // phone6: a smoke-stained suspended ceiling (the plain plaster read as one flat pink lid at phone size)
   B.wet = 3.4;   // screen-space reflections: a polished dance floor
   return B;
 }
