@@ -23,4 +23,7 @@ export default async function final1() {
   check('the twill\'s normal fades once a pixel spans a third of a rib (moire on the crown)', /16\.0 \* max\(length\(dFdx\(vNormalMapUv\)\), length\(dFdy\(vNormalMapUv\)\)\)/.test(C) && /\|capTwill/.test(C));
   console.log('final1: grey growth');
   check('grey growth: points anywhere in their cell and of mixed sizes; once too small to draw, dark and pale go into one haze colour (the dark cells made an even dot grid at 1-1.5 m)', /\* 0\.7 \+ 0\.15\)\) \/ \(0\.75 \+ 0\.5 \* fract\(sh \* 5\.1\)\)/.test(P) && /mix\(step\(0\.12, fract\(sh \* 31\.7\)\), 0\.88, smoothstep\(0\.9, 2\.2, sw\)\)/.test(P));
+  console.log('final1: Beta\'s collar');
+  { const B = readFileSync(new URL('../../tools/people/build.mjs', import.meta.url), 'utf8'), Pm = readFileSync(new URL('../../tools/people/people.mjs', import.meta.url), 'utf8');
+    check('openAll: every free edge of a garment counts as an opening, so the skin under its edge stays (the tucked tee\'s folded collar took the neck away above it); woman_tee uses it', /if \(over && !it\.openAll\) rim\.delete\(i\);/.test(B) && /toigo_basic_tucked_t-shirt', 0\.3\), tucked: true, openAll: true/.test(Pm)); }
 }
