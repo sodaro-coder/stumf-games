@@ -2784,6 +2784,7 @@ export default function start({ cfg, E, N, smoke }) {
       if (precip) precip.update(cam, dt);   // rain / snow around the camera
       envFx.update(W, cam, dt, gfx.tier, scene, LIGHT);   // wind on the plants, dust in the light (weather.js)
       tickDecoys(dt);
+      LIGHT.ambK.value.w = gfx.bodyRim;   // the bodies' outline sheen follows the composite (Auto can switch it without a new world)
       if (!draw) { /* capped: the picture already on screen stays */ }
       else if (postOn()) {
         const rt = postTarget(); renderer.setRenderTarget(rt);
