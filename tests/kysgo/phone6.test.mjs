@@ -18,4 +18,7 @@ export default async function () {
   check('the club ceiling is the painted suspended-ceiling set (not flat plaster)', (MAPS.club.build().photos || {})['^plaster'] && MAPS.club.build().photos['^plaster'][0] === 'ceiling');
   { const src = readFileSync(new URL('world.js', K), 'utf8'), l = src.split('\n').find((x) => x.includes('vec3 env = mix(gndCol')), i = src.indexOf(l), nx = src.slice(i, src.indexOf('\n', src.indexOf('\n', i) + 1));
     check('the sky reflected in smooth ground is dimmed in shade and under cover (pale blotches on shaded asphalt)', /col \+= env \* Fv[^;]*mix\(0\.25, 1\.0, vis\)[^;]*min\(1\.0, gi\)/.test(nx)); }
+  { const src = readFileSync(new URL('dress.js', K), 'utf8');
+    check('dressing boxes scale each face by its own size (a long dado no longer squeezes its texture into sideways streaks)', /su = \[sz, sz, sx, sx, sx, sx\], sv = \[sy, sy, sz, sz, sy, sy\]/.test(src) && !/big = Math\.max\(sx, sy, sz\)/.test(src));
+    const ph = MAPS.hospital.build().photos; check('the hospital dado is painted plaster (the scan set the walls already load, tinted green)', ph.green && ph.green[0] === 'sc_plaster' && ph.plaster[0] === 'sc_plaster'); }
 }
