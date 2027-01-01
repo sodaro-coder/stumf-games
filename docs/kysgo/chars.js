@@ -36,10 +36,13 @@ function loadSoldierFar() { return FARP || (FARP = modelManifest().then((man) =>
 // (menu pictures never trigger the big download)
 // a step down: the real soldiers' textures leave the GPU (they upload again if a soldier still wears them)
 export function releaseSoldiers() { for (const t of ['hi', 'lo']) for (const m of Object.values(MODELS[t])) if (m) m.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap']) if (o.material[k]) o.material[k].dispose(); }); }
-export function loadChars(hq) {
+// lightFirst (phones): the light soldier and the far level first (2.6 MB, not 11), so a match on a phone line shows real
+// soldiers seconds sooner; the full one waits for loadSoldierFull(), which game.js calls once the match is drawing
+export const loadSoldierFull = () => loadSoldierModels('hi');
+export function loadChars(hq, lightFirst = false) {
   if (!P) P = Promise.all([fetch('chars.json').then((r) => (r.ok ? r.json() : null)), fetch('chars.bin').then((r) => (r.ok ? r.arrayBuffer() : null))])
     .then(([j, b]) => { D = j && b ? build(j, b) : null; return D; }).catch(() => null);
-  if (hq !== undefined) loadSoldierModels(hq ? 'hi' : 'lo').then(() => { if (hq) loadSoldierModels('lo'); loadSoldierFar(); });   // High and up: the light one too, for soldiers far away; every tier: the far geometry
+  if (hq !== undefined) { if (hq && lightFirst) loadSoldierModels('lo').then(() => loadSoldierFar()); else loadSoldierModels(hq ? 'hi' : 'lo').then(() => { if (hq) loadSoldierModels('lo'); loadSoldierFar(); }); }   // High and up: the light one too, for soldiers far away; every tier: the far geometry
   return P;
 }
 // a working copy of a loaded model: its own bones, the skinned mesh bound to them; geometry and material shared

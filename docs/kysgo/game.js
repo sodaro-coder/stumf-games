@@ -35,7 +35,7 @@ import { createPrints } from './prints.js';
 import { Particles, textPop, skyDome, funnyKey, inspectStyle, INSPECT_SOUND, applyInspect, KILL_FX } from './fx.js';
 import { itemInfo, AGENT_BY_ID, AGENTS, ITEM_BY_ID, EMOTE_BY_ID, skinSound, isMythic } from './skins.js';
 import { ATTACH, XP_RULES, gunLevel, unlocksAt } from './guns.js';
-import { releaseSoldiers, loadChars, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, personLevel, peopleRank, personPick, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
+import { releaseSoldiers, loadChars, loadSoldierFull, charsReady, makeSoldier, poseSoldier, soldierEvent, setGear, soldierModelsV, soldierLOD, personLevel, peopleRank, personPick, cutPiece, setRagdolls, ragdollStats, ragdollLose, civLook, suitLook, armColours, soldierShove } from './chars.js';
 import { ragdollPush } from './ragdoll.js';
 import { releaseRealGuns, REAL_GUN, realGunFile, setTpGun, makePlayer, posePlayer, makeGun, makeFingerGun, makeKnife, makeGrenade, makeBomb, makeProp, skinTexture, lam, basic, setModelQuality, animateGlow, flareGlow, fireFlash } from './models.js';
 import { setModelTexTier, placeModels, releaseLoaded, model as propModel } from './glb.js';
@@ -461,11 +461,12 @@ export default function start({ cfg, E, N, smoke }) {
     // detail within and beyond a distance; a phone takes the mid and the low one). pGen is in every rig's key: when the tier
     // changes or the people are released, the rigs are built again from what the new tier loads. A person that has not
     // arrived (or cannot be fetched) is drawn as the built body meanwhile.
+    let fullAsked = false, fullWait = 0;   // (phones: whether the full soldier files have been asked for yet; frames drawn since the card went)
     let pGen = 0, peoOf = null, peoV = null; const pAsked = new Set(), peo = () => { if (peoOf !== P.people) { peoOf = P.people; peoV = P.people ? (gfx.mobile ? { near: Math.max(1, P.people.near), far: 2, at: P.people.at, full: P.people.full || 4 } : P.people) : null; } return peoV; };   // (worked out once for a profile: this is asked for every soldier every frame)
     const needPerson = (n, lv) => { const k = n + '|' + lv; if (pAsked.has(k)) return; pAsked.add(k); loadPerson(n, lv).then((ok) => { if (ok) pAsked.delete(k); }); if (lc && lc.open) lc.track('People', loadPerson(n, lv)); };   // (the second call is the same download: people.js keeps one promise per person and level)   // (asked once; a failed download is not asked for every frame)
     const dropPeople = () => { pGen++; pAsked.clear(); releasePeople(); const pp = peo(); setThumbPeople(pp ? pp.near : null); };
     setThumbPeople(peo() ? peo().near : null);
-    if (P.chars) { const c = loadChars(P.hqModels ? true : undefined); if (lc) lc.track('Soldiers', c); }   // the real soldiers: Medium and up only
+    if (P.chars) { const c = loadChars(P.hqModels ? true : undefined, gfx.mobile); if (lc) lc.track('Soldiers', c); }   // a phone: the light soldiers first, the full ones once the match is drawing (below)   // the real soldiers: Medium and up only
     // free every other WebGL context first (menu backdrop, map and item pictures): browsers cap how many can exist
     try { if (shotR) { shotR.dispose(); shotR.forceContextLoss(); shotR = null; } } catch (e) { shotR = null; }
     try { releaseThumbs(); } catch (e) { /* none */ }
@@ -621,7 +622,10 @@ export default function start({ cfg, E, N, smoke }) {
             vec2 px = 1.0 / res; vec3 n = comp(vUv + vec2(0.0, px.y)), s2 = comp(vUv - vec2(0.0, px.y)), e = comp(vUv + vec2(px.x, 0.0)), w2 = comp(vUv - vec2(px.x, 0.0));
             vec3 c0 = comp(vUv), mn = min(c0, min(min(n, s2), min(e, w2))), mx = max(c0, max(max(n, s2), max(e, w2)));
             #ifdef SHARP_K
-            vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0)), wgt = -amp * SHARP_K;
+            // phones: a texel-sized speck (camouflage print, brick and concrete grit) differs from all four neighbours at once, its
+            // laplacian 3-4x its local range; an edge or a thin line reaches 1-2x. The specks are left as they are, edges keep the full amount
+            float busy = abs(dot(n + s2 + e + w2 - 4.0 * c0, vec3(0.2126, 0.7152, 0.0722))) / max(dot(mx - mn, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+            vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0)), wgt = -amp * SHARP_K * (1.0 - smoothstep(SHARP_LO, SHARP_HI, busy));
             #else
             vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0)), wgt = -amp * 0.16;
             #endif
@@ -715,7 +719,8 @@ export default function start({ cfg, E, N, smoke }) {
       Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75, P.gunFar); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
       if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); dropPeople(); } else setThumbPeople(peo() ? peo().near : null);   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
       applyTier.done = true;
-      if (P.chars) loadChars(P.hqModels ? true : undefined);   // a step down from Ultra swaps the 2K soldiers for the 1K ones
+      if (P.hqModels) loadArms('hi');   // (a tier that became one with real models after the start: an Android phone's GPU named in probe(), an integrated desktop GPU)
+      if (P.chars) { loadChars(P.hqModels ? true : undefined, gfx.mobile); if (gfx.mobile && P.hqModels && fullAsked) loadSoldierFull(); }   // a step down from Ultra swaps the 2K soldiers for the 1K ones
       post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0;
       if (!P.post) freePost();   // a tier that draws straight to the screen gives the full-size picture buffers back (about 50 MB at 1080p, estimated)
       if (dsh) { dsh.dispose(); dsh = null; }
@@ -2742,6 +2747,7 @@ export default function start({ cfg, E, N, smoke }) {
         const yw = cam.rotation.y, lx = sunDir[0], lz = sunDir[2], c = Math.cos(-yw), s2 = Math.sin(-yw); vmSun.position.set(lx * c + lz * s2, sunDir[1], -lx * s2 + lz * c);
       }
       if (W) W.sortChunks(cam);
+      if (!fullAsked && W && (!lc || !lc.open) && ++fullWait > 90) { fullAsked = true; if (P.chars && P.hqModels && gfx.mobile) loadSoldierFull(); }   // a phone: the full soldiers (8-9 MB) start 1.5 s after the card has gone, behind everything the first frames need
       if (culler) culler.update(cam.position, (x, z) => W.groundAt(x, z, cam.position.y));
       if (W.models && (pmT -= dt) <= 0) { pmT = 0.25; W.models.userData.update(cam.position.x, cam.position.z); }   // real props: full detail near, light far
       if (dsh && W && draw) {   // the player shadow map: on High and below every soldier casts with his light mesh

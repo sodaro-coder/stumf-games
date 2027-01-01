@@ -625,6 +625,11 @@ function faceSub(g, ranges) { const ix = g.index.array, out = new THREE.BufferGe
 function joinGeos(list) { const gs = list.map((g) => (g.index ? g.toNonIndexed() : g)), out = new THREE.BufferGeometry(), n = gs.reduce((a, g) => a + g.attributes.position.count, 0);
   for (const [k, at] of Object.entries(gs[0].attributes)) { if (!gs.every((g) => g.attributes[k])) continue; const sz = at.itemSize, arr = new at.array.constructor(n * sz); let o = 0; for (const g of gs) { arr.set(g.attributes[k].array, o); o += g.attributes[k].array.length; } out.setAttribute(k, new THREE.BufferAttribute(arr, sz, at.normalized)); }
   gs.forEach((g, i) => { if (g !== list[i]) g.dispose(); }); return out; }
+// the same, keeping an index (the world's quads share corners: a third fewer vertices than unrolled); every geometry must have every attribute of the first
+function joinIndexed(list) { const out = new THREE.BufferGeometry(), n = list.reduce((a, g) => a + g.attributes.position.count, 0), ni = list.reduce((a, g) => a + (g.index ? g.index.count : g.attributes.position.count), 0), ix = n > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  for (const [k, at] of Object.entries(list[0].attributes)) { const sz = at.itemSize, arr = new at.array.constructor(n * sz); let o = 0; for (const g of list) { arr.set(g.attributes[k].array, o); o += g.attributes[k].array.length; } out.setAttribute(k, new THREE.BufferAttribute(arr, sz, at.normalized)); }
+  let o = 0, v = 0; for (const g of list) { const c = g.attributes.position.count; if (g.index) for (let i = 0; i < g.index.count; i++) ix[o++] = g.index.array[i] + v; else for (let i = 0; i < c; i++) ix[o++] = i + v; v += c; }
+  out.setIndex(new THREE.BufferAttribute(ix, 1)); return out; }
 
 // ---- the world built from a map ----------------------------------------------------------------------------------
 export function buildWorld(E, def, scene, quality = 1, opt = {}) {
@@ -650,12 +655,13 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // geometry is bucketed per material AND per 16 m tile (the PVS tile, pvs.js): tiles off screen or behind walls are
   // skipped, and near chunks draw first so hidden surfaces behind them are rejected cheaply
   // (merged in 2×2 PVS tiles: a quarter of the draw calls; a chunk shows when any of its tiles is visible)
-  const T = PVS_TILE * (opt.chunkTiles || 2), tileOf = (x, z) => Math.max(0, Math.floor(x / T)) + Math.max(0, Math.floor(z / T)) * 64;
+  // (phones bucket by bigger tiles, opt.chunkTiles; the greedy runs below still break every 32 m, so the walls and the dressing placed along them are the same everywhere)
+  const T = PVS_TILE * 2, TC = PVS_TILE * (opt.chunkTiles || 2), tileOf = (x, z) => Math.max(0, Math.floor(x / TC)) + Math.max(0, Math.floor(z / TC)) * 64;
   const geo = new Map(), areaM = new Float64Array(MAT_LIST.length);   // areaM: m2 drawn per material (decides which photo sets get the full size)
   const quad = (m, a, b, c, dd, uvs, e0 = 0, e1 = 0) => {   // e0, e1: a wall's height at its two ends (the first two corners are its foot)
     areaM[m] += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * Math.hypot(dd[0] - a[0], dd[1] - a[1], dd[2] - a[2]);
     const key = m * 10000 + tileOf((a[0] + c[0]) / 2, (a[2] + c[2]) / 2);
-    let g = geo.get(key); if (!g) geo.set(key, (g = { m, pos: [], uv: [], idx: [], edge: [] }));
+    let g = geo.get(key); if (!g) geo.set(key, (g = { m, k0: key, pos: [], uv: [], idx: [], edge: [] }));
     const base = g.pos.length / 3;
     g.pos.push(...a, ...b, ...c, ...dd); g.uv.push(...uvs);
     if (e0 > 0 || e1 > 0) g.edge.push(4 - e0, 4, 4 - e1, 4, 4, 4 - e1, 4, 4 - e0); else g.edge.push(0, 0, 0, 0, 0, 0, 0, 0); g.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -958,7 +964,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   const matCache = new Map(), matFor = (k) => { if (!matCache.has(k)) matCache.set(k, k === 'glassdark' ? fastMat({ color: 0x1c2328, macro: false }) : k === 'glasswarm' || k === 'glasssky' ? glowGlass(k) : k.includes(':') ? worldMat(...k.split(':')) : worldMat(k)); return matCache.get(k); };   // 'snow:slush': a surface drawn with the map's B.photos.slush (its own tint), behaving as snow
   // interior.js windows: lit from inside after dark (the room's lamp colour, seen from out of doors), or the day's sky seen from inside
   const glowGlass = (k) => { const lc = B.lampColor || [1, 0.78, 0.5], c = k === 'glasswarm' ? new THREE.Color(lc[0] * 0.9, lc[1] * 0.75, lc[2] * 0.6) : new THREE.Color(B.fog ?? 0xc8d4e0).multiplyScalar(0.95); const m = new THREE.MeshBasicMaterial({ color: c }); own.push(m); return m; };
-  const chunks = [];
+  const chunks = [], joinQ = new Map();
   const addChunk = (bg, k) => { bg.computeBoundingSphere(); bg.computeBoundingBox(); const mesh = new THREE.Mesh(bg, matFor(k)); mesh.matrixAutoUpdate = false; group.add(mesh); chunks.push(mesh); };
   for (const g of geo.values()) {
     const bg = new THREE.BufferGeometry();
@@ -967,9 +973,13 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     if (wxOn && !headless) bg.setAttribute('edge', new THREE.Float32BufferAttribute(g.edge, 2));
     bg.setIndex(g.idx); bg.computeVertexNormals();
     if (lampV) bg.setAttribute('vlamp', vLamp(g.pos, 4));
-    addChunk(bg, MAT_LIST[g.m]);
+    if (opt.joinChunks) { const k2 = MAT_LIST[g.m] + '|' + (g.k0 % 10000); (joinQ.get(k2) || joinQ.set(k2, []).get(k2)).push(bg); } else addChunk(bg, MAT_LIST[g.m]);
   }
-  for (const [key, list] of extra) { const mg = mergeGeos(list); if (lampV) mg.setAttribute('vlamp', vLamp(mg.attributes.position.array, 3)); addChunk(mg, key.split('|')[0]); list.forEach((g) => g.dispose()); }
+  for (const [key, list] of extra) { const mg = mergeGeos(list); if (lampV) mg.setAttribute('vlamp', vLamp(mg.attributes.position.array, 3)); list.forEach((g) => g.dispose());
+    if (opt.joinChunks) { if (wxOn && !headless) mg.setAttribute('edge', new THREE.Float32BufferAttribute(new Float32Array(mg.attributes.position.count * 2), 2)); (joinQ.get(key) || joinQ.set(key, []).get(key)).push(mg); } else addChunk(mg, key.split('|')[0]); }
+  // phones (opt.joinChunks): a material's surfaces and its set dressing in the same tile are one draw, not two (the dressing has no
+  // wall-edge heights: zeros, which is what the shader reads where the attribute is missing anyway)
+  for (const [key, list] of joinQ) { if (list.length === 1) { addChunk(list[0], key.split('|')[0]); continue; } const j = joinIndexed(list); list.forEach((x) => x.dispose()); addChunk(j, key.split('|')[0]); }
   // near chunks first (call every frame with the camera): cheap, and it lets the GPU skip pixels hidden behind them
   const sortChunks = (cam) => { const p = cam.position; for (const c of chunks) { const s2 = c.geometry.boundingSphere; c.renderOrder = Math.floor(Math.max(0, Math.hypot(s2.center.x - p.x, s2.center.z - p.z) - s2.radius) / 4); } };
   // roofs over buildings (look only: walls are too tall to climb)

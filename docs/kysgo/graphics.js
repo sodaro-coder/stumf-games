@@ -110,13 +110,20 @@ export const XBOX_BOOSTS = [{ maxPx: 2560 * 1440 }, { ssao: true }];
 // low level with only the two nearest allowed the full body (at 683 lines a mid or low body is as many pixels tall as the
 // full one shows detail for), and the light gun mesh from 7 m. A player's own single settings still win (withOverrides).
 // Nothing here was measured on a phone: the frame cost was counted in the software rig (phone-audit.md).
+// Sharpening (phone3): 0.2 tripled the texel-level grit on camouflage, asphalt and brick (mean laplacian in rig crops 5 -> 14)
+// while edges gained nothing (CAS already holds back at high contrast); now 0.12, and none on a lone speck (game.js SHARP_LO/HI).
+// The world is bucketed in 128 m chunks (chunkTiles 8: a material is one draw for the whole of most maps, where desktop
+// keeps 32 m chunks that frustum and visibility culling can drop) and a material's set dressing joins its surfaces
+// (joinChunks). Rig, three maps at phone size: world draws less than half, scene triangles +15-30% (vertex work is cheap
+// next to a draw call in a phone browser: an estimate, not measured on a phone). The picture is the same (phone3_NOTES.txt).
 // the frame cap: draw this screen frame or keep the last picture up. At a 60 cap a 60 Hz screen's frames arrive 14-19 ms
 // apart (timer jitter) and the old 2 ms slack skipped some of them: a dropped frame on a phone that was already at 60
 export function capStep(acc, dt, cap) { const T = 1 / cap; acc += dt; if (acc + dt / 2 < T) return { acc, draw: false }; return { acc: Math.min(Math.max(-dt / 2, acc - T), T), draw: true }; }   // (drawn when now is nearer the cap's period than the next frame would be; at most half a frame of debt carried)
 export const PHONE_FPS = 60;   // (Frame cap 'As the profile' on a phone or tablet; 'None' lifts it, '30 fps' halves it for long sessions)
 export const PHONE_TUNE = {
-  high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.2, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
-  medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.2, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
+  high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.12, chunkTiles: 8, joinChunks: true, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
+  medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.12, chunkTiles: 8, joinChunks: true, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
+  low: { chunkTiles: 8, joinChunks: true }, potato: { chunkTiles: 8, joinChunks: true },   // (the light tiers keep their own pixels and looks: only the world's chunks, as above)
 };
 // ---- single settings a player can change on top of whichever profile is in use (Settings > Graphics details) ---------
 // Each is saved with the game's other settings under its key. The first value of a list means "as the profile says".
@@ -176,6 +183,16 @@ export const afterCrash = (quality, tier) => { const q = +quality || 0; if (!q) 
 export const tierOf = (q) => { for (const k in EXTRA) if (Math.abs(EXTRA[k] - q) < 0.01) return k; let best = 0; QSTEPS.forEach((s, i) => { if (Math.abs(s - q) < Math.abs(QSTEPS[best] - q)) best = i; }); return TIERS[best]; };
 
 // desktop / mini-PC integrated graphics (shared memory): AMD APUs (Vega 3/6/8, "AMD Radeon(TM) Graphics"), Intel UHD/Iris/HD
+// ANDROID: the GPU name the browser reports (WEBGL_debug_renderer_info; Chrome may wrap it in "ANGLE (Qualcomm, Adreno (TM) 740, ...)").
+// 'high': flagship GPUs of 2022 on (Snapdragon 8 Gen 1+ Adreno 730-750 and 8xx, Mali-G715/G720/G925 and every Immortalis, Samsung
+// Xclipse 920+), about an A15-A16 iPhone's class by published benchmarks (not measured here); 'medium': the year or two before
+// (Adreno 640-725, Mali-G77/G78/G710 and G610-G615). Anything else, or no name, stays on Performance at 0.75x as live.
+export function androidGpuTier(r) {
+  const s = String(r || '');
+  if (/Adreno[^0-9]{0,12}(7[3-9]\d|[89]\d\d)\b|Immortalis|Mali-G(715|72\d|92\d)\b|Xclipse 9[2-9]\d/i.test(s)) return 'high';
+  if (/Adreno[^0-9]{0,12}(6[4-9]\d|7[0-2]\d)\b|Mali-G(7[78]|710|61\d)\b/i.test(s)) return 'medium';
+  return null;
+}
 export const isIntegrated = (r) => /Radeon\(TM\) (Vega \d+ )?Graphics|Radeon Vega \d|Vega \d+ Graphics|AMD Radeon Graphics|Intel.*(UHD|Iris|HD) Graphics/i.test(String(r || ''));
 // iOS / iPadOS major version (0 = not Apple touch). iPads ask for the desktop site (Macintosh + touch); Safari 26
 // freezes the OS number in the UA at 18, so the larger of the OS and Safari version numbers is taken.
@@ -191,7 +208,7 @@ export class GraphicsSettingsManager {
     this.auto = !setting;
     const nav = env.navigator || (typeof navigator !== 'undefined' ? navigator : {});
     this.xbox = /Xbox/i.test(nav.userAgent || '');   // Edge on Xbox (Series X or S: the UA does not say which reliably): its own profile and Auto ladder
-    this.iosVer = iosVersion(nav); this.ios = this.iosVer > 0; this.iphone = /iPhone|iPod/.test(nav.userAgent || ''); this.phone = /Mobi|Android/i.test(nav.userAgent || ''); this.mobile = this.ios || this.phone; this.hq = true;
+    this.iosVer = iosVersion(nav); this.ios = this.iosVer > 0; this.iphone = /iPhone|iPod/.test(nav.userAgent || ''); this.phone = /Mobi|Android/i.test(nav.userAgent || ''); this.mobile = this.ios || this.phone; this.android = /Android/i.test(nav.userAgent || '') && !this.xbox; this.hq = true;
     this.ov = cleanGfx(env.overrides); this.custom = isCustomGfx(this.ov);   // the player's single settings (game.js passes its saved settings)
     this.trim = false;   // textures cut for memory (overBudget / trimTextures), for this visit only
     this.boost = 0; this.scaleCeil = Infinity; this.wantScale = null; this.climb = { bad: 0, good: 0, lock: 0, back: 60, since: -1e9, ceilUntil: 0 };
@@ -260,6 +277,10 @@ export class GraphicsSettingsManager {
     } catch (e) { this.gpu = ''; }
     const nav = typeof navigator !== 'undefined' ? navigator : {};
     this.igpu = isIntegrated(this.gpu) && !this.xbox && !/Mobi|Android|iPhone|iPad/i.test(nav.userAgent || '');   // (the console's AMD chip must not be sent to High as a mini PC's would)
+    // an Android phone with a strong GPU starts on the phone fit of High or Medium with the real models and people, once (Auto
+    // steps it down from there on measured frames, and remembers); a weak or unnamed one stays on Performance at 0.75x
+    this.agpu = this.android ? androidGpuTier(this.gpu) : null;   // (this.android: from the user agent the constructor was given)
+    if (this.auto && this.agpu && store.get('cs:and1') !== '1') { store.set('cs:and1', '1'); const q = QSTEPS[this.agpu === 'high' ? 3 : 2]; store.set('cs:autoq', String(q)); if (this.tier !== tierOf(q)) this.set(q, true); }
     if (this.auto && this.igpu && store.get('cs:igpu') !== '1') { store.set('cs:igpu', '1'); store.set('cs:autoq', String(QSTEPS[3])); if (this.tier !== 'high') this.set(QSTEPS[3], true); }
     return this;
   }
@@ -293,7 +314,7 @@ export class GraphicsSettingsManager {
   // everything buildWorld needs to compile a map for this tier
   worldOpts() {
     const p = this.p;
-    return { quality: p.q, texSize: p.texSize, nmSize: p.nmSize, normalMaps: p.normalMaps, detail: p.detail, macro: p.macro, dress: p.dress, realProps: p.dress, nearestMip: p.nearestMip,
+    return { chunkTiles: p.chunkTiles, joinChunks: !!p.joinChunks, quality: p.q, texSize: p.texSize, nmSize: p.nmSize, normalMaps: p.normalMaps, detail: p.detail, macro: p.macro, dress: p.dress, realProps: p.dress, nearestMip: p.nearestMip,
       aniso: this.aniso, bakeK: p.bakeK, probes: p.probes, dynShadows: p.shadows ? p.shadows.cascades.length : 0, pcf: p.shadows ? p.shadows.pcf : 0 };
   }
   // the HDR target's options (MSAA samples, depth texture for SSAO)
@@ -306,7 +327,7 @@ export class GraphicsSettingsManager {
   postDefines() {
     const p = this.p, d = {};
     if (this.tier === 'ultra' && this.hq) d.ULTRA_HQ = '';
-    if (p.bloom) d.BLOOM = ''; if (p.grade) d.GRADE = ''; if (p.ssao) d.SSAO = ''; if (p.ssr) { d.SSR = ''; d.SSR_STEPS = String(this.mobile ? Math.min(24, p.ssr) : p.ssr); } if (p.fxaa) d.FXAA = ''; if (p.sharpen && !d.ULTRA_HQ) { d.SHARPEN = ''; d.SHARP_K = p.sharpen.toFixed(3); }
+    if (p.bloom) d.BLOOM = ''; if (p.grade) d.GRADE = ''; if (p.ssao) d.SSAO = ''; if (p.ssr) { d.SSR = ''; d.SSR_STEPS = String(this.mobile ? Math.min(24, p.ssr) : p.ssr); } if (p.fxaa) d.FXAA = ''; if (p.sharpen && !d.ULTRA_HQ) { d.SHARPEN = ''; d.SHARP_K = p.sharpen.toFixed(3); d.SHARP_LO = (p.sharpLo ?? 1).toFixed(2); d.SHARP_HI = (p.sharpHi ?? 2.5).toFixed(2); }
     return d;
   }
   // the rungs Auto walks on this device: the five tiers, or the console's own (Xbox Optimized on top)
