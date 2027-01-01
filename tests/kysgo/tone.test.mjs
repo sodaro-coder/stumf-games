@@ -14,3 +14,9 @@ export default async function tone() {
   check('the fair-skin sun term darkens all three colours alike (it took 20% of green and 30% of blue: a flat orange face)', (P.match(/fair \* vec3\(-0\.1\)/g) || []).length === 2 && !/vec3\(-0\.05, -0\.2, -0\.3\)/.test(P));
   check('on fair skin red, green and blue spread past the terminator closer together, in the parts and in the joined level', (P.match(/mix\(vec3\(0\.2, 0\.1, 0\.06\), vec3\(0\.17, 0\.13, 0\.11\), fair\)/g) || []).length === 2 && (P.match(/mix\(vec3\(0\.85, 0\.66, 0\.58\), vec3\(0\.9, 0\.7, 0\.62\), fair\)/g) || []).length === 2);
 }
+export async function knees() {
+  console.log('tone: trouser creases round the leg');
+  const P = src('people.js');
+  check('trousers keep the leg\'s middle at the knee in their fold values (T is unused for them)', /nm === 'legs' && L\[3\] === 1\) \{ const kz = L\[1\]/.test(P) && /T\[0\] = sx \/ n; T\[1\] = sy \/ n;/.test(P));
+  check('the knee and hem creases turn with the angle round the leg (wl), not round the body\'s middle (even rings on the padded suits)', /float wl = pFold\.w > 0\.0 \|\| pFold\.x < 0\.5 \? wa : atan\(p\.y - pFold\.y, ax - pFold\.x\)/.test(P) && /sin\(p\.z \* 1\.25 \+ 2\.0 \* sin\(wl \* 2\.0/.test(P) && /sin\(p\.z \* 1\.7 \+ 1\.6 \* sin\(wl \* 3\.0/.test(P));
+}

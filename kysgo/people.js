@@ -79,8 +79,9 @@ const FOLD_H = `float pFoldH(vec3 p) {
 	if (pFold2.w > 0.5 && pFold2.w < 1.5) {   // trousers: pulled from the crotch out to the hips and down the thigh, creased round the knee, stacked on the shoe
 		vec2 d = vec2(ax, p.z - pFold2.x); float r = length(d) + 0.001, ph = atan(d.y, d.x);
 		h += sin(ph * 8.0 + 1.1 * sin(r * 0.4 + p.y * 0.2)) * exp(-r / 11.0) * smoothstep(1.5, 5.0, r) * (pFold.w > 0.0 ? 1.0 - smoothstep(pFold2.x + 5.0, pFold2.x + 11.0, p.z) : 1.0) * 0.45;   // (under a jacket the pull stops at its hem)
-		if (pFold2.y > 0.5) { h += sin(p.z * 1.25 + 2.0 * sin(wa * 2.0 + p.z * 0.3)) * exp(-pow((p.z - pFold2.y) / 5.5, 2.0)) * (0.6 + 0.4 * sin(wa * 3.0 + 0.5)) * 0.42;
-			h += sin(p.z * 1.7 + 1.6 * sin(wa * 3.0 - p.z * 0.4)) * exp(-pow((p.z - pFold2.z - 3.5) / 4.5, 2.0)) * 0.5; } }
+		float wl = pFold.w > 0.0 || pFold.x < 0.5 ? wa : atan(p.y - pFold.y, ax - pFold.x);   // the angle round the leg itself (pFold.xy: the leg's middle at the knee; trousers alone). Round the body's middle it hardly changes across a leg, so the knee and hem creases came out as even rings one under the other (worst on the padded suits' wide legs)
+		if (pFold2.y > 0.5) { h += sin(p.z * 1.25 + 2.0 * sin(wl * 2.0 + p.z * 0.3) + 0.9 * sin(wl * 5.0 + 1.7)) * exp(-pow((p.z - pFold2.y) / 5.5, 2.0)) * (0.6 + 0.4 * sin(wl * 3.0 + 0.5)) * 0.42;
+			h += sin(p.z * 1.7 + 1.6 * sin(wl * 3.0 - p.z * 0.4) + 0.8 * sin(wl * 2.0 + 0.6)) * exp(-pow((p.z - pFold2.z - 3.5) / 4.5, 2.0)) * (0.65 + 0.35 * sin(wl * 4.0 + 2.2)) * 0.5; } }
 	if (pFold2.w > 1.5) h += sin(wa * 13.0 + 1.4 * sin(p.z * 0.13 + wa * 2.0)) * (0.55 + 0.35 * sin(wa * 5.0 + 1.0)) * (1.0 - smoothstep(pFold2.x - 14.0, pFold2.x, p.z)) * 0.85;   // a skirt: gathers that hang from the waist and deepen toward the hem
 	return h;
 }
@@ -211,6 +212,7 @@ function foldOf(P, part) {   // [top: half width at the chest, armpit height, wa
     if (nm === 'dress') { let wz = zb + 0.6 * (z1 - zb), wm = 1e9; for (let k = 0; k < 12; k++) { const za = zb + (0.45 + 0.03 * k) * (z1 - zb); let w = 0; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i + 2] - za) < 1.5 && Math.abs(a[i]) < 30) w = Math.max(w, Math.abs(a[i])); if (w > 0 && w < wm) { wm = w; wz = za; } } L[0] = wz; L[3] = 2; z0 = wz - 4; }   // (a dress is narrowest at its waist)
     if (nm !== 'legs') { let wT = 0; for (let i = 0; i < a.length; i += 3) if (a[i + 2] > z0 && a[i + 2] < z0 + 0.4 * (z1 - z0)) wT = Math.max(wT, Math.abs(a[i])); let zA = 1e9; for (let i = 0; i < a.length; i += 3) { const ax = Math.abs(a[i]); if (a[i + 2] > z0 && ax > wT + 2 && ax < wT + 7 && a[i + 2] < zA) zA = a[i + 2]; }
       if (zA > 1e8 || zA < z0 + 0.45 * (z1 - z0)) zA = z1 - 17; T[0] = wT - 1; T[1] = zA; T[2] = z0 + Math.min(12, 0.22 * (z1 - z0)); T[3] = nm === 'dress' ? 0.7 : 1; }
+    if (nm === 'legs' && L[3] === 1) { const kz = L[1] || zb + 0.5 * (zc - zb); let sx = 0, sy = 0, n = 0; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i + 2] - kz) < 3 && Math.abs(a[i]) > 2) { sx += Math.abs(a[i]); sy += a[i + 1]; n++; } if (n > 8) { T[0] = sx / n; T[1] = sy / n; } }   // the leg's middle at the knee (T is unused for trousers): the knee's creases go round the leg, not round the body
     part._fold = [...T, ...L]; break; }
   return part._fold;
 }
