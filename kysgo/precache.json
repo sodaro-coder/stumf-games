@@ -1,4 +1,4 @@
-{"v":1,"rel":"b1a9c8ba775b","files":[
+{"v":1,"rel":"b73d0034e1f3","files":[
 ["../sdk/engine.js","a51c84218cc9421cf957",17561,1],
 ["../sdk/net.js","b01853c8eb1a1a7548bc",10397,1],
 ["../sdk/p2p.min.js","8e7bf4b723e494b3d941",78996,1],
@@ -93,7 +93,7 @@
 ["fparms.js","f3407bd658684adfd779",16438,1],
 ["fx.js","4b09095024707b8e15bc",16687,1],
 ["fx2.js","dbd8acce85109dac1e2d",100828,1],
-["game.js","f7f9e69bcca43680fcbb",327898,1],
+["game.js","01e7da800467d3ed79fc",330181,1],
 ["gamepad.js","f0aa3c07a74f1fb35c50",36833,1],
 ["glb.js","ca633805e1035cc3fd8d",24163,1],
 ["graphics.js","43e3d94d132bebe74222",53579,1],
@@ -114,7 +114,7 @@
 ["mapedit.js","dfff0dc99fe58ff7a0bd",20089,1],
 ["maps.js","c9859896f75baa7a22b5",85047,1],
 ["mobile.js","d1c635935c6b0f4e377b",18136,1],
-["models.js","ed28ac247b4a5d52e782",203203,1],
+["models.js","4e7899f36e839bd5245c",205663,1],
 ["models/ak_tactical.glb","3343083f64352cb615a2",1692176,0],
 ["models/ak_tactical_far.bin","818c3e1e658a968325d6",19764,0],
 ["models/ak_tactical_lo.glb","50a4c3d82e51e73e0dfe",549924,0],
@@ -240,7 +240,7 @@
 ["models/m4a1.glb","40e92a4e7956c9070737",7097724,0],
 ["models/m4a1_far.bin","c42cf878fc674313f0d4",61672,0],
 ["models/m4a1_lo.glb","9e50dc09c0a696ae2aa0",1492984,0],
-["models/manifest.json","197ee079bbbef0703a51",81301,1],
+["models/manifest.json","dffb310946e33aaffe6f",85675,1],
 ["models/meat.glb","afb039f773da29629c8c",435888,0],
 ["models/meat2.glb","7d0f93a8ccfff7077aa6",708464,0],
 ["models/meat2_lo.glb","103d9d7b504533264434",102080,0],
@@ -1729,5 +1729,5 @@
 ["wallet.js","ce78ed90829cab021f59",11931,1],
 ["weapons.js","743e36c3782880b4a6f5",11398,1],
 ["weather.js","58ce9b26dd0b4f6a2818",11782,1],
-["world.js","1ee39d52e72794c26a4f",112958,1]
+["world.js","72be2a45a38877840c06",113614,1]
 ]}
