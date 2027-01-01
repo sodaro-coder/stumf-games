@@ -27,7 +27,7 @@ export const soldierModelsV = () => MV;   // goes up when a soldier model arrive
 function loadSoldierModels(tier) {
   const key = texTierKey(tier);   // Ultra's 2K files and High's 1K ones are separate loads (Auto can step Ultra down)
   return MP[key] || (MP[key] = modelManifest().then((man) => Promise.all(Object.entries(SOLDIER_MODEL).map(([team, id]) => (man[id]
-    ? loadGLB(modelFile(man[id], tier)).then((m) => { if (texTierKey(tier) !== key) return; m.scene.traverse((o) => { if (o.material && o.material.isMeshStandardMaterial) { o.material.envMapIntensity = 1.8; o.material.aoMapIntensity = 0.6; o.material.defines = { ...o.material.defines, KYS_RAWSKY: '' }; o.material.needsUpdate = true; } }); const old = MODELS[tier][team]; MODELS[tier][team] = m; MV++; if (old && old !== m) setTimeout(() => old.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (o.material[k]) o.material[k].dispose(); }), 3000); }).catch((e) => console.warn('soldier model', id, e.message)) : null)))));
+    ? loadGLB(modelFile(man[id], tier)).then((m) => { if (texTierKey(tier) !== key) return; m.scene.traverse((o) => { if (o.material && o.material.isMeshStandardMaterial) { o.material.envMapIntensity = 1.8; o.material.aoMapIntensity = 0.6; o.material.defines = { ...o.material.defines, KYS_RAWSKY: '', KYS_BODY: '', KYS_SHEEN: '0.1' }; o.material.needsUpdate = true; } }); const old = MODELS[tier][team]; MODELS[tier][team] = m; MV++; if (old && old !== m) setTimeout(() => old.scene.traverse((o) => { if (o.material) for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (o.material[k]) o.material[k].dispose(); }), 3000); }).catch((e) => console.warn('soldier model', id, e.message)) : null)))));
 }
 // the far level (tools/people/soldierfar.mjs: the light file cut to 2000-2600 triangles, geometry and skin only): put on the soldier's own body mesh past FAR_PX, drawn with its own material
 const FARG = {}; let FARP = null;
@@ -103,7 +103,7 @@ function material(team, tint, hq, glow, costume = null) {
   const m = new THREE.MeshLambertMaterial({ map: texture(`soldier_${team === 'CT' ? 'ct' : 't'}_${res}.jpg`), normalMap: hq ? texture(`soldier_n_${res}.jpg`) : null });
   if (tint && !costume) m.color.set(tint).lerp(new THREE.Color(1, 1, 1), glow ? 0.15 : 0.35);
   if (glow) glowify(m, glowMask({ t: glow.t, glow: glow.glow }, 3), 0.9);
-  litPatch(m, 'dyn');
+  litPatch(m, 'body');
   if (costume) dye(m, costume);
   D.mats.set(key, m); return m;
 }
@@ -238,7 +238,7 @@ function humanMat(part, L, team, hq) {
   const rough = part === 'human_eye' || part === 'human_iris' || part === 'human_visor' ? 0.15 : part === 'human_skin' ? 0.55 : part === 'human_boot' ? 0.6 : part === 'human_helmet' ? 0.6 : 0.95;
   const m = new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: part === 'human_visor' ? 0.4 : 0 });
   if (part === 'human_boot') m.side = THREE.DoubleSide;   // the lofted boot's end caps
-  litPatch(m, 'dyn');
+  litPatch(m, 'body');
   { // baked ambient occlusion: creases, collars, under the plate carrier
     const lit0 = m.onBeforeCompile;
     m.onBeforeCompile = (sh, r) => {
@@ -375,7 +375,7 @@ function faceParts(F) {
     if (!idx.length) return;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setIndex(idx);
-    const mat = litPatch(new THREE.MeshStandardMaterial({ color: col, map: strands(), roughness: 0.72, transparent: alpha < 1, opacity: alpha, depthWrite: alpha >= 1, polygonOffset: true, polygonOffsetFactor: -2 }), 'dyn');
+    const mat = litPatch(new THREE.MeshStandardMaterial({ color: col, map: strands(), roughness: 0.72, transparent: alpha < 1, opacity: alpha, depthWrite: alpha >= 1, polygonOffset: true, polygonOffsetFactor: -2 }), 'body');
     out.push({ g, mat });
   };
   if (F.hair && F.hair !== 'none') build('hair', F.hair === 'buzz' ? 0.004 : 0.009, F.hairColor || '#2a1d14', F.hair === 'buzz' ? 0.85 : 1, 6);
@@ -465,7 +465,7 @@ function humanBodyMat(L, team, hq) {
     return new THREE.Vector4(rough, p === 'human_visor' ? 0.4 : 0, cloth, flags);
   });
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
-  litPatch(m, 'dyn');
+  litPatch(m, 'body');
   const lit = m.onBeforeCompile, arr = hq ? clothArray() : null;
   m.onBeforeCompile = (sh, r) => {
     lit(sh, r);
@@ -2032,7 +2032,7 @@ let furTex = null, furMat = null;
 function furShells(geos, c, n = 9, h = 0.011) {
   if (!furTex) { const N = 64, d = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { const v = Math.floor(Math.pow(hash3(i % N, Math.floor(i / N), 7.3), 0.8) * 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
     furTex = new THREE.DataTexture(d, N, N); furTex.wrapS = furTex.wrapT = THREE.RepeatWrapping; furTex.repeat.set(14, 7); furTex.magFilter = THREE.NearestFilter; furTex.minFilter = THREE.LinearMipmapLinearFilter; furTex.generateMipmaps = true; furTex.needsUpdate = true;
-    furMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true, alphaMap: furTex, alphaTest: 0.5, side: THREE.DoubleSide }), 'dyn'); }
+    furMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true, alphaMap: furTex, alphaTest: 0.5, side: THREE.DoubleSide }), 'body'); }
   const C = new THREE.Color(c), out = []; for (const g0 of geos) { const g = g0.index ? g0.toNonIndexed() : g0.clone(); if (!g.attributes.normal) g.computeVertexNormals(); const P = g.attributes.position, Nn = g.attributes.normal, m = P.count;
     for (let k = 1; k <= n; k++) { const t = k / n, pos = new Float32Array(m * 3), col = new Float32Array(m * 4), lv = 0.62 + 0.55 * t, a = 1.9 - 1.25 * t;   // (pass where noise * a > 0.5: every texel at the root, the longest hairs only at the tips)
       for (let i = 0; i < m; i++) { const dd = h * t * (0.75 + 0.5 * hash3(P.getX(i) * 50, P.getY(i) * 50, P.getZ(i) * 50)); pos[i * 3] = P.getX(i) + Nn.getX(i) * dd; pos[i * 3 + 1] = P.getY(i) + Nn.getY(i) * dd - 0.003 * t * t; pos[i * 3 + 2] = P.getZ(i) + Nn.getZ(i) * dd; col[i * 4] = Math.min(1, C.r * lv); col[i * 4 + 1] = Math.min(1, C.g * lv); col[i * 4 + 2] = Math.min(1, C.b * lv); col[i * 4 + 3] = a; }
@@ -2044,7 +2044,7 @@ function mergeFlat(gs0) { let n = 0; for (const g of gs0) n += g.attributes.posi
 
 // joke agents keep their signature headgear, worn over the soldier's helmet (local origin = the head bone)
 let hatMat = null, capM = null, capK = -1;
-const capMat = () => { const k = peopleTier().shade; if (capM && capK === k) return capM; capK = k; capM = litPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.15, normalMap: clothWeave('twill'), normalScale: new THREE.Vector2(0.9, 0.9), side: THREE.DoubleSide }), 'dyn');
+const capMat = () => { const k = peopleTier().shade; if (capM && capK === k) return capM; capK = k; capM = litPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.15, normalMap: clothWeave('twill'), normalScale: new THREE.Vector2(0.9, 0.9), side: THREE.DoubleSide }), 'body');
   // the twill's ribs (16 a centimetre) fade out once a pixel spans a third of one: finer than that the picture cannot hold them and they beat into rings (moire) across the crown
   const lit = capM.onBeforeCompile, key = capM.customProgramCacheKey(); capM.extensions = { ...(capM.extensions || {}), derivatives: true };
   capM.onBeforeCompile = (sh, r) => { lit(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1.0 - smoothstep(0.3, 0.7, 16.0 * max(length(dFdx(vNormalMapUv)), length(dFdy(vNormalMapUv)))));')); };
@@ -2053,7 +2053,7 @@ function mergeParts(list) { let n = 0; for (const p of list) n += p.attributes.p
   for (const p of list) { const k = p.attributes.position.count; for (const [nm, w] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2]]) if (p.attributes[nm]) A[nm].set(p.attributes[nm].array, o * w); o += k; }
   const g = new THREE.BufferGeometry(); for (const [nm, w] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2]]) g.setAttribute(nm, new THREE.BufferAttribute(A[nm], w)); return g; }
 function hat(head, L, onHead = false, personHead = false) {   // onHead: on a bare human head (the face must stay open), not over the soldier's helmet
-  if (!hatMat) hatMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'dyn');
+  if (!hatMat) hatMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'body');
   const c = L.hatColor || '#333', parts = [], extra = [];
   const add = (geo, col, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
     geo.applyMatrix4(_m.compose(_v.set(x, y, z), _q.setFromEuler(new THREE.Euler(rx, ry, rz)), _s.set(sx, sy, sz)));
@@ -2185,7 +2185,7 @@ function rbox(w, h, d, rad = 0.012) {   // a box with rounded edges (pads and pl
   g.translate(0, 0, -(d - rad * 2) / 2); return g;
 }
 function gearMesh(parts) {
-  if (!gearMat) gearMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'dyn');
+  if (!gearMat) gearMat = litPatch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'body');
   let n = 0; const flat = parts.map((p) => (p.index ? p.toNonIndexed() : p)); for (const p of flat) n += p.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
   for (const p of flat) { if (!p.attributes.normal) p.computeVertexNormals(); const k = p.attributes.position.count; pos.set(p.attributes.position.array, o * 3); nor.set(p.attributes.normal.array, o * 3); col.set(p.attributes.color.array, o * 3); o += k; }

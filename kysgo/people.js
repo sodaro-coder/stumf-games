@@ -125,7 +125,7 @@ const DARK_SKIN = new THREE.Color(1.55, 1.95, 2.25);
 // ACES's shoulder, a sunlit fair cheek clipped to a flat orange (measured in the picture rig, Dust: 225 164 114 beside a grey card at 117 108 94). Same brightness, less orange.
 const FAIR_SKIN = new THREE.Color(0.7, 0.8, 0.96);
 function shade(m, kind, lv, o = {}) {
-  litPatch(m, 'dyn');   // the world's baked sun and shade fall on them as on every other body
+  litPatch(m, 'body');   // the world's baked sun and shade fall on them as on every other body
   const std = !!m.isMeshStandardMaterial && lv > 0, lev = kind === 'cloth' && o.med ? o : null; if (!std && !o.pattern && !lev && !o.hatClip) return m;
   const lit = m.onBeforeCompile, key = m.customProgramCacheKey(), U = {}; let pars = '', map = '', rough = '', light = '', out = '', nrm = '', vert = null;
   if (!std) kind = '';   // Performance tiers (Lambert): only a pattern is added
@@ -335,7 +335,7 @@ function joinedMat(P, J, look, mats, atlas) {
   const C = [], FA = [], FB = []; for (let q = 0; q < JOIN_N; q++) { const p = J.parts[q], pm = mats[q], f = p && p.kind === 'cloth' && foldOf(P, p);
     C.push(new THREE.Vector4(pm ? pm.roughness : 1, p ? kindOf(p, look) : 0, pm ? pm.envMapIntensity : 1, 0)); FA.push(new THREE.Vector4(...(f ? f.slice(0, 4) : [0, 0, 0, 0]))); FB.push(new THREE.Vector4(...(f ? f.slice(4, 8) : [0, 0, 0, 0]))); }
   const hp = P.meta.parts.find((q) => q.kind === 'hair' && !q.soft), hd = hp && look && look.tint && look.tint[hp.dye || hp.name], scc = new THREE.Color(hd || 0x3a3028).multiplyScalar(0.42);
-  m = new THREE.MeshStandardMaterial({ map: atlas.rt.texture, metalness: 0, roughness: 1, alphaTest: 0.5, side: THREE.DoubleSide }); litPatch(m, 'dyn'); m.extensions = { derivatives: true };
+  m = new THREE.MeshStandardMaterial({ map: atlas.rt.texture, metalness: 0, roughness: 1, alphaTest: 0.5, side: THREE.DoubleSide }); litPatch(m, 'body'); m.extensions = { derivatives: true };
   const U = { pC: { value: C }, pFA: { value: FA }, pFB: { value: FB }, pScalp: { value: new THREE.Vector3(scc.r + 0.012, scc.g + 0.01, scc.b + 0.009) } };
   if (hc) { U.pHat = { value: new THREE.Vector4(P.headRest[0], P.headRest[1], P.headRest[2], 1) }; U.pHat2 = { value: new THREE.Vector4(hc[0], hc[1], hc[2], hc[3]) }; }
   const lit = m.onBeforeCompile, pkey = m.customProgramCacheKey() + '|J' + pats.join(',') + (hc ? '|H' : '');

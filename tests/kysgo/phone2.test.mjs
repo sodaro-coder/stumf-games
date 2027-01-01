@@ -24,7 +24,7 @@ export default async function () {
     for (const [id, gun] of [['a_t_default', 'ak47'], ['a_ct_default', 'm4a4']]) {
       const a = S.AGENT_BY_ID[id], p = C.makeSoldier({ ...a.look }, a.team, true); sc.add(p.g); M.setTpGun(p, gun, null);
       if (!p.model) { check(id + ': the scanned soldier loads without a screen', false); sc.remove(p.g); continue; }
-      let raw = true; p.g.traverse((o) => { if (o.isSkinnedMesh && !(o.material.defines && 'KYS_RAWSKY' in o.material.defines)) raw = false; });
+      let raw = true; p.g.traverse((o) => { if (o.isSkinnedMesh && !(o.material.defines && 'KYS_RAWSKY' in o.material.defines && 'KYS_BODY' in o.material.defines)) raw = false; });
       for (let k = 0; k < 20; k++) { await sleep(5); M.setTpGun(p, gun, null); }
       for (const pose of ['idle', 'aim']) { for (let k = 0; k < 120; k++) { sc.updateMatrixWorld(true); M.setTpGun(p, gun, null); C.poseSoldier(p, { dt, yaw: 0, air: false, rest: 0, aim: pose === 'aim' ? 1 : 0 }); } sc.updateMatrixWorld(true);
         const wp = (n) => p.bones[n].getWorldPosition(new THREE.Vector3()), y0 = p.g.getWorldPosition(new THREE.Vector3()).y, r = { id, pose, raw };
@@ -32,7 +32,7 @@ export default async function () {
         rows.push(r); }
       sc.remove(p.g); }
     check('both scanned soldiers measured standing and aiming', rows.length === 4, rows.length + ' rows');
-    check('their materials keep the raised sky light they had live (KYS_RAWSKY)', rows.length > 0 && rows.every((r) => r.raw));
+    check('their materials keep the raised sky light they had live (KYS_RAWSKY) and take the bodies\' lamp light (KYS_BODY)', rows.length > 0 && rows.every((r) => r.raw));
     // live: feet at 0.117 m (the ankle bone over a flat foot), knees 164-167; before this fix both heels were lifted 7-13 cm and the knees folded to 104-124 degrees
     const fl = rows.flatMap((r) => [r.Left.foot, r.Right.foot]), kn = rows.flatMap((r) => [r.Left.knee, r.Right.knee]);
     check('idle and aiming, both feet flat on the floor (ankle 10-15 cm up, as live)', fl.length && fl.every((y) => y > 0.1 && y < 0.15), fl.map((y) => (y * 100).toFixed(1)).join(' ') + ' cm');
