@@ -1432,6 +1432,7 @@ function realAnchors(g, F, mid, cg, stored = null, hands = null) {
   if (!A) return;
   ud.grip0 = ud.grip0 || ud.grip.clone(); ud.grip.copy(A.grip);
   if (A.fore && ud.fore && ud.leftHand) { const d = A.fore.clone().sub(ud.fore); ud.fore.copy(A.fore); ud.leftHand.add(d); }
+  if (hd && hd.vert && hd.vfore && ud.leftHand) { ud.vgrip = new THREE.Vector3(0, hd.vfore[0], hd.vfore[1] + hd.vert * 0.5 + 0.003); ud.leftHand.copy(ud.vgrip); }   // a vertical foregrip on the model: the first-person support hand wraps it (fparms HOLD.vgrip), and every reload and charge path starts from and comes back to it (they run off leftHand)
   else if (A.fore && ud.fore && A.foreAll) ud.fore.copy(A.fore);   // (a soldier's gun too, where the whole hold moved)
   if (A.butt) ud.butt = A.butt.clone();
   if (A.foreBack) ud.foreBack = A.foreBack; if (A.foreR) ud.foreR = A.foreR; if (A.foreY !== undefined) ud.foreY = A.foreY; if (A.prof) ud.foreProf = A.prof;
