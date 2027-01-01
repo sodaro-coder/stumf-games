@@ -546,6 +546,14 @@ const MENU_CSS = `
 }
 .cs-hud.touch .stat,.cs-hud.touch .ammo,.cs-hud.touch .timer,.cs-hud.touch .scoreb,.cs-hud.touch .hint,.cs-hud.touch .spec,.cs-hud.touch .kf{backdrop-filter:none;-webkit-backdrop-filter:none}
 .cs-hud.touch .kf,.cs-hud.touch .spec{background:rgba(6,8,11,.72)}
+
+/* phones (a finger, a notch): every target at least 44 px tall (tools/phone/menucheck.mjs found 10-11 under it at 844x390 and 390x844),
+   nothing under the notch in landscape or under the status bar in portrait (a Home Screen app draws beneath it) */
+@media (pointer:coarse){.cs-menu .cs-btn,.cs-modal .cs-btn,.cs-panel .cs-btn,.cs-jump button,.cs-seg button,.cs-card select{min-height:44px}.cs-ibtn{min-width:44px;min-height:44px}.cs-acct #mTop{min-height:44px;display:inline-flex;align-items:center}}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:500px){.cs-topnav{height:46px;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+  .cs-page{top:46px;padding-left:calc(12px + env(safe-area-inset-left,0px));padding-right:calc(12px + env(safe-area-inset-right,0px));}.cs-hero .cs-btn,.cs-hero .cs-go{min-height:44px!important}.cs-menu .cs-nav button span{font-size:10.5px}}
+@media (pointer:coarse) and (orientation:landscape) and (max-width:700px){.cs-acct #mTop{font-size:11px}}
+@media (pointer:coarse) and (orientation:portrait){.cs-topnav{padding-top:env(safe-area-inset-top,0px);height:calc(54px + env(safe-area-inset-top,0px))}.cs-page{top:calc(54px + env(safe-area-inset-top,0px))}.cs-menu .cs-nav button,.cs-menu .cs-nav button span{font-size:10.5px}.cs-acct #mTop{font-size:11px}}
 `;
 export function injectCss() { if (document.getElementById('cs-css')) return; const s = document.createElement('style'); s.id = 'cs-css'; s.textContent = CSS + MENU_CSS; document.head.appendChild(s); }
 

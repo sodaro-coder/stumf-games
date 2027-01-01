@@ -91,3 +91,11 @@ export async function layout() {
   const U = readFileSync(new URL('ui.js', K), 'utf8'), G = readFileSync(new URL('game.js', K), 'utf8');
   check('Settings has Arrange touch buttons; the match uses the saved layout', /id="tArrange"/.test(U) && /touchLayoutEditor\(S\.tPos/.test(U) && /layout: \(\) => S\.tPos/.test(G));
 }
+// ---- the menus at phone size (tools/phone/menucheck.mjs: the style sheets' cascade; sizes estimated): finger-sized targets, readable text, nothing in the notch or under the status bar
+export async function menus() {
+  const { execFileSync } = await import('node:child_process'), { mkdtempSync } = await import('node:fs'), os = await import('node:os');
+  const tool = new URL('../../tools/phone/menucheck.mjs', import.meta.url).pathname, root = new URL('../../kysgo', import.meta.url).pathname, dir = mkdtempSync(os.tmpdir() + '/menus-'), res = [];
+  for (const [w, h, ins] of [[844, 390, '47,0,47,21'], [932, 430, '59,0,59,21'], [667, 375, '0,0,0,0'], [390, 844, '0,47,0,34'], [430, 932, '0,59,0,34']]) {
+    const out = `${dir}/${w}x${h}.json`; execFileSync(process.execPath, [tool, root, String(w), String(h), ins, out]); const j = JSON.parse(readFileSync(out, 'utf8')); res.push([`${w}x${h}`, j.rows.length, j.rows.filter((r) => !r.ok).map((r) => r.name)]); }
+  check('menus, pause, end screen and story overlays at five phone sizes: every target 44 px or more, text 11 px or more, clear of the notch and the status bar', res.every(([, n, bad]) => n >= 28 && bad.length === 0), res.map(([s, n, bad]) => `${s}: ${bad.length ? bad.join('/') : 'ok'} of ${n}`).join(', '));
+}
