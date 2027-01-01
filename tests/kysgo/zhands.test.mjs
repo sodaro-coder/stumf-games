@@ -68,8 +68,8 @@ export default async function () {
         r.sl.maxTipRise <= 0.002 && fan <= 12 && gapA <= 0.015 && gapP <= 0.024 && !far.length && th,
         `rise ${fn.map((k) => f0(F[k].rise)).join('/')} mm, fan seen from the side ${r.sl.side.map((x) => x.toFixed(0)).join('/')} deg (3d ${r.sl.spread.map((x) => x.toFixed(0)).join('/')}; - closing in), gaps ${r.sl.gap.map(f0).join('/')} mm, tips across ${fn.map((k) => f0(F[k].side)).join('/')} mm, thumb ${f0(F.Thumb.side)} mm`); }
     // ---- firing: the trigger finger's pad gets to the trigger
-    { const t = rows.filter((r) => r.miss > 0.015).map((r) => r.id + ' ' + mm(r.miss));
-      check('firing, the index finger\'s pad comes within 1.5 cm of the trigger on most guns (a stock\'s wrist or a whole-hand guard keeps it further on a few)', t.length <= 9, `${rows.length - t.length} of ${rows.length}; further: ${t.join(', ') || 'none'}`); }
+    { const t = rows.filter((r) => r.miss > 0.02).map((r) => r.id + ' ' + mm(r.miss));   // (fire2: the finger now curls onto the blade instead of reaching it straight, and the miss is to the blade's face (its top 1.2 cm), not one point: a curled finger gives up ~5 mm of reach; fire.test.mjs checks the skin's tip on the trigger)
+      check('firing, the index finger\'s pad comes within 2 cm of the trigger blade\'s face on most guns (a stock\'s wrist or a whole-hand guard keeps it further on a few)', t.length <= 9, `${rows.length - t.length} of ${rows.length}; further: ${t.join(', ') || 'none'}`); }
     // ---- a shot bends the trigger finger; the fold is kept from frame to frame
     { const p = C.makeSoldier({ ...look }, 'T', true); sc.add(p.g); M.setTpGun(p, 'ak47', null); for (let k = 0; k < 150; k++) { await sleep(10); if (p.tpGun.children[0] && p.tpGun.children[0].userData.real) break; }
       const flex = () => { let a = 0; for (let k = 1; k <= 3; k++) { const b = p.bones['RightHandIndex' + k]; a += 2 * Math.acos(Math.min(1, Math.abs(b.userData.q0.clone().invert().multiply(b.quaternion).w))); } return a; }, step = (aim = 1) => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, aim }); };

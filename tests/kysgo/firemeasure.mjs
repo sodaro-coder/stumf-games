@@ -23,12 +23,17 @@ export function firingLook(THREE, G, p, gm, side = 'Right') {
   const trig = H.trig ? new THREE.Vector3(0, H.trig[0], H.trig[1]).multiplyScalar(sW) : null, s = sW, grip = new THREE.Vector3(0, H.mid[0] * s, H.mid[1] * s), up = new THREE.Vector3(0, -H.a[0], -H.a[1]).normalize();   // (up the grip's front edge)
   for (const fn of FN) { const last = V[fn + '3'] ? 3 : 2, dv = V[fn + last]; if (!dv) continue; const j = joint(fn + last), jm = joint(fn + 2), pts = dv.map(at); let far = 0; for (const q of pts) far = Math.max(far, q.distanceTo(j));
     const tip = new THREE.Vector3(); let n = 0, pad = 9; for (const q of pts) { pad = Math.min(pad, gap(q)); if (q.distanceTo(j) > 0.7 * far) { tip.add(q); n++; } } tip.multiplyScalar(1 / Math.max(1, n));
-    let flesh = 9; for (let k = 1; k <= last; k++) for (const i of V[fn + k] || []) flesh = Math.min(flesh, gap(at(i)));
+    let flesh = 9; const gb = []; for (let k = 1; k <= last; k++) { let m = 9; for (const i of V[fn + k] || []) m = Math.min(m, gap(at(i))); gb.push(m); flesh = Math.min(flesh, m); }   // (gb: each bone's nearest flesh to the gun)
     let worst = 0; for (let k = 2; k <= last; k++) for (const i of V[fn + k] || []) worst = Math.max(worst, gap(at(i)));   // the farthest any of its middle and end flesh stands off the gun
     const d = tip.clone().sub(jm), ang = Math.atan2(d.y, -d.z) * 57.2958;   // in the side plane: 0 = forward along the bore, 90 = straight up, -90 = straight down
-    res.fingers[fn] = { tip: tip.clone(), side: tip.x, pad, flesh, worst, ang, dir: d.clone().normalize(), trig: trig ? tip.distanceTo(trig) : 9, ahead: tip.clone().sub(grip).dot(new THREE.Vector3(0, 0, -1)), up: tip.clone().sub(grip).dot(up) }; }
+    res.fingers[fn] = { tip: tip.clone(), side: tip.x, pad, flesh, gb, worst, ang, dir: d.clone().normalize(), trig: trig ? tip.distanceTo(trig) : 9, ahead: tip.clone().sub(grip).dot(new THREE.Vector3(0, 0, -1)), up: tip.clone().sub(grip).dot(up) }; }
   // how far in front of the grip's front edge (the measured line through the middle knuckle's place, down the grip) each finger's middle joint stands: a finger that wraps the
   // grip crosses its front at the joint; one whose knuckle stands in front of the grip wraps the air (or the magazine) ahead of it
   { const mk = new THREE.Vector3(0, H.mk[0] * s, H.mk[1] * s), n = new THREE.Vector3(0, H.n[0], H.n[1]).normalize(); res.ahead = {}; for (const fn of ['Index', 'Middle', 'Ring', 'Pinky']) { const b = B[side + 'Hand' + fn + '2']; if (b) res.ahead[fn] = -joint(fn + '2').sub(mk).dot(n); } res.knAhead = -m1.clone().sub(mk).dot(n); res.wrist = hw.clone().sub(grip); }
+  // the trigger finger's bends (degrees, at its middle and end joints, from the bones and the skin's tip), where its tip stands against the guard's front (the first solid point ahead of the trigger along the bore,
+  // + behind it), and the line from its middle joint to its tip against the bore (degrees, 3D): what the eye reads as curled onto the trigger, or laid straight along the frame
+  { const a = joint('Index1'), b = joint('Index2'), c = joint('Index3'), t = res.fingers.Index.tip, ang = (p, q, r) => Math.acos(Math.max(-1, Math.min(1, q.clone().sub(p).normalize().dot(r.clone().sub(q).normalize())))) * 57.2958;
+    let gf = null; if (trig) for (const dy of [-0.006, -0.012, -0.018]) for (let z = trig.z - 0.012; z > trig.z - 0.09; z -= 0.001) if (gap(new THREE.Vector3(0, trig.y + dy, z)) < 0.002) { if (gf === null || z < gf) gf = z; break; }
+    const d = t.clone().sub(b).normalize(); res.index = { pip: ang(a, b, c), dip: ang(b, c, t), guardF: gf, tipBehind: gf === null ? null : t.z - gf, bore: Math.acos(Math.max(-1, Math.min(1, -d.z))) * 57.2958, gaps: res.fingers.Index.gb }; }
   return res;
 }

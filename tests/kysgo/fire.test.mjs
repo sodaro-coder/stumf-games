@@ -6,7 +6,7 @@ import { check } from './env.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 const K = new URL('../../kysgo/', import.meta.url);
 export default async function () {
-  console.log('fire: the firing hand wraps the pistol grip, the trigger finger on the trigger only in the aim');
+  console.log('fire: the firing hand wraps the pistol grip, the trigger finger curled on the trigger only in the aim, straight along the frame otherwise');
   const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
   const C = await import(new URL('chars.js', K)), S = await import(new URL('skins.js', K)), M = await import(new URL('models.js', K)), D = await import(new URL('data.js', K)), PP = await import(new URL('people.js', K)), G = await import(new URL('grasp.js', K)), FM = await import('./firemeasure.mjs');
   const real = globalThis.fetch, cib = globalThis.createImageBitmap, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,11 +29,15 @@ export default async function () {
       check(`${r.id}: the firing hand wraps the pistol grip: palm on it (its nearest fifth within 8 mm), middle and ring fingers' flesh on it (within 4 mm; the little finger 12), their ends round the front on the far side, their middle joints across the front (within 2.2 cm ahead of the measured edge; they wrapped the air or the magazine 2.4 to 3.5 cm ahead), the thumb's end over on the far side`,
         r.up.palm <= 0.008 && pad <= 0.004 && pk <= 0.012 && !far.length && ah <= 0.022 && f.Thumb.side < -0.0005,
         `palm ${mm(r.up.palm)} mm, pads ${mm(f.Middle.pad)}/${mm(f.Ring.pad)}/${mm(pk)} mm, ends across ${wr.map((k) => (f[k].side * 100).toFixed(1)).join('/')} cm (- far side), middle joints ${(r.up.ahead.Middle * 100).toFixed(1)}/${(r.up.ahead.Ring * 100).toFixed(1)} cm ahead, thumb ${(f.Thumb.side * 100).toFixed(1)} cm across`); }
-    // ---- the trigger finger, per gun
-    for (const r of rows) { const a = r.up.fingers.Index, b = r.lo.fingers.Index;
-      check(`${r.id}: the trigger finger: in the aim its end in the guard on the trigger (within 2.6 cm of the guard's middle, 4 cm on the stock-wrist guns whose hand sits further back, and on a pistol grip within 1.5 cm of the gun's middle: not laid along the outside of the guard); at the low ready along the frame (pad 2.5 cm or more from the trigger, its flesh on the gun: within 4 mm; pointing within 45 degrees of the bore, not up into the air)`,
-        a.trig <= (r.wrist && r.id !== 'p90' ? 0.04 : 0.026) && (r.wrist || Math.abs(a.side) < 0.015) && b.trig >= 0.025 && b.flesh <= 0.004 && Math.abs(b.ang) <= 45,
-        `aim: end ${mm(a.trig)} mm from the trigger, ${(a.side * 100).toFixed(1)} cm across; low ready: ${mm(b.trig)} mm from it, flesh ${mm(b.flesh)} mm off the gun, pointing ${b.ang.toFixed(0)} degrees (+ up)`); }
+    // ---- the trigger finger, per gun, as the eye reads it (fire2: checked by number the finger still read as a pointing finger in the pictures): in the aim curled onto the trigger, bent at both
+    // joints with its tip behind the guard's front; at the low ready straight along the frame, parallel to the bore (it rose 17 to 28 degrees: a "finger gun"). Stock-wrist guns keep their reach.
+    for (const r of rows) { const a = r.up.fingers.Index, b = r.lo.fingers.Index, A = r.up.index, L = r.lo.index, W = r.wrist && r.id !== 'p90', near = Math.min(L.gaps[1], L.gaps[2]);
+      check(`${r.id}: the trigger finger in the aim: its end on the trigger (within 2.6 cm of the measured trigger point, 4 cm on the stock-wrist guns whose hand sits further back), inside the guard (on a pistol grip within 1.5 cm of the gun's middle)${W ? '' : ', curled: bent 30 degrees or more at its middle joint and 20 at its end joint, its tip behind the guard\'s front'}`,
+        a.trig <= (W ? 0.04 : 0.026) && (r.wrist || Math.abs(a.side) < 0.015) && (W || (A.pip >= 30 && A.dip >= 20 && (A.tipBehind === null || A.tipBehind >= 0))),
+        `end ${mm(a.trig)} mm from the trigger, ${(a.side * 100).toFixed(1)} cm across; bends ${A.pip.toFixed(0)}/${A.dip.toFixed(0)} degrees; tip ${A.tipBehind === null ? 'no guard front found' : (A.tipBehind * 100).toFixed(1) + ' cm behind the guard\'s front'}`);
+      check(`${r.id}: the trigger finger at the low ready: off the trigger (its end 2.5 cm or more from it, or 1.5 cm or more out to the side of the guard), ${W ? 'its flesh on the gun (within 4 mm), pointing within 45 degrees of the bore' : 'straight along the frame: its middle joint to tip within 8 degrees of the bore, its middle or end flesh within 13 mm of the gun (touching on the pistols; beside a rifle\'s open guard there is nothing nearer at the finger\'s height)'}`,
+        (b.trig >= 0.025 || Math.abs(b.side) >= 0.015) && (W ? b.flesh <= 0.004 && Math.abs(b.ang) <= 45 : L.bore <= 8 && near <= 0.013),
+        `end ${mm(b.trig)} mm from the trigger, ${(b.side * 100).toFixed(1)} cm across; ${L.bore.toFixed(1)} degrees from the bore (${b.ang.toFixed(1)} up); flesh off the gun ${L.gaps.map(mm).join('/')} mm (first/middle/end bone)`); }
     // ---- first person (fparms.js: the arms are not loadable without a screen; measured in the picture rig, harness fire_fpmeas.mjs)
     { const FP = readFileSync(new URL('fparms.js', K), 'utf8'), GJ = readFileSync(new URL('game.js', K), 'utf8');
       check('first person: the trigger finger follows ud.trigK (on the trigger while aiming down the sights or firing, straight along the frame otherwise: game.js sets it, off while reloading)', /IDX_REST\.curl \+ \(c\[1\] - IDX_REST\.curl\) \* k/.test(FP) && /hold\.userData\.trigK = fpTrig/.test(GJ) && /me\.reload <= 0 && hold === vm && \(me\.ads > 0\.3 \|\| mouseBtn\[0\]/.test(GJ));
