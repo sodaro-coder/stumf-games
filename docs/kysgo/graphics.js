@@ -101,6 +101,19 @@ export const PROFILES = {
 // what Auto may add to Xbox Optimized, one step at a time, while measured frames hold (see autoTick): first more pixels
 // (up to 1440p worth), then ambient occlusion. Each is dropped the moment frames are missed.
 export const XBOX_BOOSTS = [{ maxPx: 2560 * 1440 }, { ssao: true }];
+// PHONES (gfx.mobile: an iPhone, iPad or Android phone) on Medium or High: the same cheap realism, fitted to a 6-inch screen
+// held a foot away. The live build drew High at 2x the CSS size (1688x780 on an 844x390 iPhone) and up to 2.5x, with no
+// sharpening, so most of the frame went on pixels the eye cannot separate at that size, and the FXAA pass softened what
+// they showed. Here: fewer pixels (1.75x, up to 2.25x with headroom, 23% fewer than live at the start) with contrast-
+// adaptive sharpening in the composite that already runs (four neighbour taps), the sun shadow map the same size over a
+// smaller square (8 m: sharper edges near you, same memory and fill), people beyond about 5 m on screen in their one-draw
+// low level with only the two nearest allowed the full body (at 683 lines a mid or low body is as many pixels tall as the
+// full one shows detail for), and the light gun mesh from 7 m. A player's own single settings still win (withOverrides).
+// Nothing here was measured on a phone: the frame cost was counted in the software rig (phone-audit.md).
+export const PHONE_TUNE = {
+  high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.2, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
+  medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.2, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
+};
 // ---- single settings a player can change on top of whichever profile is in use (Settings > Graphics details) ---------
 // Each is saved with the game's other settings under its key. The first value of a list means "as the profile says".
 // What comes out of storage is someone's text: every value is put back on its list or inside its range before use.
@@ -221,6 +234,7 @@ export class GraphicsSettingsManager {
   resolve() {
     let p = PROFILES[this.tier];
     if (this.tier === 'xbox' && this.boost > 0) { p = { ...p, pixel: { ...p.pixel } }; for (let i = 0; i < this.boost; i++) { const s = XBOX_BOOSTS[i]; if (s.maxPx) p.pixel.maxPx = s.maxPx; if (s.ssao) p.ssao = true; } }
+    if (this.mobile && !this.xbox && PHONE_TUNE[this.tier]) p = { ...p, ...PHONE_TUNE[this.tier] };   // a phone's fit of Medium / High (above)
     if (this.trim) p = { ...p, texSize: 512, nmSize: 512 };
     p = withOverrides(p, this.ov);
     this.p = p; this.q = p.q; LIGHT.mipBias.value = p.mipBias; return p;
@@ -262,6 +276,7 @@ export class GraphicsSettingsManager {
       const full = dpr, s1440 = Math.min(full, 2560 / w);
       return { start: s1440, max: full, min: 0.6 * full, targetMs: 16.7 };
     }
+    if (b.phone) return cap({ start: Math.min(dpr, b.start), max: Math.min(dpr, b.max), min: Math.min(dpr, b.min), targetMs: this.p.targetMs });   // a phone on Medium / High (PHONE_TUNE): multiples of the CSS size, never past the screen's own pixels
     if (this.mobile && ultra) return { start: Math.min(dpr, 2), max: Math.min(dpr, 2.5), min: 1, targetMs: 16.7 };   // Mobile Ultra: sharp first, the governor pulls down
     if (this.mobile && (this.tier === 'high' || this.tier === 'medium')) {   // a 3x Retina phone at 1 CSS px is ~850x390 (blurry): High starts at 2x, up to 2.5x with headroom, the governor pulls down
       const hi = this.tier === 'high';
@@ -286,7 +301,7 @@ export class GraphicsSettingsManager {
   postDefines() {
     const p = this.p, d = {};
     if (this.tier === 'ultra' && this.hq) d.ULTRA_HQ = '';
-    if (p.bloom) d.BLOOM = ''; if (p.grade) d.GRADE = ''; if (p.ssao) d.SSAO = ''; if (p.ssr) { d.SSR = ''; d.SSR_STEPS = String(this.mobile ? Math.min(24, p.ssr) : p.ssr); } if (p.fxaa) d.FXAA = '';
+    if (p.bloom) d.BLOOM = ''; if (p.grade) d.GRADE = ''; if (p.ssao) d.SSAO = ''; if (p.ssr) { d.SSR = ''; d.SSR_STEPS = String(this.mobile ? Math.min(24, p.ssr) : p.ssr); } if (p.fxaa) d.FXAA = ''; if (p.sharpen && !d.ULTRA_HQ) { d.SHARPEN = ''; d.SHARP_K = p.sharpen.toFixed(3); }
     return d;
   }
   // the rungs Auto walks on this device: the five tiers, or the console's own (Xbox Optimized on top)
@@ -346,6 +361,51 @@ export class GraphicsSettingsManager {
     if (++c.good < 20) return null;
     c.good = 0; c.since = win.t; this.setBoost(this.boost + 1); this.wantScale = win.scale; return 'boost';
   }
+}
+
+// ---- the render-scale governor for phones (game.js uses it in place of the engine's when gfx.mobile) ---------------
+// The engine's governor reads every slow frame as too many pixels. On a phone that is often false: an iPhone in Low Power
+// Mode (and Safari in some other states) hands the page 30 frames a second whatever it draws, so the old governor cut the
+// resolution to its floor in ~30 s and Auto then stepped the profile down, rebuilt the map and saved the lower tier:
+// High -> Medium -> Performance -> the lightest, a blurrier game for every later visit, with no frame gained (simulated
+// in tests/kysgo/phone.test.mjs). This one checks that a step down paid: after four steps that did not shorten the
+// frame (half the pixels: a GPU-bound frame under vsync's 16.7 / 33.3 ms slots shows a gain by then), or at its floor,
+// while frames arrive evenly at ~33 ms, it calls the screen capped, goes back to the scale it had and holds it (capped: Auto does not step
+// the profile down either); a lifted cap (frames back near the target) ends it. It also reacts in 2 s windows instead
+// of 4 and moves in eighths, so a firefight costs resolution for seconds, not half a minute. A raise that does not hold
+// is remembered as too much and tried again later, twice as late each time (as the engine's does).
+// o: { start, max, min, targetMs } (pixelBand's numbers). Returns f(dt seconds) with f.capped and f.scale().
+export function phoneGovernor(setScale, o = {}) {
+  const min = o.min ?? 1, max = o.max ?? 2, target = o.targetMs || 17, WIN = 2, STEP = 0.125, UP = 0.1;
+  let scale = Math.max(min, Math.min(max, o.start ?? max)), clock = 0, t = 0, sum = 0, n = 0, dev = 0, warm = 3, good = 0, upAt = -1e9, ceil = Infinity, ceilUntil = 0, backoff = 30, lastGood = scale;
+  let probe = 0, noGain = 0, restore = scale, capAvg = 0, prevAvg = 0;
+  const f = (dt) => {
+    if (!(dt > 0) || dt > 0.5) return;   // (a hidden tab or a load stall is not a frame)
+    const ms = dt * 1000; sum += ms; n++; dev += Math.abs(ms - (prevAvg || ms)); t += dt;
+    if (warm > 0) { warm -= dt; if (warm <= 0) { t = 0; sum = 0; n = 0; dev = 0; } return; }   // the first seconds: shaders and uploads, not the steady state
+    if (t < WIN) return;
+    const avg = sum / n, even = dev / n < 2.5; clock += t; t = 0; sum = 0; n = 0; dev = 0; prevAvg = avg;
+    if (probe) {   // the window after a step down: did it pay?
+      if (avg < probe * 0.93) noGain = 0; else noGain++;
+      probe = 0;
+      if ((noGain >= 4 || (noGain && scale <= min + 1e-6)) && even && Math.abs(avg - 33.3) < 3) { f.capped = true; capAvg = avg; noGain = 0; scale = restore; good = 0; setScale(scale); return; }
+    }
+    if (f.capped) {
+      if (avg < target * 1.1) { f.capped = false; good = 0; return; }   // the cap is gone (charger, Low Power off): the normal rules again
+      if (avg > capAvg * 1.25 && scale > min) { scale = Math.max(min, scale - STEP); setScale(scale); }   // slower than the cap itself: real load on top of it
+      return;
+    }
+    if (avg > target * 1.2 && scale > min) {
+      if (clock - upAt <= WIN * 3) { ceil = scale; ceilUntil = clock + backoff; backoff = Math.min(300, backoff * 2); scale = Math.max(min, lastGood); upAt = -1e9; }   // the raise did not hold
+      else { if (!noGain) restore = scale; probe = avg; scale = Math.max(min, scale - STEP); }
+      good = 0; setScale(scale);
+    } else if (avg < target * 1.08 && scale < max) {
+      noGain = 0; const next = Math.min(max, scale + UP);
+      if (++good >= 3 && (next < ceil - 1e-6 || clock >= ceilUntil)) { if (clock >= ceilUntil) ceil = Infinity; lastGood = scale; scale = next; good = 0; upAt = clock; setScale(scale); }
+    } else { good = 0; if (avg <= target * 1.2) noGain = 0; }
+  };
+  f.capped = false; f.scale = () => scale; setScale(scale);
+  return f;
 }
 
 // ---- dynamic sun shadows for players (Medium and up) ------------------------------------------------------------------

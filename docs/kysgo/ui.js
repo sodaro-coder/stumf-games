@@ -529,6 +529,22 @@ const MENU_CSS = `
 .cs-jump button:hover{border-color:#f2a33a;color:#fff}.cs-jump button:active{background:rgba(242,163,58,.2)}
 .cs-page .cs-h{scroll-margin-top:72px}body.kc-tv .cs-jump button{font-size:var(--kc-s);padding:9px 18px}body.kc-tv .cs-page .cs-h{scroll-margin-top:max(90px,10vh)}
 @media (prefers-reduced-motion:reduce){.cs-page.cs-in>*{animation:none}}
+
+/* Phones in landscape (touch HUD, screens up to 520 px tall): nothing on top of anything else. Worked out for 844x390,
+   932x430 and 667x375 with the notch and home-bar insets (tools/phone/hudlayout.mjs, tests/kysgo/phone.test.mjs): the kill
+   feed sat over the ammo, the round banner over the feed, the chat ran under the notch and across the move stick and the
+   left fire button, and the plant / defuse bar ran into the use hint. Now the feed starts under the health and ammo row,
+   the plant bar sits just under the crosshair (narrower on small phones, clear of the lean buttons), the banner lower but
+   still above the crosshair, and the chat beside the radar (the one empty corner), three lines at most.
+   The frosted-glass blur behind the plates goes: over a canvas that changes every frame the browser has to blur again
+   every frame (GPU time a phone needs for the game; estimated, not measured), and the plates are dark enough without it. */
+@media (orientation:landscape) and (max-height:520px){
+ .cs-hud.touch .feed{top:74px}
+ .cs-hud.touch .center{top:38%}.cs-hud.touch .prog{top:54%;width:min(260px,36vw)}
+ .cs-hud.touch .chat{left:calc(env(safe-area-inset-left,0px) + 116px);top:74px;bottom:auto;width:min(22vw,240px);font-size:11px}.cs-hud.touch .chat div:nth-last-child(n+4){display:none}
+}
+.cs-hud.touch .stat,.cs-hud.touch .ammo,.cs-hud.touch .timer,.cs-hud.touch .scoreb,.cs-hud.touch .hint,.cs-hud.touch .spec,.cs-hud.touch .kf{backdrop-filter:none;-webkit-backdrop-filter:none}
+.cs-hud.touch .kf,.cs-hud.touch .spec{background:rgba(6,8,11,.72)}
 `;
 export function injectCss() { if (document.getElementById('cs-css')) return; const s = document.createElement('style'); s.id = 'cs-css'; s.textContent = CSS + MENU_CSS; document.head.appendChild(s); }
 
@@ -718,6 +734,7 @@ export class Menu {
   // icon, full screen, no browser bars); iPhone / iPad: Safari's Add to Home Screen; an Android APK when one is published
   downloadPanel() {
     const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/.test(ua);
+    if (ios && window.__kysgoShell) { window.__kysgoShell.installScreen(); return; }   // iPhone / iPad: the app shell's own screen (steps with icons, and the save code for moving to the app)
     const ip = window.__installPrompt, ov = document.createElement('div'); ov.className = 'cs'; ov.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,92vw);max-height:90vh;overflow:auto;z-index:500;background:#15191f;border:1px solid #2a313b;border-radius:10px;padding:18px 20px;color:#e8ecf0;box-shadow:0 20px 60px rgba(0,0,0,.6);font-family:inherit';
     const step = (n, t) => `<div style="display:flex;gap:6px;align-items:flex-start;margin:7px 0"><b style="color:#ff9a3a;flex:0 0 22px">${n}.</b><span style="flex:1;min-width:0">${t}</span></div>`;
     ov.innerHTML = `<b style="font-size:20px">⬇ Get KYS:GO</b>
