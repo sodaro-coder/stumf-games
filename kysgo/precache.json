@@ -1,4 +1,4 @@
-{"v":1,"rel":"7271a7f893fb","files":[
+{"v":1,"rel":"0eee29da4b5b","files":[
 ["../sdk/engine.js","a51c84218cc9421cf957",17561,1],
 ["../sdk/net.js","b01853c8eb1a1a7548bc",10397,1],
 ["../sdk/p2p.min.js","8e7bf4b723e494b3d941",78996,1],
@@ -106,13 +106,13 @@
 ["icon_512.png","e6653717f8e6be776705",126266,0],
 ["icon_maskable_512.png","7bcc4cfa20329d79c225",107801,0],
 ["index.html","f98859432730f57dbde7",2061,1],
-["interior.js","0f61967587cf3e50141f",33277,1],
+["interior.js","2e55b5fcdccd8a1ba0ee",33416,1],
 ["lightbake.js","0312b7cdb1454a955990",12097,1],
 ["loading.js","0f3556785b365fefb222",8235,1],
 ["lru.js","5092a0063564845c590e",1039,1],
 ["manifest.json","44c184aa83bbfe98cb14",792,1],
 ["mapedit.js","dfff0dc99fe58ff7a0bd",20089,1],
-["maps.js","141970550e75b3a9cfed",85083,1],
+["maps.js","b96a52b9e56234ff3502",85122,1],
 ["mobile.js","d1c635935c6b0f4e377b",18136,1],
 ["models.js","4e7899f36e839bd5245c",205663,1],
 ["models/ak_tactical.glb","3343083f64352cb615a2",1692176,0],

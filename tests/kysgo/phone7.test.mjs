@@ -24,4 +24,6 @@ export default async function () {
       for (let t = 0; t + 5 < ix.count; t += 6) { const v = [ix.getX(t), ix.getX(t + 1), ix.getX(t + 2), ix.getX(t + 5)]; const xs = v.map((i) => p.getX(i)), zs = v.map((i) => p.getZ(i)), ys = v.map((i) => p.getY(i));
         if (Math.max(...ys) - Math.min(...ys) > 0.01 || Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) < 8) continue; const l = v.map((i) => a.getX(i) + a.getY(i) + a.getZ(i)); if (Math.max(...l) < 0.05) continue; faces++; if (Math.max(...l) - Math.min(...l) > 0.02) ramps++; } }
     check('stadium, Performance: lamp-lit street faces 8 m and more across fall off from the lamp instead of one even wash', faces > 0 && ramps > 0, `${ramps} of ${faces} big lit faces vary across`); }
+  { const src = readFileSync(new URL('interior.js', K), 'utf8'), ph = MAPS.hospital.build().photos || {};
+    check('notice boards are cork (the hospital\'s own terrazzo scan, tinted tan, fine grain), not the crate\'s planks', /fb\(f, 'sand:cork', s, 0\.025, y, bw, bh, 0\.006\)/.test(src) && !/fb\(f, 'crate', s, 0\.025/.test(src) && ph.cork && ph.cork[0] === 'sc_terrazzo' && ph.tile && ph.tile[0] === 'sc_terrazzo' && ph.cork[1] < 1); }
 }

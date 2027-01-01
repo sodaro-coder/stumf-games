@@ -57,7 +57,7 @@ export function dressInterior({ B, hr, flag, faces, matName, add, ts, box, cyl, 
         const iw = bw - 0.16, ih = bh - 0.16, hz = y - ih * (0.05 + hash(seed, 11) * 0.2), sky = ['cblue', 'corange', 'sill'][Math.floor(hash(seed, 7) * 3)];
         fb(f, sky, s, 0.034, (y + ih / 2 + hz) / 2, iw, y + ih / 2 - hz, 0.003); fb(f, hash(seed, 12) < 0.5 ? 'cgreen' : 'green', s, 0.034, (hz + y - ih / 2) / 2, iw, hz - y + ih / 2, 0.003);
         fb(f, 'darkwood', s - iw * 0.15, 0.037, hz + 0.03, iw * 0.5, 0.06, 0.002); fb(f, 'yellow', s + iw * 0.28, 0.037, hz + ih * 0.22, 0.07, 0.07, 0.002); }
-      else { fb(f, 'darkwood', s, 0, y, bw + 0.06, bh + 0.06, 0.025); fb(f, 'crate', s, 0.025, y, bw, bh, 0.006);
+      else { fb(f, 'darkwood', s, 0, y, bw + 0.06, bh + 0.06, 0.025); fb(f, 'sand:cork', s, 0.025, y, bw, bh, 0.006);   // phone7: cork (the map's B.photos.cork, else the tan sand painter): the crate's planks read as a shipping crate nailed to the wall
         for (let k = 0; k < 5; k++) fb(f, k % 3 === 2 ? 'yellow' : 'trim', s - bw / 2 + 0.16 + hash(seed, 10 + k) * (bw - 0.32), 0.031, y - bh / 2 + 0.16 + hash(seed, 20 + k) * (bh - 0.32), 0.18, 0.24, 0.003); }
     }
     // hung on the wall by kind of room: an extinguisher, a first-aid box, a coat hook rail, a clock
