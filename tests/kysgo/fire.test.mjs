@@ -21,7 +21,8 @@ export default async function () {
       if (!gm || !gm.userData.hand) { sc.remove(p.g); continue; } const H = gm.userData.hand, step = (o) => { sc.updateMatrixWorld(true); C.poseSoldier(p, { dt, yaw: 0, air: false, ...o }); };
       for (let k = 0; k < 60; k++) step({}); sc.updateMatrixWorld(true); const lo = FM.firingLook(THREE, G, p, gm);
       for (let k = 0; k < 60; k++) step({ aim: 1 }); sc.updateMatrixWorld(true); const up = FM.firingLook(THREE, G, p, gm);
-      rows.push({ id: w.id, wrist: !!H.wrist || w.id === 'p90', lo, up }); sc.remove(p.g); }
+      let sup = null; if (w.id === 'awp' || w.id === 'ssg08') { const L = FM.firingLook(THREE, G, p, gm, 'Left'), f = G.gunField(gm), t = L.fingers.Thumb.tip, iz = Math.max(0, Math.min(f.nz - 1, Math.round((t.z - f.z0) / 0.004 - 0.5))); sup = { L, thumbUp: t.y - f.bot[iz], thumbOut: f.xl[iz] - t.x }; }   // (fire3: the other hand under the sniper stock's tall, flat-sided forend)
+      rows.push({ id: w.id, wrist: !!H.wrist || w.id === 'p90', lo, up, sup }); sc.remove(p.g); }
     check('every real gun measured at the low ready and in the aim', rows.length >= 34 && rows.every((r) => r.lo && r.up), `${rows.length} guns`);
     const pg = rows.filter((r) => !r.wrist), F = (r) => r.up.fingers;
     // ---- the wrap, per gun (in the aim)
@@ -29,6 +30,12 @@ export default async function () {
       check(`${r.id}: the firing hand wraps the pistol grip: palm on it (its nearest fifth within 8 mm), middle and ring fingers' flesh on it (within 4 mm; the little finger 12), their ends round the front on the far side, their middle joints across the front (within 2.2 cm ahead of the measured edge; they wrapped the air or the magazine 2.4 to 3.5 cm ahead), the thumb's end over on the far side`,
         r.up.palm <= 0.008 && pad <= 0.004 && pk <= 0.012 && !far.length && ah <= 0.022 && f.Thumb.side < -0.0005,
         `palm ${mm(r.up.palm)} mm, pads ${mm(f.Middle.pad)}/${mm(f.Ring.pad)}/${mm(pk)} mm, ends across ${wr.map((k) => (f[k].side * 100).toFixed(1)).join('/')} cm (- far side), middle joints ${(r.up.ahead.Middle * 100).toFixed(1)}/${(r.up.ahead.Ring * 100).toFixed(1)} cm ahead, thumb ${(f.Thumb.side * 100).toFixed(1)} cm across`); }
+    // ---- fire3: the AWP's thumbhole grip inside the fingers. Its knuckles stood at the grip's front edge and the middle and ring fingers closed round the air 1 to 2.5 cm ahead of it (from the front no grip showed
+    // inside them); the hand sits 1 cm back (chars.js TRIG_FW.awp) and every bone of those two fingers lies on the grip, at the low ready and in the aim
+    { const r = rows.find((x) => x.id === 'awp'), gb = (L) => [...L.fingers.Middle.gb, ...L.fingers.Ring.gb]; if (r) check('awp: the thumbhole grip fills the firing hand: every bone of the middle and ring fingers within 3 mm of the grip at the low ready and in the aim (the middle finger\'s middle bone stood 5 mm off it, round the air in front)', [r.lo, r.up].every((L) => Math.max(...gb(L)) <= 0.003), [r.lo, r.up].map((L) => gb(L).map(mm).join('/')).join(' | ') + ' mm'); }
+    // ---- fire3: the other hand under the AWP's (and the SSG 08's: the same model) forend: not a flat open palm under it with the fingers standing off its far side and the thumb laid flat beneath: every finger's pad on the gun, the thumb's end up the near side
+    for (const r of rows.filter((x) => x.sup)) { const F = r.sup.L.fingers, pads = ['Index', 'Middle', 'Ring', 'Pinky'].map((k) => F[k].pad);
+      check(`${r.id}: the other hand holds the forend: every finger's pad within 4 mm of it (the middle finger stood 9 to 14 mm off its far side), the thumb's end up the near side (outside it, 1 cm or more above the underside; it lay flat beneath)`, Math.max(...pads) <= 0.004 && r.sup.thumbUp >= 0.01 && r.sup.thumbOut >= 0, `pads ${pads.map(mm).join('/')} mm; thumb end ${(r.sup.thumbUp * 100).toFixed(1)} cm above the underside, ${(r.sup.thumbOut * 100).toFixed(1)} cm outside the near side`); }
     // ---- the trigger finger, per gun, as the eye reads it (fire2: checked by number the finger still read as a pointing finger in the pictures): in the aim curled onto the trigger, bent at both
     // joints with its tip behind the guard's front; at the low ready straight along the frame, parallel to the bore (it rose 17 to 28 degrees: a "finger gun"). Stock-wrist guns keep their reach.
     for (const r of rows) { const a = r.up.fingers.Index, b = r.lo.fingers.Index, A = r.up.index, L = r.lo.index, W = r.wrist && r.id !== 'p90', near = Math.min(L.gaps[1], L.gaps[2]);
