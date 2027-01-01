@@ -110,6 +110,8 @@ export const XBOX_BOOSTS = [{ maxPx: 2560 * 1440 }, { ssao: true }];
 // low level with only the two nearest allowed the full body (at 683 lines a mid or low body is as many pixels tall as the
 // full one shows detail for), and the light gun mesh from 7 m. A player's own single settings still win (withOverrides).
 // Nothing here was measured on a phone: the frame cost was counted in the software rig (phone-audit.md).
+// Sharpening (phone3): 0.2 tripled the texel-level grit on camouflage, asphalt and brick (mean laplacian in rig crops 5 -> 14)
+// while edges gained nothing (CAS already holds back at high contrast); now 0.12, and none on a lone speck (game.js SHARP_LO/HI).
 // The world is bucketed in 128 m chunks (chunkTiles 8: a material is one draw for the whole of most maps, where desktop
 // keeps 32 m chunks that frustum and visibility culling can drop) and a material's set dressing joins its surfaces
 // (joinChunks). Rig, three maps at phone size: world draws less than half, scene triangles +15-30% (vertex work is cheap
@@ -119,8 +121,8 @@ export const XBOX_BOOSTS = [{ maxPx: 2560 * 1440 }, { ssao: true }];
 export function capStep(acc, dt, cap) { const T = 1 / cap; acc += dt; if (acc + dt / 2 < T) return { acc, draw: false }; return { acc: Math.min(Math.max(-dt / 2, acc - T), T), draw: true }; }   // (drawn when now is nearer the cap's period than the next frame would be; at most half a frame of debt carried)
 export const PHONE_FPS = 60;   // (Frame cap 'As the profile' on a phone or tablet; 'None' lifts it, '30 fps' halves it for long sessions)
 export const PHONE_TUNE = {
-  high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.2, chunkTiles: 8, joinChunks: true, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
-  medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.2, chunkTiles: 8, joinChunks: true, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
+  high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.12, chunkTiles: 8, joinChunks: true, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
+  medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.12, chunkTiles: 8, joinChunks: true, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
 };
 // ---- single settings a player can change on top of whichever profile is in use (Settings > Graphics details) ---------
 // Each is saved with the game's other settings under its key. The first value of a list means "as the profile says".
@@ -310,7 +312,7 @@ export class GraphicsSettingsManager {
   postDefines() {
     const p = this.p, d = {};
     if (this.tier === 'ultra' && this.hq) d.ULTRA_HQ = '';
-    if (p.bloom) d.BLOOM = ''; if (p.grade) d.GRADE = ''; if (p.ssao) d.SSAO = ''; if (p.ssr) { d.SSR = ''; d.SSR_STEPS = String(this.mobile ? Math.min(24, p.ssr) : p.ssr); } if (p.fxaa) d.FXAA = ''; if (p.sharpen && !d.ULTRA_HQ) { d.SHARPEN = ''; d.SHARP_K = p.sharpen.toFixed(3); }
+    if (p.bloom) d.BLOOM = ''; if (p.grade) d.GRADE = ''; if (p.ssao) d.SSAO = ''; if (p.ssr) { d.SSR = ''; d.SSR_STEPS = String(this.mobile ? Math.min(24, p.ssr) : p.ssr); } if (p.fxaa) d.FXAA = ''; if (p.sharpen && !d.ULTRA_HQ) { d.SHARPEN = ''; d.SHARP_K = p.sharpen.toFixed(3); d.SHARP_LO = (p.sharpLo ?? 1).toFixed(2); d.SHARP_HI = (p.sharpHi ?? 2.5).toFixed(2); }
     return d;
   }
   // the rungs Auto walks on this device: the five tiers, or the console's own (Xbox Optimized on top)

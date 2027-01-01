@@ -16,6 +16,11 @@ export default async function () {
   { const ph = gfxOf('high', 'iphone').worldOpts(), pm = gfxOf('medium', 'iphone').worldOpts(), dk = gfxOf('high', 'desktop').worldOpts(), du = gfxOf('ultra', 'desktop').worldOpts(), xb = gfxOf('xbox', 'xbox').worldOpts();
     check('phone High and Medium: 128 m world chunks, dressing joined to its surfaces', ph.chunkTiles === 8 && ph.joinChunks && pm.chunkTiles === 8 && pm.joinChunks, JSON.stringify([ph.chunkTiles, ph.joinChunks, pm.chunkTiles, pm.joinChunks]));
     check('desktop High, Ultra and Xbox keep the 32 m chunks, nothing joined', [dk, du, xb].every((o) => !o.chunkTiles && !o.joinChunks), JSON.stringify([dk, du, xb].map((o) => [o.chunkTiles, o.joinChunks]))); }
+  // sharpening on phones eased: 0.12, and none on a lone texel-sized speck (camouflage print, asphalt and brick grit); Ultra keeps its own
+  { const d = gfxOf('high', 'iphone').postDefines(), dm = gfxOf('medium', 'iphone').postDefines(), du = gfxOf('ultra', 'desktop').postDefines(), GJ = readFileSync(new URL('game.js', K), 'utf8');
+    check('phone sharpening: 0.12 with the speck cut-off between 1 and 2.5 (laplacian over local range)', d.SHARP_K === '0.120' && d.SHARP_LO === '1.00' && d.SHARP_HI === '2.50' && dm.SHARP_K === '0.120', JSON.stringify([d.SHARP_K, d.SHARP_LO, d.SHARP_HI]));
+    check('Ultra: no phone sharpening defines (its own fixed amount)', !('SHARP_K' in du) && !('SHARP_LO' in du));
+    check('game: the phone sharpening weight falls to nothing on specks', /wgt = -amp \* SHARP_K \* \(1\.0 - smoothstep\(SHARP_LO, SHARP_HI, busy\)\)/.test(GJ)); }
   const rows = [];
   for (const id of ['barracks', 'outpost', 'mansion', 'dust']) {
     const a = tally(build(id, gfxOf('high', 'desktop'))), gp = gfxOf('high', 'iphone'), Wp = build(id, gp), b = tally(Wp);

@@ -622,7 +622,10 @@ export default function start({ cfg, E, N, smoke }) {
             vec2 px = 1.0 / res; vec3 n = comp(vUv + vec2(0.0, px.y)), s2 = comp(vUv - vec2(0.0, px.y)), e = comp(vUv + vec2(px.x, 0.0)), w2 = comp(vUv - vec2(px.x, 0.0));
             vec3 c0 = comp(vUv), mn = min(c0, min(min(n, s2), min(e, w2))), mx = max(c0, max(max(n, s2), max(e, w2)));
             #ifdef SHARP_K
-            vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0)), wgt = -amp * SHARP_K;
+            // phones: a texel-sized speck (camouflage print, brick and concrete grit) differs from all four neighbours at once, its
+            // laplacian 3-4x its local range; an edge or a thin line reaches 1-2x. The specks are left as they are, edges keep the full amount
+            float busy = abs(dot(n + s2 + e + w2 - 4.0 * c0, vec3(0.2126, 0.7152, 0.0722))) / max(dot(mx - mn, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+            vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0)), wgt = -amp * SHARP_K * (1.0 - smoothstep(SHARP_LO, SHARP_HI, busy));
             #else
             vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0)), wgt = -amp * 0.16;
             #endif
