@@ -52,7 +52,7 @@ export default async function () {
     check('Potato lights the mansion\'s rooms by face corners (a lamp texture only on the tiers that read one)', lit.length > 0 && mx > 40 && !tex, `${lit.length} chunks, brightest ${mx}`); W.dispose();
     const U = build('mansion', 'ultra').W; check('Ultra keeps the lamp texture and needs no corner light', U.chunks.some((c) => c.material.defines && c.material.defines.LAMPS !== undefined) && !U.chunks.some((c) => c.geometry.attributes.vlamp)); U.dispose(); }
   // 5. the rooms nobody could see into are lit: the dawn barracks' huts, the outpost's posts, the arena's blast tank (and only it there)
-  { const fx = (id) => { const { W } = build(id, 'high'); const n = []; W.group.traverse((o) => { if (o.isMesh && o.geometry.type === 'BoxGeometry' && o.geometry.parameters.width === 0.5 && o.geometry.parameters.height === 0.06) n.push([o.position.x, o.position.z]); }); W.dispose(); return n; };
+  { const fx = (id) => { const { W } = build(id, 'high'); const n = []; W.group.traverse((o) => { if (o.isMesh && o.name === 'lampFixtures') n.push(...o.userData.at); });   /* (the fixtures are one mesh: world.js keeps where each lamp hangs) */ W.dispose(); return n; };
     const b = fx('barracks'), o = fx('outpost'), s = fx('stadium');
     check('the dawn barracks (armory too), the outpost\'s three posts and the arena\'s blast tank have their room lamps', b.filter(([x, z]) => x > 46 && z > 38).length >= 3 && o.length >= 3 && s.length > 0 && s.every(([x, z]) => x > 38 && x < 52 && z < 9), `${b.length} ${o.length} ${s.length}`); }
   // 6. the snow map reads: the sun at least twice the sky's light, the shade blue, the fog darker than fresh snow, tracks across the valley

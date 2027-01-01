@@ -73,10 +73,12 @@ export async function indoors() {
   check('a high hall leaves them alone', tall({ type: 'tree', fit: 9 }) > 4.4);
   const src = (await import('node:fs')).readFileSync(new URL('../../kysgo/game.js', import.meta.url), 'utf8');
   { const { world } = await import('./sim.test.mjs'); const W = world('hospital'); let roofs = 0, tiled = 0;
-    W.group.traverse((o) => { const g = o.geometry; if (!o.isMesh || !g || g.type !== 'BoxGeometry' || Math.abs(g.parameters.height - 0.3) > 1e-6 || g.parameters.width < 8) return; roofs++; let mx = 0; for (let i = 0; i < g.attributes.uv.count; i++) mx = Math.max(mx, g.attributes.uv.getX(i)); if (mx >= g.parameters.width / 4) tiled++; });
+    let log = null; W.group.traverse((o) => { if (o.isMesh && o.name === 'roofs' && o.userData.roofs) log = o.userData.roofs; });   // (the roofs are joined into one mesh a material: world.js keeps what each one was)
+    for (const r of log || []) { if (r.w < 8) continue; roofs++; if (r.uvMax >= r.w / 4) tiled++; }
     check('a ceiling repeats its texture at real size instead of stretching one copy over the whole roof', roofs > 0 && tiled === roofs, `${tiled} of ${roofs} roofs`); }
   { const { world } = await import('./sim.test.mjs'); const W = world('wiener_house'); let plain = 0, two = 0;
-    W.group.traverse((o) => { const g = o.geometry; if (!o.isMesh || !g || g.type !== 'BoxGeometry' || Math.abs(g.parameters.height - 0.3) > 1e-6 || g.parameters.width < 8) return; plain++; if (Array.isArray(o.material) && o.material.length === 2 && g.groups.length === 3 && g.groups[1].count === 6) two++; });
+    let log = null, ceilMesh = false; W.group.traverse((o) => { if (o.isMesh && o.name === 'roofs') { log = o.userData.roofs; if (o.userData.ceiling && o.geometry.attributes.position.count >= 12) ceilMesh = true; } });
+    for (const r of log || []) { if (r.w < 8) continue; plain++; if (r.ceil && ceilMesh) two++; }
     check('the house at 14 Mustard Street has a plaster ceiling under its tiled roof (both overlapping roofs, so they match from below)', plain === 2 && two === 2, `${two} of ${plain}`);
     const src = (await import('node:fs')).readFileSync(new URL('../../kysgo/world.js', import.meta.url), 'utf8');
     check('a wall that meets a ceiling gets no capstone ledge', /!underCeiling\(dirx, dirz, a, s0, s1, top\)\) coping\(/.test(src)); }
