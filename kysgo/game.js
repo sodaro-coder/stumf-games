@@ -719,6 +719,7 @@ export default function start({ cfg, E, N, smoke }) {
       Q = gfx.q; P = gfx.p; audio.setTier(P.lite ? 'lo' : 'hi'); try { if (W) setRagdolls(W, P.ragdolls ?? 3); } catch (e) { /* first profile: before the world exists */ } setModelQuality(P.hqModels ? 1 : 0.75, P.gunFar); setModelTexTier(gfx.tier === 'ultra' && !gfx.mobile); setPeopleTier(gfx.tier === 'ultra' && gfx.mobile ? 'high' : gfx.tier);   // people.js: skin shading level and texture sizes by tier
       if (applyTier.done) { releaseSoldiers(); releaseRealGuns(); releaseLoaded(); dropPeople(); } else setThumbPeople(peo() ? peo().near : null);   // a step down: every real model's textures leave the GPU; what is still drawn uploads its own again
       applyTier.done = true;
+      if (P.hqModels) loadArms('hi');   // (a tier that became one with real models after the start: an Android phone's GPU named in probe(), an integrated desktop GPU)
       if (P.chars) { loadChars(P.hqModels ? true : undefined, gfx.mobile); if (gfx.mobile && P.hqModels && fullAsked) loadSoldierFull(); }   // a step down from Ultra swaps the 2K soldiers for the 1K ones
       post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; post.w = 0;
       if (!P.post) freePost();   // a tier that draws straight to the screen gives the full-size picture buffers back (about 50 MB at 1080p, estimated)

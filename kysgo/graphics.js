@@ -123,6 +123,7 @@ export const PHONE_FPS = 60;   // (Frame cap 'As the profile' on a phone or tabl
 export const PHONE_TUNE = {
   high: { pixel: { phone: true, start: 1.75, max: 2.25, min: 1 }, sharpen: 0.12, chunkTiles: 8, joinChunks: true, people: { near: 0, far: 2, at: 7, full: 2 }, gunFar: 7, shadows: { cascades: [{ r: 8, size: 2048 }], pcf: 4 }, props: { hq: false, near: 0, max: 50 } },
   medium: { pixel: { phone: true, start: 1.4, max: 2, min: 0.8 }, sharpen: 0.12, chunkTiles: 8, joinChunks: true, people: { near: 1, far: 2, at: 6, full: 2 }, gunFar: 6 },
+  low: { chunkTiles: 8, joinChunks: true }, potato: { chunkTiles: 8, joinChunks: true },   // (the light tiers keep their own pixels and looks: only the world's chunks, as above)
 };
 // ---- single settings a player can change on top of whichever profile is in use (Settings > Graphics details) ---------
 // Each is saved with the game's other settings under its key. The first value of a list means "as the profile says".
@@ -182,6 +183,16 @@ export const afterCrash = (quality, tier) => { const q = +quality || 0; if (!q) 
 export const tierOf = (q) => { for (const k in EXTRA) if (Math.abs(EXTRA[k] - q) < 0.01) return k; let best = 0; QSTEPS.forEach((s, i) => { if (Math.abs(s - q) < Math.abs(QSTEPS[best] - q)) best = i; }); return TIERS[best]; };
 
 // desktop / mini-PC integrated graphics (shared memory): AMD APUs (Vega 3/6/8, "AMD Radeon(TM) Graphics"), Intel UHD/Iris/HD
+// ANDROID: the GPU name the browser reports (WEBGL_debug_renderer_info; Chrome may wrap it in "ANGLE (Qualcomm, Adreno (TM) 740, ...)").
+// 'high': flagship GPUs of 2022 on (Snapdragon 8 Gen 1+ Adreno 730-750 and 8xx, Mali-G715/G720/G925 and every Immortalis, Samsung
+// Xclipse 920+), about an A15-A16 iPhone's class by published benchmarks (not measured here); 'medium': the year or two before
+// (Adreno 640-725, Mali-G77/G78/G710 and G610-G615). Anything else, or no name, stays on Performance at 0.75x as live.
+export function androidGpuTier(r) {
+  const s = String(r || '');
+  if (/Adreno[^0-9]{0,12}(7[3-9]\d|[89]\d\d)\b|Immortalis|Mali-G(715|72\d|92\d)\b|Xclipse 9[2-9]\d/i.test(s)) return 'high';
+  if (/Adreno[^0-9]{0,12}(6[4-9]\d|7[0-2]\d)\b|Mali-G(7[78]|710|61\d)\b/i.test(s)) return 'medium';
+  return null;
+}
 export const isIntegrated = (r) => /Radeon\(TM\) (Vega \d+ )?Graphics|Radeon Vega \d|Vega \d+ Graphics|AMD Radeon Graphics|Intel.*(UHD|Iris|HD) Graphics/i.test(String(r || ''));
 // iOS / iPadOS major version (0 = not Apple touch). iPads ask for the desktop site (Macintosh + touch); Safari 26
 // freezes the OS number in the UA at 18, so the larger of the OS and Safari version numbers is taken.
@@ -197,7 +208,7 @@ export class GraphicsSettingsManager {
     this.auto = !setting;
     const nav = env.navigator || (typeof navigator !== 'undefined' ? navigator : {});
     this.xbox = /Xbox/i.test(nav.userAgent || '');   // Edge on Xbox (Series X or S: the UA does not say which reliably): its own profile and Auto ladder
-    this.iosVer = iosVersion(nav); this.ios = this.iosVer > 0; this.iphone = /iPhone|iPod/.test(nav.userAgent || ''); this.phone = /Mobi|Android/i.test(nav.userAgent || ''); this.mobile = this.ios || this.phone; this.hq = true;
+    this.iosVer = iosVersion(nav); this.ios = this.iosVer > 0; this.iphone = /iPhone|iPod/.test(nav.userAgent || ''); this.phone = /Mobi|Android/i.test(nav.userAgent || ''); this.mobile = this.ios || this.phone; this.android = /Android/i.test(nav.userAgent || '') && !this.xbox; this.hq = true;
     this.ov = cleanGfx(env.overrides); this.custom = isCustomGfx(this.ov);   // the player's single settings (game.js passes its saved settings)
     this.trim = false;   // textures cut for memory (overBudget / trimTextures), for this visit only
     this.boost = 0; this.scaleCeil = Infinity; this.wantScale = null; this.climb = { bad: 0, good: 0, lock: 0, back: 60, since: -1e9, ceilUntil: 0 };
@@ -266,6 +277,10 @@ export class GraphicsSettingsManager {
     } catch (e) { this.gpu = ''; }
     const nav = typeof navigator !== 'undefined' ? navigator : {};
     this.igpu = isIntegrated(this.gpu) && !this.xbox && !/Mobi|Android|iPhone|iPad/i.test(nav.userAgent || '');   // (the console's AMD chip must not be sent to High as a mini PC's would)
+    // an Android phone with a strong GPU starts on the phone fit of High or Medium with the real models and people, once (Auto
+    // steps it down from there on measured frames, and remembers); a weak or unnamed one stays on Performance at 0.75x
+    this.agpu = this.android ? androidGpuTier(this.gpu) : null;   // (this.android: from the user agent the constructor was given)
+    if (this.auto && this.agpu && store.get('cs:and1') !== '1') { store.set('cs:and1', '1'); const q = QSTEPS[this.agpu === 'high' ? 3 : 2]; store.set('cs:autoq', String(q)); if (this.tier !== tierOf(q)) this.set(q, true); }
     if (this.auto && this.igpu && store.get('cs:igpu') !== '1') { store.set('cs:igpu', '1'); store.set('cs:autoq', String(QSTEPS[3])); if (this.tier !== 'high') this.set(QSTEPS[3], true); }
     return this;
   }

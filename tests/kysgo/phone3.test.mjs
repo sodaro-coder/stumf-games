@@ -21,6 +21,17 @@ export default async function () {
     check('phone sharpening: 0.12 with the speck cut-off between 1 and 2.5 (laplacian over local range)', d.SHARP_K === '0.120' && d.SHARP_LO === '1.00' && d.SHARP_HI === '2.50' && dm.SHARP_K === '0.120', JSON.stringify([d.SHARP_K, d.SHARP_LO, d.SHARP_HI]));
     check('Ultra: no phone sharpening defines (its own fixed amount)', !('SHARP_K' in du) && !('SHARP_LO' in du));
     check('game: the phone sharpening weight falls to nothing on specks', /wgt = -amp \* SHARP_K \* \(1\.0 - smoothstep\(SHARP_LO, SHARP_HI, busy\)\)/.test(GJ)); }
+  // Android: strong GPUs (by the name the browser reports) start on the phone fit of High / Medium once; weak or unnamed stay on Performance 0.75x
+  { const AUA = 'Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+    const fake = (name) => ({ capabilities: { isWebGL2: true, getMaxAnisotropy: () => 16, maxSamples: 4 }, extensions: { has: () => true }, getContext: () => ({ getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => name, RENDERER: 2 }) });
+    const start = (name) => { for (const k of ['cs:autoq', 'cs:and1', 'cs:ios1', 'cs:boot', 'cs:bootk', 'cs:igpu']) localStorage.removeItem(k); const g = new G.GraphicsSettingsManager(0, { navigator: { userAgent: AUA, hardwareConcurrency: 8, deviceMemory: 8, maxTouchPoints: 5 } }); const t0 = g.tier; g.probe(fake(name)); return { t0, t: g.tier, fit: !!(g.p.pixel && g.p.pixel.phone), px: g.pixelBand(3, 412, 915).start, people: !!g.p.people, hq: !!g.p.hqModels }; };
+    const res = Object.fromEntries([['Adreno (TM) 740', 'high'], ['ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)', 'high'], ['Mali-G715-Immortalis MC11', 'high'], ['Samsung Xclipse 920', 'high'], ['Adreno (TM) 660', 'medium'], ['Mali-G78 MP20', 'medium'],
+      ['Adreno (TM) 619', 'low'], ['Mali-G57 MC2', 'low'], ['PowerVR Rogue GE8320', 'low'], ['', 'low']].map(([n, want]) => [n || '(none)', { want, ...start(n) }]));
+    check('Android strong GPUs start on the phone fit of High or Medium with real models and people; the rest stay on Performance', Object.values(res).every((r) => r.t0 === 'low' && r.t === r.want && (r.want === 'low' ? !r.fit : r.fit && r.people && r.hq)), Object.entries(res).map(([n, r]) => `${n}: ${r.t}`).join(', '));
+    check('a weak Android phone still draws 0.75x (as live)', Math.abs(res['Adreno (TM) 619'].px - 0.75) < 0.01, res['Adreno (TM) 619'].px);
+    const again = (() => { localStorage.setItem('cs:and1', '1'); localStorage.setItem('cs:autoq', '0.75'); const g = new G.GraphicsSettingsManager(0, { navigator: { userAgent: AUA, hardwareConcurrency: 8, deviceMemory: 8 } }); g.probe(fake('Adreno (TM) 740')); return g.tier; })();
+    check('once only: a strong phone that Auto has stepped down keeps what it earned', again === 'low', again);
+    for (const k of ['cs:autoq', 'cs:and1']) localStorage.removeItem(k); }
   const rows = [];
   for (const id of ['barracks', 'outpost', 'mansion', 'dust']) {
     const a = tally(build(id, gfxOf('high', 'desktop'))), gp = gfxOf('high', 'iphone'), Wp = build(id, gp), b = tally(Wp);
