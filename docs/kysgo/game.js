@@ -581,7 +581,7 @@ export default function start({ cfg, E, N, smoke }) {
                 for (int b = 0; b < 5; b++) { vec3 M = (A + B) * 0.5; vec2 mu = vec2(M.x / (-M.z * camNF.z * res.x / res.y), M.y / (-M.z * camNF.z)) * 0.5 + 0.5;
                   if (-M.z - lin(mu) > 0.0) { B = M; uv = mu; } else A = M; } }
               #endif
-              vec3 hc = texture2D(tex, uv).rgb;
+              vec3 hc = texture2D(tex, uv).rgb; hc /= 1.0 + dot(hc, vec3(0.2126, 0.7152, 0.0722)) * 40.0 * (1.0 - smoothstep(0.08, 0.25, gloss));   // shade1: on a matt floor (gloss ~0.1: the stadium's concrete) the widely jittered rays that land on a lamp's bright pool left lone white specks (Ultra); their bright hits are compressed there, the hospital's tile (0.4) and wet streets (0.55) keep their mirror (rig probes)
               float edge = smoothstep(0.0, 0.12, uv.x) * smoothstep(1.0, 0.88, uv.x) * smoothstep(0.0, 0.12, uv.y) * smoothstep(1.0, 0.88, uv.y);
               float fres = 0.06 + 0.94 * pow(1.0 - max(dot(-V, N), 0.0), 4.0), fade = 1.0 - float(i) / float(SSR_STEPS);
               return mix(base, hc * mix(vec3(1.0), base / max(dot(base, vec3(0.33)), 0.05) * 0.33, 0.25), clamp(ssrK * gloss * fres * edge * fade * 1.6, 0.0, 0.8));
@@ -2784,7 +2784,6 @@ export default function start({ cfg, E, N, smoke }) {
       if (precip) precip.update(cam, dt);   // rain / snow around the camera
       envFx.update(W, cam, dt, gfx.tier, scene, LIGHT);   // wind on the plants, dust in the light (weather.js)
       tickDecoys(dt);
-      LIGHT.ambK.value.w = gfx.bodyRim;   // the bodies' outline sheen follows the composite (Auto can switch it without a new world)
       if (!draw) { /* capped: the picture already on screen stays */ }
       else if (postOn()) {
         const rt = postTarget(); renderer.setRenderTarget(rt);

@@ -183,11 +183,13 @@ Object.assign(LIGHT, { lampTex: { value: null }, lampInfo: { value: new THREE.Ve
 LIGHT.fogX = { value: new THREE.Vector4(0, 0, 0, 0) };
 // phone7: tiers without the composite (Potato, Performance, Battery Saver: drawn straight to the screen, so three tone-maps in each material) put
 // the composite's faint floor under the deepest shadows (game.js GRADE) on bodies too. Without it a soldier in shade stood near true black there
-// and far blacker against the same wall than on every composite tier: two to three times easier to spot on a weak phone (rig, phone7_NOTES)
+// and far blacker against the same wall than on every composite tier: two to three times easier to spot on a weak phone (rig, phone7_NOTES).
+// shade1: mostly a gain on the darkest tones (x3 at black, x1.2 by L* 30) and only 0.4 of that floor: the whole floor added evenly left the bodies
+// flat blue-grey cut-outs there (folds, pouches and straps gone); a gain keeps their shading
 const BODY_FLOOR = `
 #ifdef TONE_MAPPING
   { vec3 e = max(gl_FragColor.rgb, 0.0), kl = mix(e / 12.92, pow((e + 0.055) / 1.055, vec3(2.4)), step(0.04045, e)); float kL = dot(kl, vec3(0.2126, 0.7152, 0.0722));
-    kl += pow(1.0 - kL, 8.0) * vec3(0.0048, 0.006, 0.0092); gl_FragColor.rgb = sRGBTransferOETF(vec4(kl, 1.0)).rgb; }
+    kl = kl * (1.0 + 2.0 * exp(-kL / 0.004)) + pow(1.0 - kL, 8.0) * vec3(0.0048, 0.006, 0.0092) * 0.4; gl_FragColor.rgb = sRGBTransferOETF(vec4(kl, 1.0)).rgb; }
 #endif`;
 THREE.ShaderChunk.kys_fog = `#ifdef USE_FOG
   {
@@ -539,7 +541,7 @@ const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin.includes(DIR_HOOK) 
 // along the normal (more at grazing angles) and fades at the terminator, where the light is already gone: no acne from
 // a 7-18 mm shadow texel on a curved limb. 1, 4 or 9 taps as the tier's filter says; skipped where no map is drawn.
 const DYN_PARS = `
-uniform sampler2D dsTex0; uniform mat4 dsMat0; uniform vec4 dsInfo; uniform vec4 dsDyn; uniform vec3 dsSun; uniform vec4 ambK; uniform vec3 litSunC; uniform sampler2D lampTex; uniform vec4 lampInfo; uniform vec3 kysSky; uniform vec3 kysGnd;
+uniform sampler2D dsTex0; uniform mat4 dsMat0; uniform vec4 dsInfo; uniform vec4 dsDyn; uniform vec3 dsSun; uniform vec4 ambK; uniform vec3 litSunC; uniform sampler2D lampTex; uniform vec4 lampInfo;
 float dsTapD(sampler2D t, vec2 uv, float z) { return step(z, texture2D(t, uv).r); }
 float dynShadowD() {
 	vec3 n = normalize(vWN); if (!gl_FrontFacing) n = -n;
@@ -575,7 +577,7 @@ export function litPatch(mat, kind = 'dyn') {
 		reflectedLight.indirectDiffuse *= ao * mix(1.0, bk.a * 2.0, bakeOn);
 	}`);
     } else {
-      sh.uniforms.dsTex0 = LIGHT.dsTex0; sh.uniforms.dsMat0 = LIGHT.dsMat0; sh.uniforms.dsInfo = LIGHT.dsInfo; sh.uniforms.dsDyn = LIGHT.dsDyn; sh.uniforms.dsSun = LIGHT.sunDir; sh.uniforms.ambK = LIGHT.ambK; sh.uniforms.litSunC = LIGHT.sunCol; sh.uniforms.lampTex = LIGHT.lampTex; sh.uniforms.lampInfo = LIGHT.lampInfo; sh.uniforms.kysSky = LIGHT.skyCol; sh.uniforms.kysGnd = LIGHT.gndCol;
+      sh.uniforms.dsTex0 = LIGHT.dsTex0; sh.uniforms.dsMat0 = LIGHT.dsMat0; sh.uniforms.dsInfo = LIGHT.dsInfo; sh.uniforms.dsDyn = LIGHT.dsDyn; sh.uniforms.dsSun = LIGHT.sunDir; sh.uniforms.ambK = LIGHT.ambK; sh.uniforms.litSunC = LIGHT.sunCol; sh.uniforms.lampTex = LIGHT.lampTex; sh.uniforms.lampInfo = LIGHT.lampInfo;
       // before the lights: how much sun reaches this point (the baked shade, then the players' shadow map where the sun does reach)
       f = f.replace('#include <lights_fragment_begin>', `
 	vec4 litBk = texture2D(shTex, (vWP.xz + ${kind !== 'dyn' ? 'vWN.xz * 0.3' : 'vec2(0.0)'}) * shInfo.xy);
@@ -623,9 +625,8 @@ export function litPatch(mat, kind = 'dyn') {
 		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
 		// under a street lamp or in a lit room a body is lit as the floor it stands on. Added after the sky terms: it was inside the irradiance, so the baked
 		// sky visibility (litBk.a, near 0 under a roof) took it away again and soldiers in a lit room stood black against a bright floor
-		vec3 kysRimL = vec3(0.0);
 		if (lampInfo.x > 0.5) {
-			vec3 lampL = texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn * mix(1.0, litAo, 0.6); kysRimL = lampL;
+			vec3 lampL = texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn * mix(1.0, litAo, 0.6);
 			#ifdef KYS_BODY
 			// bodies (KYS_BODY): the lamp sees the cloth's brightness compressed round 0.2 (a square root): white cloth took 4x the lamp as a flat
 			// wash and read lit from inside (Dale's gown, shoes), black cloth took almost none and stood as a silhouette. The hue is kept.
@@ -636,14 +637,8 @@ export function litPatch(mat, kind = 'dyn') {
 			reflectedLight.indirectDiffuse += lampL * material.diffuseColor * max(0.3, 0.85 + 0.45 * inverseTransformDirection(normal, viewMatrix).y);   // the lamps hang above: shoulders and helmet tops catch more, the underside less
 			#endif
 		}
-		#ifdef KYS_BODY
-		// phone7: a body's outline catches the light round it (ambK.w, graphics.js bodyRim): dark cloth in a dark room or shade stood as a black cut-out
-		// a player could not pick out at 7 m. The light is what a wall beside him gets (the surface shader's sky and ground light through the baked sky
-		// visibility, plus the room's lamps), so the edge is never brighter than the place allows (mood kept): ambK.w is the edge's brightness as a
-		// fraction of a white wall's there, narrow (the fourth power of the grazing term), the same on every body whatever its cloth
-		if (ambK.w > 0.0) { float rf = 1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0); rf *= rf;
-			reflectedLight.indirectDiffuse += ((kysSky + kysGnd) * (0.5 * mix(1.0, litBk.a * 2.0, bakeOn)) + kysRimL) * (ambK.w * rf * rf); }
-		#endif
+		// shade1: the phone7 outline sheen on bodies is gone: at the stadium shade and night barracks it lowered contrast; in the club it raised it only as
+		// broken one-pixel neon dots that moved as the camera did (smoothed, it made soldiers the wall's brightness: lower contrast). shade1_NOTES
 	}`);
     }
     sh.uniforms.fogX = LIGHT.fogX; sh.uniforms.kysSun = LIGHT.sunDir;
@@ -870,7 +865,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     // objects under three's lights (litPatch): their sky light made equal to this shader's. hemi = what three's hemisphere
     // light gives an upward face, env = the reflection map's mean sky (game.js setEnvHDR scales the photo to this)
     const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, hemi = lum(new THREE.Color((B.amb || [])[0] || 0xffffff)) * (B.ambI || 1.1) / Math.PI, env = Math.max(0.03, lum(new THREE.Color(B.sky || 0x88aadd)) * 1.4);
-    const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, opt.bodyRim ?? 0);   // w: the bodies' outline sheen (graphics.js bodyRim; game.js keeps it with the composite each frame)
+    const kI = Math.min(1, 0.45 * hemi / env); LIGHT.ambK.value.set(1.45 - kI * env / Math.max(hemi, 1e-4), kI, 1.45, 0);
   }
   const wxOn = (opt.normalMaps ?? quality >= 1) && (opt.macro ?? quality >= 0.75);   // the tiers that draw weathering (Medium and up)
   let useLight = () => { LIGHT.shTex.value = bakeTex; LIGHT.shInfo.value.set(1 / w, 1 / d, 0, 0); LIGHT.bake.value = 1; LIGHT.lampTex.value = lampT || lampB || lampOff; LIGHT.lampInfo.value.set(lampT || lampB ? 1 : 0, AS_LIVE.has(def.id) ? 1 : 0, 0, 0); if (!headless) LIGHT.macro.value = macroTex(wxOn ? 256 : 64);
@@ -975,7 +970,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   const phOf = (k, alt) => (alt && PH[alt]) || PH[k], setOf = (k, alt) => { const ph = phOf(k, alt); return ph ? ph[0] : k; };
   const photo = (mat, k, alt) => {
     const ph = phOf(k, alt), sl = slotOf(ph ? ph[0] : k); sl.mats.push(mat);
-    if (ph) { sl.hero = true; if (ph[2] != null && mat.uniforms) mat.uniforms.tint.value.set(ph[2]); }
+    if (ph) { sl.hero = true; if (ph[2] != null && mat.uniforms) { const t = ph[2]; if (Array.isArray(t)) mat.uniforms.tint.value.setRGB(t[0], t[1], t[2]); else mat.uniforms.tint.value.set(t); } }   // [r, g, b] may pass 1: a scan darker than the colour it replaces
     if (mat.uniforms && mat.uniforms.hOn) mat.uniforms.hOn.value = sl.set.startsWith('sc_') ? 1 : 0;   // a scanned set's colour file carries its height
   };
   const detailT = (opt.detail ?? quality >= 1.5) ? flatNormal() : null;
