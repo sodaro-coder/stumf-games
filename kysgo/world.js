@@ -580,16 +580,18 @@ export function litPatch(mat, kind = 'dyn') {
       // reflection map added its whole irradiance on top (computed from the maps' own numbers: 1.8 to 2.9 times the
       // ground's sky light in daylight, more on the soldiers' 1.8x reflection gain), so bodies read pale and flat beside
       // sunlit walls. Both are scaled so the total is the ground's (ambK, world.js buildWorld); reflections keep their gain.
+      // KYS_RAWSKY (the scanned soldiers, chars.js): left as three gives it, their photographed cloth was shaded for that (1.8x sky) and read near black without it.
       // The surface shader's warm bounce off the sunlit ground (onto faces that look sideways or down) is added the same way.
       f = f.replace('#include <lights_fragment_end>', `
 	#if defined( RE_IndirectDiffuse )
 		#if defined( USE_ENVMAP ) && defined( STANDARD ) && defined( ENVMAP_TYPE_CUBE_UV )
+		#ifndef KYS_RAWSKY
 		iblIrradiance *= mix(1.0, ambK.y / max(envMapIntensity, 0.05), bakeOn); irradiance *= mix(1.0, ambK.x, bakeOn);
+		#endif
 		#else
 		irradiance *= mix(1.0, ambK.z, bakeOn);
 		#endif
 		irradiance += PI * litSunC * vec3(1.0, 0.92, 0.8) * (0.22 * bakeOn * (0.5 - 0.5 * normalize(vWN).y * (gl_FrontFacing ? 1.0 : -1.0)));
-		if (lampInfo.x > 0.5) irradiance += PI * texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn;   // under a street lamp or in a lit room a body is lit as the floor it stands on
 	#endif
 	#include <lights_fragment_end>
 	{
@@ -603,13 +605,16 @@ export function litPatch(mat, kind = 'dyn') {
 			litOpen = clamp((dot(pk, vec3(0.2126, 0.7152, 0.0722)) - 0.45) * 1.9, 0.25, 1.0);
 		}
 		reflectedLight.indirectSpecular *= litOpen * mix(1.0, litAo, 0.5);   // the sky in a gun's steel dims with the sky this spot sees: no bright blue sheen deep indoors
+		// under a street lamp or in a lit room a body is lit as the floor it stands on. Added after the sky terms: it was inside the irradiance, so the baked
+		// sky visibility (litBk.a, near 0 under a roof) took it away again and soldiers in a lit room stood black against a bright floor
+		if (lampInfo.x > 0.5) reflectedLight.indirectDiffuse += texture2D(lampTex, vWP.xz * shInfo.xy).rgb * 4.0 * bakeOn * material.diffuseColor * mix(1.0, litAo, 0.6) * max(0.3, 0.85 + 0.45 * inverseTransformDirection(normal, viewMatrix).y);   // the lamps hang above: shoulders and helmet tops catch more, the underside less
 	}`);
     }
     sh.uniforms.fogX = LIGHT.fogX; sh.uniforms.kysSun = LIGHT.sunDir;
     f = f.replace('#include <common>', '#include <common>\nuniform vec4 fogX;\nuniform vec3 kysSun;').replace('#include <fog_fragment>', '#include <kys_fog>');
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => 'lit3-' + kind;
+  mat.customProgramCacheKey = () => 'lit4-' + kind;
   return mat;
 }
 
