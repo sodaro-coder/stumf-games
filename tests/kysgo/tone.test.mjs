@@ -30,5 +30,5 @@ export async function guns() {
   check('only a gun in someone else\'s hands gets the far level (never the first-person gun, never a full model)', /const wantFar = !hands && !full && GUN_FAR > 0;/.test(Mj));
   check('the far level is picked by size on screen (distance scaled by the camera\'s field of view), with a band against flicker; the shadow camera draws the far one', /\* Math\.tan\(cam\.fov \* Math\.PI \/ 360\) \/ TAN37/.test(Mj) && /this\._currentLevel \? 0\.92 : 1\.08/.test(Mj) && /let far = true;\s*if \(cam\.isPerspectiveCamera\)/.test(Mj));
   check('one material for every far gun (one program), colour and finish per point', /farMats\.get\(0\)/.test(Mj) && /attribute vec2 fmr/.test(Mj));
-  check('profiles set gunFar (Ultra 14, High 10, Medium 8, Xbox 7 m) and game.js passes it', (Gj.match(/gunFar: \d+/g) || []).join() === 'gunFar: 8,gunFar: 10,gunFar: 14,gunFar: 7' && (src('game.js').match(/setModelQuality\(P\.hqModels \? 1 : 0\.75, P\.gunFar\)/g) || []).length === 2);
+  check('profiles set gunFar (Ultra 14, High 10, Medium 8, Xbox 7 m; the phone fit of High 7, Medium 6) and game.js passes it', (Gj.match(/gunFar: \d+/g) || []).join() === 'gunFar: 8,gunFar: 10,gunFar: 14,gunFar: 7,gunFar: 7,gunFar: 6' && (src('game.js').match(/setModelQuality\(P\.hqModels \? 1 : 0\.75, P\.gunFar\)/g) || []).length === 2);
 }

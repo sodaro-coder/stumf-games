@@ -8,7 +8,7 @@ import { buildWorld, LIGHT, pruneTx } from './world.js';
 import { WEATHER, applyWeather, Precip, EnvFx } from './weather.js';
 import { SPRAY_BY_ID, sprayCanvas } from './sprays.js';
 import { KIT_BY_ID, playKit } from './musickits.js';
-import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate, FrameStats } from './graphics.js';
+import { GraphicsSettingsManager, DynamicShadows, markCaster, afterCrash, memEstimate, FrameStats, phoneGovernor } from './graphics.js';
 import { PVSCuller, decodePVS, mapHash } from './pvs.js';
 import { PVS_DATA } from './pvs_data.js';
 import { BAKE } from './bake_data.js';
@@ -611,11 +611,15 @@ export default function start({ cfg, E, N, smoke }) {
           { float gloss = clamp((1.0 - w4.a) / 0.98, 0.0, 1.0); if (gloss > 0.06 && ssrK > 0.0) wc = ssr(wc, gloss); }
           #endif
           vec3 c = wc * (1.0 - g.a) + g.rgb;
-          #ifdef ULTRA_HQ
-          if (ads < 0.01 && cine < 0.01) {   // contrast-adaptive sharpening: four neighbours, less where the local contrast is already high
+          #if defined(ULTRA_HQ) || defined(SHARPEN)
+          if (ads < 0.01 && cine < 0.01) {   // contrast-adaptive sharpening: four neighbours, less where the local contrast is already high (Ultra; phones, which draw fewer pixels than the screen has: graphics.js PHONE_TUNE)
             vec2 px = 1.0 / res; vec3 n = comp(vUv + vec2(0.0, px.y)), s2 = comp(vUv - vec2(0.0, px.y)), e = comp(vUv + vec2(px.x, 0.0)), w2 = comp(vUv - vec2(px.x, 0.0));
             vec3 c0 = comp(vUv), mn = min(c0, min(min(n, s2), min(e, w2))), mx = max(c0, max(max(n, s2), max(e, w2)));
+            #ifdef SHARP_K
+            vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0)), wgt = -amp * SHARP_K;
+            #else
             vec3 amp = sqrt(clamp(min(mn, 1.0 - min(mx, 1.0)) / max(mx, 1e-4), 0.0, 1.0)), wgt = -amp * 0.16;
+            #endif
             c = max(c + wgt * (n + s2 + e + w2 - 4.0 * c0) / (1.0 + 4.0 * wgt), 0.0);   // the detail from the raw frame, added to the lit one
           }
           #endif
@@ -717,7 +721,8 @@ export default function start({ cfg, E, N, smoke }) {
     addEventListener('resize', resize); resize();
     renderer.autoClear = false;
     let scale = gfx.pixelBand(devicePixelRatio || 1).start;
-    const mkGov = (from) => { const b = gfx.pixelBand(devicePixelRatio || 1); return E.qualityGovernor((s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); }, { start: from != null ? Math.max(b.min, Math.min(b.max, from)) : b.start, max: b.max, min: b.min, targetMs: b.targetMs }); };   // from: carry on at this scale (a console step that is not a new profile)
+    const mkGov = (from) => { const b = gfx.pixelBand(devicePixelRatio || 1), o = { start: from != null ? Math.max(b.min, Math.min(b.max, from)) : b.start, max: b.max, min: b.min, targetMs: b.targetMs }, set = (s) => { if (window.__lockPR) return; scale = s; renderer.setPixelRatio(s); };
+      return gfx.mobile && !gfx.xbox && b.max > b.min ? phoneGovernor(set, o) : E.qualityGovernor(set, o); };   // phones: the governor that tells a 30 fps screen from too many pixels (graphics.js phoneGovernor)   // from: carry on at this scale (a console step that is not a new profile)
     let govMin = gfx.pixelBand(devicePixelRatio || 1).min;
     let gov = mkGov(), perfSum = 0, perfN = 0, bootT = 0, secT = 0, secN = 0, secLate = 0, playT = 0, capAcc = 0;
     on(window, 'pagehide', () => gfx.bootMark(false)); on(document, 'visibilitychange', () => { if (document.hidden) gfx.bootMark(false); });   // left normally: not a crash
@@ -736,6 +741,7 @@ export default function start({ cfg, E, N, smoke }) {
       perfSum += dt; perfN++; if (perfSum < 4) return;
       const avg = perfSum / perfN; perfSum = 0; perfN = 0;
       if (bootT >= 0 && (bootT += 4) > 20) { bootT = -1; gfx.bootMark(false, true); }   // 20 s of play survived: the phone holds this tier
+      if (gov.capped) return;   // a phone whose screen gives 30 frames whatever is drawn (Low Power Mode): a lighter profile would gain nothing
       if (avg > gfx.stepBudget && scale <= govMin + 0.06 && gfx.shedExtras()) { post.mat.defines = gfx.postDefines(); post.mat.needsUpdate = true; }   // Ultra's extras go first
       else if (avg > gfx.stepBudget && scale <= govMin + 0.06 && gfx.stepDown()) {   // effects go before the resolution drops under the band's floor (0.6 on Xbox)
         applyTier(); buildMap(mapId); vmKey = ''; setViewModel(); govMin = gfx.pixelBand(devicePixelRatio || 1).min; gov = mkGov();
