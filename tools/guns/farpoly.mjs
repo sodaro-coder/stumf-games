@@ -13,6 +13,8 @@ import { readGLB, floatsOf, mul, local } from './lowpoly.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]; }, has = (k) => process.argv.includes('--' + k);
 const GAME = arg('game', 'kysgo'), ONLY = arg('only', ''), RATIO = +arg('ratio', 0.1), TMIN = +arg('min', 500), TMAX = +arg('max', 1500);
 const HIDE = { deagle: /^Bullet$/ };   // (models.js REAL_FIT hideMat)
+export const MIN = { g_mp7: 1200 };   // guns whose thin stock rods fold away at the usual budget (the MP7's stock plate hung in the air at 500)
+export const PARTS = { ak_tactical: { '^stock_ak': { k: 0.32, metal: 0, rough: 0.75 } } };   // (models.js REAL_FIT parts without `rear`, by node name: colour times k, metal and roughness set; tests check it matches)
 const TP = [0.5, 0.55, 0.55];   // (models.js TP_GUN: metalness at most, reflection share, roughness at least)
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), srgb = (c) => Math.round(255 * Math.min(1, c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
 async function pictures(G) {   // each image of the file as RGBA pixels
@@ -23,9 +25,9 @@ async function pictures(G) {   // each image of the file as RGBA pixels
 export async function buildFar(id, loFile, outFile, dry = false, auto = null) {
   const G = readGLB(loFile), J = G.json, pics = await pictures(G);
   const world = new Map(), walk = (i, m) => { const n = J.nodes[i], w = mul(m, local(n)); world.set(i, w); for (const c of n.children || []) walk(c, w); }; for (const r of J.scenes[J.scene || 0].nodes) walk(r, Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
-  const inst = []; J.nodes.forEach((n, i) => { if (n.mesh !== undefined && world.has(i)) inst.push([n.mesh, world.get(i)]); });   // (every placement of a mesh: the light file draws each one)
+  const inst = []; J.nodes.forEach((n, i) => { if (n.mesh !== undefined && world.has(i)) inst.push([n.mesh, world.get(i), n.name || J.meshes[n.mesh].name || '']); });   // (every placement of a mesh: the light file draws each one)
   const P = [], N = [], C = [], MR = [], T = []; let rs = 0, ms = 0, area = 0;
-  for (const [mi, W] of inst) for (const p of J.meshes[mi].primitives) {
+  for (const [mi, W, nm] of inst) for (const p of J.meshes[mi].primitives) { const pf = Object.entries(PARTS[id] || {}).find(([re]) => new RegExp(re).test(nm)), PF = pf ? pf[1] : null;
     const mat = J.materials && p.material !== undefined ? J.materials[p.material] : {}, pbr = mat.pbrMetallicRoughness || {}; if (HIDE[id] && HIDE[id].test(mat.name || '')) continue; if ((p.mode ?? 4) !== 4) continue;
     const bc = pbr.baseColorFactor || [1, 1, 1, 1], ti = pbr.baseColorTexture ? J.textures[pbr.baseColorTexture.index].source : -1, pic = ti >= 0 ? pics[ti] : null;
     const mi2 = pbr.metallicRoughnessTexture ? J.textures[pbr.metallicRoughnessTexture.index].source : -1, mpic = mi2 >= 0 ? pics[mi2] : null, rf = pbr.roughnessFactor ?? 1, mf = pbr.metallicFactor ?? 1;
@@ -37,12 +39,12 @@ export async function buildFar(id, loFile, outFile, dry = false, auto = null) {
         let sr = 0, sg = 0, sb = 0, k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const px = Math.min(pic.w - 1, Math.max(0, Math.floor(u * pic.w) + dx)), py = Math.min(pic.h - 1, Math.max(0, Math.floor(v * pic.h) + dy)), o = (py * pic.w + px) * 4; sr += lin(pic.d[o] / 255); sg += lin(pic.d[o + 1] / 255); sb += lin(pic.d[o + 2] / 255); k++; }
         r = sr / k; g = sg / k; b = sb / k; }
       let ro = rf, me = mf; if (mpic && uv) { let u = uv[i * 2] % 1, v = uv[i * 2 + 1] % 1; if (u < 0) u += 1; if (v < 0) v += 1; const o = (Math.min(mpic.h - 1, Math.floor(v * mpic.h)) * mpic.w + Math.min(mpic.w - 1, Math.floor(u * mpic.w))) * 4; ro *= mpic.d[o + 1] / 255; me *= mpic.d[o + 2] / 255; }   // (glTF: green roughness, blue metal, not sRGB)
-      ro *= Math.max(rf, TP[2]) / (rf || 1); me *= Math.min(mf, TP[0]) / (mf || 1);   // as models.js realMat sets a third-person gun: the factors limited (metal at most 0.5, roughness at least 0.55), the maps times them
+      ro *= Math.max(rf, TP[2]) / (rf || 1); me *= Math.min(mf, TP[0]) / (mf || 1); if (PF) { const k = PF.k ?? 1; r *= k; g *= k; b *= k; if (PF.metal !== undefined) me = PF.metal; if (PF.rough !== undefined) ro = Math.max(PF.rough, TP[2]); }   // as models.js realMat sets a third-person gun: the factors limited (metal at most 0.5, roughness at least 0.55), the maps times them
       C.push(srgb(r * bc[0]), srgb(g * bc[1]), srgb(b * bc[2]), 255); MR.push(ro, me); }
     for (let t = 0; t < idx.length; t += 3) { const a = base + idx[t], b = base + idx[t + 1], c = base + idx[t + 2]; T.push(a, b, c);
       const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2], ar = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
       rs += ar * (pbr.roughnessFactor ?? 1); ms += ar * (pbr.metallicFactor ?? 1); area += ar; } }
-  const nw = P.length / 3, nt = T.length / 3, target = Math.round(Math.min(nt, Math.max(TMIN, Math.min(TMAX, nt * RATIO))));
+  const nw = P.length / 3, nt = T.length / 3, target = Math.round(Math.min(nt, Math.max(MIN[id] || TMIN, Math.min(Math.max(TMAX, MIN[id] || 0), nt * RATIO))));
   // points snapped to a grid and merged (the cell is searched so the faces left come near the budget); a face whose corners fall in fewer than three cells goes, so does a
   // second face on the same three cells facing the same way. Each corner then takes the average normal of the faces round its cell that face within 60 degrees of
   // its own (hard edges stay hard) and the colour of those faces' original corners. (The collapse in lowpoly.mjs keeps uv islands and shading exact and so refused
