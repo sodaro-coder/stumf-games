@@ -646,6 +646,8 @@ function joinIndexed(list) { const out = new THREE.BufferGeometry(), n = list.re
 // ---- the world built from a map ----------------------------------------------------------------------------------
 // the ten maps copied from another game: game-wide fixes only, never a look of their own (their roof undersides stay tiles, as live)
 export const COPIED = new Set(['dust', 'spaghettown', 'bazaar', 'overpants', 'nuke', 'ship', 'crust', 'yacht', 'range', 'town']);
+// phone7: the club stays as live drew it (the owner keeps it as it is): the wall dressing under its roof and the tiles seen from below
+export const AS_LIVE = new Set(['club']);
 export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   const B = def.build();
   const { w, d, h, mat, flag } = B;
@@ -735,7 +737,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
     for (let zz = z; zz < z1; zz++) for (let k = x; k < x1; k++) done[zz * w + k] = 1;
     flat(mm, x, z, x1, z1, hh);
   }
-  // a wall that meets a ceiling has no capstone: the ledge made every room read as a yard between garden walls
+  // a wall that meets a ceiling has no capstone: the ledge made every room read as a yard between garden walls (the club keeps live's ledge under its ceiling)
   const roofPre = new Float32Array(w * d).fill(-99);
   for (const [x0, z0, x1, z1, rh] of B.roofs || []) for (let z = Math.max(0, z0); z < Math.min(d, z1); z++) for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) roofPre[z * w + x] = Math.max(roofPre[z * w + x], rh);
   const underCeiling = (dirx, dirz, a, s0, s1, top) => { let n = 0, k = 0; const pl = (dirx || dirz) > 0 ? a + 1 : a;
@@ -750,7 +752,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
         if (!run) return;
         const { s0, s1, top, bot, m } = run;
         wallFace(m, dirx, dirz, a, s0, s1, bot, bot, top, top); faces.push({ dirx, dirz, a, s0, s1, bot, top, m });
-        if (MATS[MAT_LIST[m]].trim && top - bot >= 1.6 && top >= 2.2 && !underCeiling(dirx, dirz, a, s0, s1, top)) coping(dirx, dirz, a, s0, s1, top);
+        if (MATS[MAT_LIST[m]].trim && top - bot >= 1.6 && top >= 2.2 && (AS_LIVE.has(def.id) || !underCeiling(dirx, dirz, a, s0, s1, top))) coping(dirx, dirz, a, s0, s1, top);
         run = null;
       };
       for (let b = 0; b < along; b++) {
@@ -785,7 +787,7 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // set dressing (windows, lintels, beams, pipes, sand drifts, rooftop clutter): extra geometry per material
   const extra = new Map();
   const addExtra = (k, g) => { g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()), key = k + '|' + tileOf(c.x, c.z); if (!extra.has(key)) extra.set(key, []); extra.get(key).push(g); };
-  if (!headless && (opt.dress ?? quality >= 0.75)) dressWorld({ B, hr, mat, flag, faces, detail: quality, place: realProps ? (p) => placements.push(p) : null, matName: (m) => MAT_LIST[m], ts: (k) => 1 / tileOf2(k), add: addExtra });
+  if (!headless && (opt.dress ?? quality >= 0.75)) dressWorld({ B, hr, mat, flag, faces, detail: quality, place: realProps ? (p) => placements.push(p) : null, matName: (m) => MAT_LIST[m], ts: (k) => 1 / tileOf2(k), add: addExtra, keepIndoor: opt.keepIndoor ?? (AS_LIVE.has(def.id) || COPIED.has(def.id)) });   // phone7: the copied maps' roofs are street overhangs, not rooms: the rule stripped their drain pipes, awnings, shutters and utility boxes
   else if (!headless) for (const o of heads) {   // undressed tiers still draw the walls over doorways: they stop rounds on every tier
     const g = new THREE.BoxGeometry(o.sx, o.y1 - o.y0, o.sz), uv = g.attributes.uv, k = Math.max(o.sx, o.y1 - o.y0, o.sz) / tileOf2(o.wallM);
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * k, uv.getY(i) * k);
@@ -999,15 +1001,15 @@ export function buildWorld(E, def, scene, quality = 1, opt = {}) {
   // near chunks first (call every frame with the camera): cheap, and it lets the GPU skip pixels hidden behind them
   const sortChunks = (cam) => { const p = cam.position; for (const c of chunks) { const s2 = c.geometry.boundingSphere; c.renderOrder = Math.floor(Math.max(0, Math.hypot(s2.center.x - p.x, s2.center.z - p.z) - s2.radius) / 4); } };
   // roofs over buildings (look only: walls are too tall to climb)
-  const roofM = worldMat('roof'), ceilM = COPIED.has(def.id) ? null : worldMat('plaster', '^plaster');   // the underside of a tiled roof is a plaster ceiling (it was roof tiles from inside too). phone5: every tier: Performance / Potato (weak Android) showed the red-brown tiles overhead, read as stretched dark wood; one more draw where a map has plain roofs. phone6: not on the ten copied maps, whose roofs live showed as dark red tiles from below too (Nuke's alcove went flat plaster)
+  const roofM = worldMat('roof'), ceilM = COPIED.has(def.id) || AS_LIVE.has(def.id) ? null : worldMat('plaster', '^plaster');   // the underside of a tiled roof is a plaster ceiling (it was roof tiles from inside too). phone5: every tier: Performance / Potato (weak Android) showed the red-brown tiles overhead, read as stretched dark wood; one more draw where a map has plain roofs. phone6: not on the ten copied maps, whose roofs live showed as dark red tiles from below too (Nuke's alcove went flat plaster)
   const roofMats = new Map(), roofMat = (rm) => roofMats.get(rm) || (roofMats.set(rm, own[own.push(worldMat(rm, '^' + rm)) - 1]), roofMats.get(rm));   // one material per named roof kind (it was one per roof)
   const roofParts = new Map(), roofLog = [], roofs = B.roofs || [], covered = (r) => !r[5] && roofs.some((o) => o[5] && o[5] !== 'roof' && o[0] === r[0] && o[1] === r[1] && o[2] === r[2] && o[3] === r[3] && o[4] === r[4]);
   for (const R of roofs) {
     if (covered(R)) continue;   // a house's own tiled roof with a metal or concrete one laid exactly over it: only the named one is drawn (the two flickered through each other)
     const [x0, z0, x1, z1, rh, rm] = R;
     const ov = rm ? 0 : 0.6, rw = x1 - x0 + ov, rd = z1 - z0 + ov, rg = new THREE.BoxGeometry(rw, 0.3, rd), r = { material: rm && rm !== 'roof' ? roofMat(rm) : roofM };   // (a roof named 'roof' is the plain one: maps lay it over a house's own roof, and the two must look the same from below)
-    // the texture repeats at its real size (it was one copy stretched over the whole roof: a 60 m ceiling showed one giant blurred crack)
-    { const uv = rg.attributes.uv, k = 1 / (PH['^' + rm] ? PH['^' + rm][1] : tileOf2(rm || 'roof')), su = [rd, rd, rw, rw, rw, rw], sv = [0.3, 0.3, rd, rd, 0.3, 0.3]; for (let i = 0; i < uv.count; i++) { const f = i >> 2; uv.setXY(i, uv.getX(i) * su[f] * k, uv.getY(i) * sv[f] * k); } }
+    // the texture repeats at its real size (it was one copy stretched over the whole roof: a 60 m ceiling showed one giant blurred crack) (the club keeps live's one copy: its dark red ceiling pattern)
+    if (!AS_LIVE.has(def.id)) { const uv = rg.attributes.uv, k = 1 / (PH['^' + rm] ? PH['^' + rm][1] : tileOf2(rm || 'roof')), su = [rd, rd, rw, rw, rw, rw], sv = [0.3, 0.3, rd, rd, 0.3, 0.3]; for (let i = 0; i < uv.count; i++) { const f = i >> 2; uv.setXY(i, uv.getX(i) * su[f] * k, uv.getY(i) * sv[f] * k); } }
     if (!headless) { const plain = !rm || rm === 'roof'; slotOf(plain ? 'roof' : setOf(rm, '^' + rm)).area += rw * rd; if (plain && ceilM) slotOf(setOf('plaster', '^plaster')).area += rw * rd; }
     const ceil = (!rm || rm === 'roof') && ceilM;   // +x -x +y | -y | +z -z: the underside (indices 18-24) is the plaster ceiling
     rg.translate((x0 + x1) / 2, rh + 0.15, (z0 + z1) / 2);

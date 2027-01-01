@@ -29,7 +29,7 @@ export function mergeGeos(list) {
 }
 
 // faces: [{dirx, dirz, a, s0, s1, bot, top, m}] wall faces from the mesh builder; add(material, geometry); ts(material) = 1/tile size
-export function dressWorld({ B, hr, mat, flag, faces, matName, add: add0, ts, detail = 1, place = null }) {
+export function dressWorld({ B, hr, mat, flag, faces, matName, add: add0, ts, detail = 1, place = null, keepIndoor = false }) {
   let add = add0;
   const { w, d } = B;
   const idx = (x, z) => (x < 0 || z < 0 || x >= w || z >= d ? -1 : z * w + x);
@@ -55,7 +55,8 @@ export function dressWorld({ B, hr, mat, flag, faces, matName, add: add0, ts, de
   const roofG = new Float32Array(w * d).fill(-99);
   for (const [x0, z0, x1, z1, rh] of B.roofs || []) for (let z = Math.max(0, z0); z < Math.min(d, z1); z++) for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) roofG[z * w + x] = Math.max(roofG[z * w + x], rh);
   const indoorMemo = new Map();
-  const indoor = (f) => { if (indoorMemo.has(f)) return indoorMemo.get(f); let n = 0, k = 0;
+  // (keepIndoor: a map that live showed with its wall dressing under the roof keeps it, the club's AC unit and drain pipe)
+  const indoor = (f) => { if (keepIndoor) return false; if (indoorMemo.has(f)) return indoorMemo.get(f); let n = 0, k = 0;
     for (let sp = f.s0 + 0.5; sp < f.s1; sp += 1) { const [x, z] = at(f, sp, 0.6), i = idx(Math.floor(x), Math.floor(z)); k++; if (i >= 0 && roofG[i] > f.bot + 1.2) n++; }
     const r = k > 0 && n * 2 >= k; indoorMemo.set(f, r); return r; };
   const floorMatAt = (f, s) => { const [x, z] = at(f, s, 0.5); const i = idx(Math.floor(x), Math.floor(z)); return i < 0 ? '' : matName(mat[i]); };

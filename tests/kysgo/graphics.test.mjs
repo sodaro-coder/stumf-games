@@ -65,6 +65,13 @@ export async function indoors() {
   check('outdoors the walls still get awnings and roof beams', canvas(out) > 0 && (out.darkwood || 0) > 0, JSON.stringify(out));
   check('the same walls inside a roofed room get neither', canvas(ins) === 0 && !(ins.darkwood > 0), JSON.stringify(ins));
   check('indoors keeps what belongs on an inside wall (lamps, conduit, pilasters)', (ins.metal || 0) > 0 && (ins.trim || 0) > 0 && (ins.metal || 0) < (out.metal || 0), `metal ${ins.metal} of ${out.metal}`);
+  { const B = { w, d, wallH: 3.2, flag: new Uint8Array(w * d), h: new Float32Array(w * d), mat: new Uint8Array(w * d), roofs: [[6, 0, 12, d, 4.2]] }, faces = [], got = {};
+    for (let s0 = 2; s0 + 5 < d; s0 += 6) faces.push({ dirx: 1, dirz: 0, a: 5, s0, s1: s0 + 5, bot: 0, top: 4.2, m: 0 });
+    dressWorld({ B, hr: new Float32Array(w * d), mat: B.mat, flag: B.flag, faces, matName: () => 'plaster', ts: () => 1, detail: 1, keepIndoor: true, add: (k) => { got[k] = (got[k] || 0) + 1; } });
+    const wsrc = (await import('node:fs')).readFileSync(new URL('../../kysgo/world.js', import.meta.url), 'utf8');
+    check('phone7: keepIndoor dresses a roofed wall as live did (awnings, beams), and world.js asks for it on the club and the ten copied maps only', canvas(got) === canvas(out) && got.darkwood === out.darkwood && /AS_LIVE = new Set\(\['club'\]\)/.test(wsrc) && /keepIndoor: opt\.keepIndoor \?\? \(AS_LIVE\.has\(def\.id\) \|\| COPIED\.has\(def\.id\)\)/.test(wsrc), JSON.stringify(got)); }
+  { const { world } = await import('./sim.test.mjs'); const W = world('club'); let log = null, ceil = false; W.group.traverse((o) => { if (o.isMesh && o.name === 'roofs') { if (o.userData.roofs) log = o.userData.roofs; if (o.userData.ceiling) ceil = true; } });
+    check('phone7: the club keeps live\'s ceiling: roof tiles from below (no plaster ceiling), one copy of the texture over each roof', !ceil && log && log.length > 0 && log.every((r) => r.uvMax <= 1.01), log && log.map((r) => r.uvMax && r.uvMax.toFixed(2)).join(' ')); }
   const THREE = await import(new URL('../../sdk/three.module.min.js', import.meta.url));
   const M = await import(new URL('models.js', new URL('../../kysgo/', import.meta.url)));
   const tall = (p) => new THREE.Box3().setFromObject(M.makeProp({ x: 0, z: 0, ...p })).max.y;
@@ -81,7 +88,7 @@ export async function indoors() {
     for (const r of log || []) { if (r.w < 8) continue; plain++; if (r.ceil && ceilMesh) two++; }
     check('the house at 14 Mustard Street has a plaster ceiling under its tiled roof (both overlapping roofs, so they match from below)', plain === 2 && two === 2, `${two} of ${plain}`);
     const src = (await import('node:fs')).readFileSync(new URL('../../kysgo/world.js', import.meta.url), 'utf8');
-    check('a wall that meets a ceiling gets no capstone ledge', /!underCeiling\(dirx, dirz, a, s0, s1, top\)\) coping\(/.test(src)); }
+    check('a wall that meets a ceiling gets no capstone ledge (the club keeps live\'s)', /\(AS_LIVE\.has\(def\.id\) \|\| !underCeiling\(dirx, dirz, a, s0, s1, top\)\)\) coping\(/.test(src)); }
   check('both places that put props in a map pass the room above them', (src.match(/fit: roomAbove\(/g) || []).length === 2);
 }
 

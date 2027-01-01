@@ -15,7 +15,7 @@ export default async function () {
     for (const id of ['nuke', 'town', 'range']) { const W = build(id, tier), R = roofsOf(W); check(`${tier}: ${id}: plain roofs show tiles from below too (no plaster ceiling, as live)`, R.length > 0 && !R.some((o) => o.userData.ceiling) && (R[0].userData.roofs || []).every((r) => !r.ceil)); W.dispose(); }
     for (const id of ['mansion', 'barracks']) { const W = build(id, tier), R = roofsOf(W); check(`${tier}: ${id}: story rooms keep their plaster ceiling`, R.some((o) => o.userData.ceiling)); W.dispose(); }
   }
-  check('the club ceiling is the painted suspended-ceiling set (not flat plaster)', (MAPS.club.build().photos || {})['^plaster'] && MAPS.club.build().photos['^plaster'][0] === 'ceiling');
+  check('the club ceiling is live\'s again (phone7: roof tiles from below, no painted or plaster set named for it)', !(MAPS.club.build().photos || {})['^plaster']);
   { const src = readFileSync(new URL('world.js', K), 'utf8'), l = src.split('\n').find((x) => x.includes('vec3 env = mix(gndCol')), i = src.indexOf(l), nx = src.slice(i, src.indexOf('\n', src.indexOf('\n', i) + 1));
     check('the sky reflected in smooth ground is dimmed in shade and under cover (pale blotches on shaded asphalt)', /col \+= env \* Fv[^;]*mix\(0\.25, 1\.0, vis\)[^;]*min\(1\.0, gi\)/.test(nx)); }
   { const src = readFileSync(new URL('dress.js', K), 'utf8');
