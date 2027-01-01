@@ -40,5 +40,9 @@ export default async function () {
       `${rows.length} guns, ${rows.reduce((s, r) => s + r.n, 0)} joints, closest ${mm(Math.min(...rows.map((r) => r.worst)))} mm` + (bad.length ? ' | through: ' + bad.join(', ') : '') + (skipped.length ? ' | no model: ' + skipped.join(' ') : ''));
     const FP = readFileSync(new URL('fparms.js', K), 'utf8');
     check('first person: the support fingers are fitted only in looks (fparms fitFingers; the aim, recoil and spread code does not read it)', /export function fitFingers/.test(FP) && !/fitFingers|FIT\./.test(['sim.js', 'ballistics.js', 'weapons.js', 'data.js', 'controller.js'].filter((n) => existsSync(new URL(n, K))).map((n) => readFileSync(new URL(n, K), 'utf8')).join('')));
+    // the grandma's dress: nothing under the skirt shows as skin or underwear in any pose (pictures: harness fingers_strip.mjs, shots/fingers_2*.png)
+    const PJ = readFileSync(new URL('people.js', K), 'utf8'), PM = readFileSync(new URL('../tools/people/people.mjs', K), 'utf8'), BM = readFileSync(new URL('../tools/people/build.mjs', K), 'utf8');
+    check('a dress\'s inside (its back faces) and its pale underlayer are drawn as a dark slip, at every level (the printed inside and the pink underlayer showed between the knees in the floor emotes)', /const LINING = 'if \(!gl_FrontFacing\)/.test(PJ) && /lining: part\.name === 'dress'/.test(PJ) && /map \+= LINING \+ LINING_UV/.test(PJ) && /if \(vPI\.y > 5\.0\) \{ \$\{LINING/.test(PJ));
+    check('the grandma\'s halter dress keeps the skin under its armholes (openTop: the torso there was taken away and showed as holes) and the tier hems are not drawn as black lines', /toigo_dress_with_tiered_skirt', as: 'dress', drape: \{ mid: 1 \}, openTop: 25 \}/.test(PM) && /it\.openTop !== undefined/.test(BM) && /const HEM_UP = /.test(PJ));
   } finally { globalThis.fetch = real; globalThis.createImageBitmap = cib; G.graspSync(false); M.setModelQuality(1); }
 }
