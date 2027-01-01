@@ -21,4 +21,6 @@ export default async function final1() {
   check('the crown\'s panels fill out between seams that pull in, and the cotton is uneven (outward only, so the scalp never comes through)', /0\.034 \* Math\.sin\(Math\.PI \* pu\) \*\* 1\.5/.test(C) && /0\.02 \* gs\(seam, 0\.02\)/.test(C) && /0\.022 \* \(0\.6 \+ 0\.4 \* Math\.sin/.test(C));
   check('an opening at the back over the strap, bound, with the wearer\'s hair colour showing through it', /OA = 0\.036, OH = 0\.05/.test(C) && /inside\[ix\[i\]\] \+ inside\[ix\[i \+ 1\]\] \+ inside\[ix\[i \+ 2\]\] < 2/.test(C) && /const HC = new THREE\.Color\(hairC\)/.test(C) && /L\.person\.tint\.hair\) \|\| \(L\.face && L\.face\.hairColor\)/.test(C));
   check('the twill\'s normal fades once a pixel spans a third of a rib (moire on the crown)', /16\.0 \* max\(length\(dFdx\(vNormalMapUv\)\), length\(dFdy\(vNormalMapUv\)\)\)/.test(C) && /\|capTwill/.test(C));
+  console.log('final1: grey growth');
+  check('grey growth: points anywhere in their cell and of mixed sizes; once too small to draw, dark and pale go into one haze colour (the dark cells made an even dot grid at 1-1.5 m)', /\* 0\.7 \+ 0\.15\)\) \/ \(0\.75 \+ 0\.5 \* fract\(sh \* 5\.1\)\)/.test(P) && /mix\(step\(0\.12, fract\(sh \* 31\.7\)\), 0\.88, smoothstep\(0\.9, 2\.2, sw\)\)/.test(P));
 }
