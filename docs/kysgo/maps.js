@@ -466,7 +466,7 @@ function hospital() {
   B.prop('lamp', 26, 54, {}).prop('lamp', 44, 54, {}).prop('tv', 36, 34, {}).prop('palm', 25, 33, {}).prop('palm', 45, 33, {}).prop('barrel', 66, 54, {});
   B.sky = 0x8ab0d8; B.fog = 0xd8e0e8; B.sunColor = 0xfff8f0; B.amb = [0xe8f0ff, 0x8a8a90]; B.sunDir = [0.4, 0.8, 0.3]; B.sunI = 2.4; B.ambI = 1.15; B.air = 0.0015;
   B.photo = 'misty';   // the real sky over it (sky_<name>_*.jpg)
-  B.photos = { plaster: ['sc_plaster', 2, 0xdcebd8], green: ['sc_plaster', 2, 0x3f9460], tile: ['sc_terrazzo', 2], '^tile': ['ceiling', 2.4], '^plaster': ['ceiling', 2.4], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], asphalt: ['sc_asphalt', 3], darkwood: ['sc_darkwood', 2] }; B.weathering = 0.45;   // kept clean, repainted often: institutional green-white
+  B.photos = { plaster: ['sc_plaster', 2, 0xdcebd8], green: ['sc_plaster', 2, 0x3f9460], tile: ['sc_terrazzo', 2], '^tile': ['ceiling', 2.4], '^plaster': ['ceiling', 2.4], concrete: ['sc_concrete', 2.71], metal: ['sc_metal', 2.7], asphalt: ['sc_asphalt', 3], darkwood: ['sc_darkwood', 2], cork: ['sc_terrazzo', 0.45, 0xbc9464] }; B.weathering = 0.45;   // kept clean, repainted often: institutional green-white
   B.motes = { density: 0.5, color: 0xf0f4ff }; B.haze = [0.2, 0.3, 0]; B.indoor = 0.45; B.lamps = true; B.lampColor = [0.86, 0.95, 1];   // strip lights in every corridor: cool white
   B.wet = 3.2;   // screen-space reflections: polished hospital tile
   B.interior = { kit: 'hospital', dado: 'green', skirt: 'cgreen', boards: 0.6, clutter: 0.14 };   // institutional green to rail height, mint above (the scans had washed the green out)
@@ -598,7 +598,6 @@ function club() {
   for (let z = 10; z <= 18; z += 2) B.prop('stool', 44.6, z + 0.5);
   B.sky = 0x140a1e; B.fog = 0x2a1434; B.sunColor = 0xffc8f0; B.amb = [0xf4c0f4, 0x7a4a80]; B.sunDir = [0.3, 0.8, 0.2]; B.sunI = 1.7; B.ambI = 2.1; B.fogNear = 18; B.fogFar = 80;
   B.photo = 'night'; B.photoTint = [0.55, 0.62, 0.95];   // the real sky over it (sky_<name>_*.jpg)
-  B.photos = { '^plaster': ['ceiling', 2.4] };   // phone6: a smoke-stained suspended ceiling (the plain plaster read as one flat pink lid at phone size)
   B.wet = 3.4;   // screen-space reflections: a polished dance floor
   return B;
 }
