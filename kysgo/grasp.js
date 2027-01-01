@@ -19,7 +19,7 @@ export function gunField(gm) {
   let key = ud._gf ? ud._gf.key : null, J = key ? jobs.get(key) : null;
   if (!key) { gm.updateWorldMatrix(true, true); const meshes = []; let nt = 0;
     gm.traverse((o) => { if (!o.isMesh || !o.visible || o === ud.flash || o.userData.noGrasp) return; for (let q = o.parent; q && q !== gm; q = q.parent) if (!q.visible || q === ud.leftArm || q === ud.flash) return; const P = o.geometry.attributes.position; if (!P) return; meshes.push(o); nt += (o.geometry.index ? o.geometry.index.count : P.count) / 3; });
-    key = (ud.wid || '') + '|' + (ud.real || '') + '|' + nt + '|' + (L ? L.z.toFixed(3) : '') + '|' + R.z.toFixed(3); ud._gf = { real: ud.real, n: gm.children.length, f: fields.get(key) || null, key }; if (ud._gf.f) return ud._gf.f;
+    key = (ud.wid || '') + '|' + (ud.real || '') + '|' + nt + '|' + gm.scale.x.toFixed(4) + '|' + (L ? L.z.toFixed(3) : '') + '|' + R.z.toFixed(3); ud._gf = { real: ud.real, n: gm.children.length, f: fields.get(key) || null, key }; if (ud._gf.f) return ud._gf.f;
     J = jobs.get(key);
     if (!J) { const sL = gm.scale.x, inv = new THREE.Matrix4().copy(gm.matrixWorld).invert(), Rz = R.z * sL, Ry = R.y * sL, Lz = L ? L.z * sL : Rz, Ly = L ? L.y * sL : Ry;
       const x0 = -0.056, x1 = 0.056, z1 = Rz + 0.085, z0 = Math.max(z1 - 0.78, Math.min(Rz - 0.13, Lz - 0.15)), y0 = Math.min(Ry - 0.13, Ly - 0.1), y1 = Math.max(Ry + 0.1, Ly + 0.12), nx = Math.ceil((x1 - x0) / CELL), ny = Math.ceil((y1 - y0) / CELL), nz = Math.ceil((z1 - z0) / CELL);
