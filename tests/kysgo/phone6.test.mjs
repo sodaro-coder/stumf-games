@@ -1,6 +1,7 @@
 // phone6: the ten copied maps keep live's roof tiles under their roofs (Nuke's alcove went flat plaster); the story maps keep the plaster
 // ceiling; the club's is a suspended ceiling (flat plaster read as one pink lid at phone size).
 import { check } from './env.mjs';
+import { readFileSync } from 'node:fs';
 const K = new URL('../../kysgo/', import.meta.url), THREE = await import(new URL('../sdk/three.module.min.js', K));
 const { MAPS } = await import(new URL('maps.js', K)), Wm = await import(new URL('world.js', K)), G = await import(new URL('graphics.js', K));
 const AND = 'Mozilla/5.0 (Linux; Android 14; SM-A145F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
@@ -15,4 +16,6 @@ export default async function () {
     for (const id of ['mansion', 'barracks']) { const W = build(id, tier), R = roofsOf(W); check(`${tier}: ${id}: story rooms keep their plaster ceiling`, R.some((o) => o.userData.ceiling)); W.dispose(); }
   }
   check('the club ceiling is the painted suspended-ceiling set (not flat plaster)', (MAPS.club.build().photos || {})['^plaster'] && MAPS.club.build().photos['^plaster'][0] === 'ceiling');
+  { const src = readFileSync(new URL('world.js', K), 'utf8'), l = src.split('\n').find((x) => x.includes('vec3 env = mix(gndCol')), i = src.indexOf(l), nx = src.slice(i, src.indexOf('\n', src.indexOf('\n', i) + 1));
+    check('the sky reflected in smooth ground is dimmed in shade and under cover (pale blotches on shaded asphalt)', /col \+= env \* Fv[^;]*mix\(0\.25, 1\.0, vis\)[^;]*min\(1\.0, gi\)/.test(nx)); }
 }

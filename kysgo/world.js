@@ -440,7 +440,7 @@ void main() {
     col += sunCol * PI * (p + 8.0) / (8.0 * PI) * pow(ndh, p) * F * ndl * vis;
     vec3 R = reflect(-Vd, N); float Fv = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
     vec3 env = mix(gndCol * 0.8, skyCol * 1.25, smoothstep(-0.25, 0.35, R.y));
-    col += env * Fv * (1.0 - rough) * (1.0 - rough) * ao * 1.2;
+    col += env * Fv * (1.0 - rough) * (1.0 - rough) * ao * 1.2 * mix(0.25, 1.0, vis) * min(1.0, gi);   // phone6: dimmed in shade and under cover: a smooth patch in a building's shade sees the buildings, not open sky (oil stains and puddles in shade were pale sky-blue blotches on the dark asphalt)
   }
   #endif
   float smoothK = 0.0;
